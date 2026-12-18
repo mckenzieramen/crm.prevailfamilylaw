@@ -12,7 +12,25 @@ class Stmt {
  async run(){let r=db.prepare(this.sql).run(...this.params);return {success:true,meta:{last_row_id:Number(r.lastInsertRowid),changes:r.changes}}}
 }
 const DB={prepare:sql=>new Stmt(sql),async batch(stmts){db.exec("BEGIN");try{const result=[];for(const s of stmts)result.push(await s.run());db.exec("COMMIT");return result}catch(e){db.exec("ROLLBACK");throw e}}};
-const env={DB,CRM_ADMIN_EMAIL:"owner@example.test",CRM_ADMIN_PASSWORD:"Test-Password!2026",CRM_ADMIN_NAME:"Example Owner",CRM_AUTH_PEPPER:"example-for-tests-only-long-random-string",CRM_WEBHOOK_SECRET:"test-webhook-secret-123456789"};
+const env={DB,CRM_ADMIN_EMAIL:"owner@example.test",CRM_ADMIN_UID:"owner-uid-test",CRM_ADMIN_NAME:"Example Owner",CRM_FIREBASE_API_KEY:"AIzaXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",CRM_WEBHOOK_SECRET:"test-webhook-secret-123456789"};
+// Stub Google's HTTPS response; no live user account or email is accessed.
+const firebaseUsers={
+ "owner@example.test":{uid:"owner-uid-test",password:"Test-Password!2026"},
+ "staff@example.test":{uid:"staff-uid-test",password:"Test-Staff-Password!2026"},
+ "stranger@example.test":{uid:"stranger-uid-test",password:"Stranger-Password!2026"},
+};
+let resetCount=0;
+globalThis.fetch=async (url,opts)=>{
+ const endpoint=new URL(url);assert.equal(endpoint.hostname,"identitytoolkit.googleapis.com");assert.equal(endpoint.searchParams.get("key"),env.CRM_FIREBASE_API_KEY);
+ const p=JSON.parse(opts.body),user=firebaseUsers[p.email];
+ if(endpoint.pathname.endsWith("accounts:sendOobCode")){
+  assert.equal(p.requestType,"PASSWORD_RESET");resetCount++;return Response.json({email:p.email})
+ }
+ assert.ok(endpoint.pathname.endsWith("accounts:signInWithPassword"));
+ if(!user||p.password!==user.password)return Response.json({error:{message:"INVALID_LOGIN_CREDENTIALS"}},{status:400});
+ const payload=Buffer.from(JSON.stringify({aud:"crmprevailfamilylaw",iss:"https://securetoken.google.com/crmprevailfamilylaw",sub:user.uid,exp:Math.floor(Date.now()/1000)+3600})).toString("base64url");
+ return Response.json({email:p.email,localId:user.uid,idToken:"stub."+payload+".stub",refreshToken:"not-stored"});
+};
 let cookies="",csrf="";
 async function req(path,method="GET",p,expected=200,extra={},environment=env){
  const res=await onRequest({request:new Request("https://crm.example.test/api/"+path,{method,headers:{"Content-Type":"application/json","Cookie":cookies,"X-CSRF-Token":csrf,"Origin":"https://crm.example.test",...extra},...(p!==undefined?{body:JSON.stringify(p)}:{})}),env:environment});
@@ -25,7 +43,12 @@ assert.equal((await req("public-config","GET",undefined,200,{},{})).ready,false)
 assert.equal((await req("public-config")).ready,true);
 await req("state","GET",undefined,401);
 await req("login","POST",{email:"owner@example.test",password:"wrong"},401);
-await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:env.CRM_ADMIN_PASSWORD});
+await req("login","POST",{email:"stranger@example.test",password:"Stranger-Password!2026"},403);
+// A valid Firebase email alone is not sufficient to bootstrap an owner.
+firebaseUsers["owner@example.test"].uid="wrong-uid";
+await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:firebaseUsers["owner@example.test"].password},403);
+firebaseUsers["owner@example.test"].uid=env.CRM_ADMIN_UID;
+await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:firebaseUsers["owner@example.test"].password});
 let state=await req("state");csrf=state.csrf;assert.equal(state.user.role,"Owner");assert.equal(state.leads.length,0);
 const date="2027-01-04";
 const records={
@@ -56,7 +79,7 @@ await req("records/leads","POST",records.leads,403,{"X-CSRF-Token":"wrong"});
 await req("records/leads","POST",records.leads,403,{Origin:"https://untrusted.test"});
 await req("webhooks/lead","POST",records.leads,401);
 await req("webhooks/lead","POST",records.leads,201,{Authorization:"Bearer "+env.CRM_WEBHOOK_SECRET});
-await req("users","POST",{name:"Test Staff",email:"staff@example.test",role:"Staff",password:"Test-Staff-Password!2026"},201);
+await req("users","POST",{name:"Test Staff",email:"staff@example.test",role:"Staff",firebase_uid:"staff-uid-test"},201);
 let ownerCookies=cookies,ownerCsrf=csrf;cookies="";csrf="";
 await req("login","POST",{email:"staff@example.test",password:"Test-Staff-Password!2026"});
 state=await req("state");csrf=state.csrf;assert.equal(state.user.role,"Staff");assert.equal(state.users,undefined);
@@ -67,8 +90,10 @@ cookies=ownerCookies;csrf=ownerCsrf;
 await req("settings","PUT",{consultation_fee:99,office_start:"08:30",office_end:"17:30"});
 await req("settings","PUT",{office_start:"18:00"},400);
 for(const [kind,id] of Object.entries(ids))await req("records/"+kind+"/"+id,"DELETE",undefined);
-await req("password","POST",{current:env.CRM_ADMIN_PASSWORD,password:"New-Test-Password!2026"});
+await req("password","POST",{current:"anything",password:"anything"},400);
+await req("reset-password","POST",{});assert.equal(resetCount,1);
+await req("reset-password","POST",{},429);
 await req("logout","POST",{});await req("state","GET",undefined,401);
-await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:env.CRM_ADMIN_PASSWORD},401);
-await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:"New-Test-Password!2026"});
-console.log("PASS: cloud API, owner bootstrap, sessions, authorization, all 9 record types, overlap triggers, lead webhook, settings, audit, and password change.");
+await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:"wrong"},401);
+await req("login","POST",{email:env.CRM_ADMIN_EMAIL,password:firebaseUsers["owner@example.test"].password});
+console.log("PASS: Firebase API integration (mock), UID-based owner and staff authorisation, sessions, all 9 record types, booking conflicts, lead webhook, and password reset request.");

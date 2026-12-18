@@ -1,7 +1,8 @@
 import {SCHEMA,CFG} from "../../lib/schema.js";
 import {ensure,first,rows,run,statement} from "../../lib/db.js";
-import {token,hash,same,passwordHash,verify,now,time,emailValid,passValid,cookie,cookieToken} from "../../lib/security.js";
+import {token,hash,same,now,time,emailValid,cookie,cookieToken} from "../../lib/security.js";
 import {ApiError,fail,clean,validateRecord,cleanSettings} from "../../lib/validation.js";
+import {firebaseReady,firebaseSignIn,sendReset,validUid} from "../../lib/firebase.js";
 const common={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const reply=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...common,...headers}});
 const signed=(req,session,csrf)=>same(req.headers.get("X-CSRF-Token")||"",csrf);
@@ -13,53 +14,57 @@ async function data(req){
 const auditStmt=(db,actor,action,detail)=>statement(db,"INSERT INTO audit(actor,action,detail,created) VALUES(?,?,?,?)",actor,action,detail,now());
 const recordStmt=(db,kind,p)=>statement(db,"INSERT INTO records(kind,data,created,updated) VALUES(?,?,?,?)",kind,JSON.stringify(p),now(),now());
 async function config(db){let r=await rows(db,"SELECT key,value FROM settings");return {...CFG,...Object.fromEntries(r.map(x=>[x.key,JSON.parse(x.value)]))}}
-function bootstrapReady(env){return emailValid(env.CRM_ADMIN_EMAIL)&&passValid(env.CRM_ADMIN_PASSWORD)}
-function hasPepper(env){return typeof env.CRM_AUTH_PEPPER==="string"&&env.CRM_AUTH_PEPPER.length>=32}
+function bootstrapReady(env){return emailValid(env.CRM_ADMIN_EMAIL)&&validUid(env.CRM_ADMIN_UID)}
 async function userSession(db,req){
  const raw=cookieToken(req);if(!raw)return null;
- return first(db,"SELECT u.id,u.email,u.name,u.role,s.csrf,s.token FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND u.active=1",await hash(raw),time())
+ return first(db,"SELECT u.id,u.email,u.name,u.role,s.csrf,s.token FROM firebase_sessions s JOIN users u ON u.id=s.user_id JOIN firebase_identities f ON f.user_id=u.id WHERE s.token=? AND s.expires>? AND u.active=1",await hash(raw),time())
 }
 async function publicConfig(env){
- if(!env.DB)return {demo:false,ready:false,setup:"Bind a Cloudflare D1 database to this Pages project as DB, then redeploy."};
- if(!hasPepper(env))return {demo:false,ready:false,setup:"Configure CRM_AUTH_PEPPER as a Cloudflare secret, at least 32 random characters, then redeploy."};
+ if(!env.DB)return {demo:false,authProvider:"firebase",ready:false,setup:"Bind a Cloudflare D1 database to this Pages project as DB, then redeploy."};
+ if(!firebaseReady(env))return {demo:false,authProvider:"firebase",ready:false,setup:"Set CRM_FIREBASE_API_KEY in the Cloudflare production environment."};
  await ensure(env.DB);
- const user=await first(env.DB,"SELECT id FROM users LIMIT 1");
- if(!user&&!bootstrapReady(env))return {demo:false,ready:false,setup:"Set CRM_ADMIN_EMAIL and CRM_ADMIN_PASSWORD (at least 14 characters) in Cloudflare to create the first owner account."};
- return {demo:false,ready:true}
+ const user=await first(env.DB,"SELECT u.id FROM users u JOIN firebase_identities f ON u.id=f.user_id WHERE u.role='Owner' AND u.active=1 LIMIT 1");
+ if(!user&&!bootstrapReady(env))return {demo:false,authProvider:"firebase",ready:false,setup:"Create the owner in Firebase Authentication, then set CRM_ADMIN_EMAIL and CRM_ADMIN_UID in Cloudflare."};
+ return {demo:false,authProvider:"firebase",ready:true}
 }
 async function authenticate(req,env,p){
- const db=env.DB,email=typeof p.email==="string"?p.email.trim().toLowerCase().slice(0,254):"",password=typeof p.password==="string"?p.password.slice(0,256):"";
- const ip=await hash((req.headers.get("CF-Connecting-IP")||"unknown")+"|"+env.CRM_AUTH_PEPPER);
+ const db=env.DB,email=typeof p.email==="string"?p.email.trim().toLowerCase().slice(0,254):"",password=p.password;
+ const ip=await hash((req.headers.get("CF-Connecting-IP")||"unknown")+"|"+env.CRM_FIREBASE_API_KEY);
  const stamp=time();
  const rate=await first(db,`INSERT INTO login_attempts(ip_hash,window_start,attempts) VALUES(?,?,1)
  ON CONFLICT(ip_hash) DO UPDATE SET window_start=CASE WHEN window_start<? THEN excluded.window_start ELSE window_start END,
  attempts=CASE WHEN window_start<? THEN 1 ELSE attempts+1 END RETURNING attempts`,ip,stamp,stamp-300,stamp-300);
  if(rate.attempts>8)fail("Too many attempts. Try again in five minutes.",429);
- let user=await first(db,"SELECT * FROM users WHERE email=? AND active=1",email);
+ const signedIn=await firebaseSignIn(env,email,password);
+ let user=await first(db,"SELECT u.id,u.email,u.name,u.role,u.active FROM users u JOIN firebase_identities f ON f.user_id=u.id WHERE f.uid=? AND f.email=? AND u.email=? COLLATE NOCASE",signedIn.uid,signedIn.email,signedIn.email);
  if(!user){
-  const existing=await first(db,"SELECT id FROM users LIMIT 1");
-  if(!existing&&bootstrapReady(env)&&same(email,env.CRM_ADMIN_EMAIL.toLowerCase().trim())&&same(password,env.CRM_ADMIN_PASSWORD)){
-   const hashed=await passwordHash(password,env.CRM_AUTH_PEPPER);
-   await run(db,"INSERT OR IGNORE INTO users(email,name,role,hash) SELECT ?,?,'Owner',? WHERE NOT EXISTS(SELECT 1 FROM users)",email,String(env.CRM_ADMIN_NAME||"Administrator").slice(0,120),hashed);
-   user=await first(db,"SELECT * FROM users WHERE email=? AND active=1",email);
+  const existing=await first(db,"SELECT u.id FROM users u JOIN firebase_identities f ON f.user_id=u.id WHERE u.role='Owner' LIMIT 1");
+  // Bootstrap only the specific Firebase UID and email explicitly set by the
+  // workspace operator. Public sign-ups, including email lookalikes, gain no CRM access.
+  if(!existing&&bootstrapReady(env)&&same(signedIn.email,env.CRM_ADMIN_EMAIL.toLowerCase().trim())&&same(signedIn.uid,env.CRM_ADMIN_UID)){
+   await db.batch([
+    statement(db,"INSERT OR IGNORE INTO users(email,name,role,hash) SELECT ?,?,'Owner','firebase-managed' WHERE NOT EXISTS(SELECT 1 FROM users WHERE role='Owner')",signedIn.email,String(env.CRM_ADMIN_NAME||"Administrator").slice(0,120)),
+    statement(db,"INSERT OR IGNORE INTO firebase_identities(user_id,uid,email) SELECT id,?,? FROM users WHERE email=? COLLATE NOCASE AND role='Owner' AND active=1 AND NOT EXISTS(SELECT 1 FROM firebase_identities f JOIN users u ON u.id=f.user_id WHERE u.role='Owner')",signedIn.uid,signedIn.email,signedIn.email)
+   ]);
+   user=await first(db,"SELECT u.id,u.email,u.name,u.role,u.active FROM users u JOIN firebase_identities f ON f.user_id=u.id WHERE f.uid=? AND f.email=? AND u.email=? COLLATE NOCASE",signedIn.uid,signedIn.email,signedIn.email);
   }
  }
- if(!user||!await verify(password,user.hash,env.CRM_AUTH_PEPPER))fail("Incorrect email or password.",401);
- const raw=token(),sessionHash=await hash(raw),csrf=token();
+ if(!user||!user.active)fail("This Firebase account is not authorised for the CRM. Contact the workspace owner.",403);
+ const raw=token(),sessionHash=await hash(raw),csrf=token(),expiry=Math.min(stamp+3600,signedIn.expires);
  await db.batch([
-  statement(db,"DELETE FROM sessions WHERE expires<=?",stamp),
+  statement(db,"DELETE FROM firebase_sessions WHERE expires<=?",stamp),
   statement(db,"DELETE FROM login_attempts WHERE ip_hash=? OR window_start<?",ip,stamp-86400),
-  statement(db,"INSERT INTO sessions(token,user_id,csrf,expires) VALUES(?,?,?,?)",sessionHash,user.id,csrf,stamp+43200),
-  auditStmt(db,user.email,"Login","Successful sign-in")
+  statement(db,"INSERT INTO firebase_sessions(token,user_id,csrf,expires) VALUES(?,?,?,?)",sessionHash,user.id,csrf,expiry),
+  auditStmt(db,user.email,"Login","Successful Firebase sign-in")
  ]);
- return reply({ok:true},200,{"Set-Cookie":cookie(req,raw)})
+ return reply({ok:true},200,{"Set-Cookie":cookie(req,raw,Math.max(1,expiry-stamp))})
 }
 async function getState(db,u,env){
  const records=await rows(db,"SELECT * FROM records ORDER BY id DESC");
  const result=Object.fromEntries(Object.keys(SCHEMA).map(k=>[k,[]]));
  for(const r of records)if(Object.hasOwn(result,r.kind))result[r.kind].push({...JSON.parse(r.data),id:r.id,created:r.created,updated:r.updated});
- Object.assign(result,{user:{id:u.id,name:u.name,email:u.email,role:u.role},csrf:u.csrf,settings:await config(db),smtp:false,webhook:typeof env.CRM_WEBHOOK_SECRET==="string"&&env.CRM_WEBHOOK_SECRET.length>=24,demo:false});
- if(u.role==="Owner"){result.users=await rows(db,"SELECT id,name,email,role,active FROM users ORDER BY id");result.audit=await rows(db,"SELECT * FROM audit ORDER BY id DESC LIMIT 100")}
+ Object.assign(result,{user:{id:u.id,name:u.name,email:u.email,role:u.role},csrf:u.csrf,settings:await config(db),smtp:false,webhook:typeof env.CRM_WEBHOOK_SECRET==="string"&&env.CRM_WEBHOOK_SECRET.length>=24,demo:false,authProvider:"firebase"});
+ if(u.role==="Owner"){result.users=await rows(db,"SELECT u.id,u.name,u.email,u.role,u.active,f.uid AS firebase_uid FROM users u LEFT JOIN firebase_identities f ON f.user_id=u.id ORDER BY u.id");result.audit=await rows(db,"SELECT * FROM audit ORDER BY id DESC LIMIT 100")}
  return result
 }
 function owner(u){if(u.role!=="Owner")fail("Owner access required.",403)}
@@ -83,7 +88,7 @@ export async function onRequest(context){
  const {request:req,env}=context,url=new URL(req.url),method=req.method,path=url.pathname.replace(/\/$/,"")||"/";
  try{
   if(method==="GET"&&path==="/api/public-config")return reply(await publicConfig(env));
-  if(!env.DB||!hasPepper(env))fail("CRM setup is incomplete. Configure the D1 binding and authentication secret in Cloudflare.",503);
+  if(!env.DB||!firebaseReady(env))fail("CRM setup is incomplete. Configure the D1 binding and Firebase API key in Cloudflare.",503);
   const db=env.DB;await ensure(db);
   if(!["GET","HEAD","POST","PUT","DELETE"].includes(method))fail("Method not allowed.",405);
   if(method!=="GET"&&method!=="HEAD"&&path!=="/api/webhooks/lead"){
@@ -93,14 +98,14 @@ export async function onRequest(context){
   if(path==="/api/login"&&method==="POST")return await authenticate(req,env,await data(req));
   if(path==="/api/webhooks/lead"&&method==="POST"){
    if(typeof env.CRM_WEBHOOK_SECRET!=="string"||env.CRM_WEBHOOK_SECRET.length<24||!same(req.headers.get("Authorization")||"","Bearer "+env.CRM_WEBHOOK_SECRET))fail("Unauthorized.",401);
-   if(!await first(db,"SELECT id FROM users WHERE role='Owner' AND active=1 LIMIT 1"))fail("Complete owner setup before accepting leads.",503);
+   if(!await first(db,"SELECT u.id FROM users u JOIN firebase_identities f ON f.user_id=u.id WHERE u.role='Owner' AND u.active=1 LIMIT 1"))fail("Complete owner setup before accepting leads.",503);
    const p=clean("leads",await data(req));return reply({id:await addRecord(db,"leads",p,"integration")},201)
   }
   const u=await userSession(db,req);if(!u)fail("Please sign in.",401);
   if(method!=="GET"&&method!=="HEAD"&&!signed(req,u.token,u.csrf))fail("Invalid session token.",403);
   if(path==="/api/state"&&method==="GET")return reply(await getState(db,u,env));
   if(path==="/api/logout"&&method==="POST"){
-   await run(db,"DELETE FROM sessions WHERE token=?",u.token);return reply({ok:true},200,{"Set-Cookie":cookie(req,"",0)})
+   await run(db,"DELETE FROM firebase_sessions WHERE token=?",u.token);return reply({ok:true},200,{"Set-Cookie":cookie(req,"",0)})
   }
   if(path==="/api/settings"&&method==="PUT"){
    owner(u);const next=cleanSettings(await data(req),await config(db));
@@ -109,22 +114,36 @@ export async function onRequest(context){
   }
   if(path==="/api/users"&&method==="POST"){
    owner(u);let p=await data(req);
-   if(typeof p.name!=="string"||!p.name.trim()||p.name.length>120||!emailValid(p.email)||!["Owner","Solicitor","Staff"].includes(p.role)||!passValid(p.password))fail("Enter a valid email, role and password of at least 14 characters.");
-   const hashed=await passwordHash(p.password,env.CRM_AUTH_PEPPER);
-   await db.batch([statement(db,"INSERT INTO users(email,name,role,hash) VALUES(?,?,?,?)",p.email.toLowerCase(),p.name.trim(),p.role,hashed),auditStmt(db,u.email,"Created user",p.email)]);
+   if(typeof p.name!=="string"||!p.name.trim()||p.name.length>120||!emailValid(p.email)||!["Owner","Solicitor","Staff"].includes(p.role)||!validUid(p.firebase_uid))fail("Enter the existing Firebase user's email, UID, name and role.");
+   const email=p.email.toLowerCase().trim();
+   const existing=await first(db,"SELECT u.id,u.role,f.uid FROM users u LEFT JOIN firebase_identities f ON f.user_id=u.id WHERE u.email=? COLLATE NOCASE",email);
+   if(existing?.uid)fail("This email is already linked to a Firebase account.",409);
+   if(existing?.id===u.id)fail("You cannot relink your own account.",403);
+   // An Owner may explicitly link a legacy non-Firebase account, but cannot
+   // silently reassign identities that are already linked.
+   await db.batch([
+    statement(db,"INSERT OR IGNORE INTO users(email,name,role,hash) VALUES(?,?,?,'firebase-managed')",email,p.name.trim(),p.role),
+    statement(db,"INSERT INTO firebase_identities(user_id,uid,email) SELECT id,?,? FROM users WHERE email=? COLLATE NOCASE",p.firebase_uid,email,email),
+    statement(db,"UPDATE users SET name=?,role=? WHERE email=? COLLATE NOCASE",p.name.trim(),p.role,email),
+    auditStmt(db,u.email,"Linked Firebase user",email)
+   ]);
    return reply({ok:true},201)
   }
   const userPath=path.match(/^\/api\/users\/(\d+)$/);
   if(userPath&&method==="PUT"){
    owner(u);const id=Number(userPath[1]);if(id===u.id)fail("You cannot disable your own account.");const p=await data(req);
    if(!await first(db,"SELECT id FROM users WHERE id=?",id))fail("User not found.",404);
-   await db.batch([statement(db,"UPDATE users SET active=? WHERE id=?",p.active?1:0,id),statement(db,"DELETE FROM sessions WHERE user_id=?",id),auditStmt(db,u.email,"Updated user","User #"+id)]);
+   await db.batch([statement(db,"UPDATE users SET active=? WHERE id=?",p.active?1:0,id),statement(db,"DELETE FROM firebase_sessions WHERE user_id=?",id),auditStmt(db,u.email,"Updated user","User #"+id)]);
    return reply({ok:true})
   }
   if(path==="/api/password"&&method==="POST"){
-   const p=await data(req),existing=await first(db,"SELECT hash FROM users WHERE id=?",u.id);
-   if(typeof p.current!=="string"||p.current.length>256||!passValid(p.password)||!await verify(p.current,existing.hash,env.CRM_AUTH_PEPPER))fail("Current password must match and new password must be at least 14 characters.");
-   await db.batch([statement(db,"UPDATE users SET hash=? WHERE id=?",await passwordHash(p.password,env.CRM_AUTH_PEPPER),u.id),statement(db,"DELETE FROM sessions WHERE user_id=? AND token<>?",u.id,u.token),auditStmt(db,u.email,"Changed password","Account security")]);
+   fail("Passwords are managed by Firebase Authentication. Use Send password reset in Account security.",400)
+  }
+  if(path==="/api/reset-password"&&method==="POST"){
+   const last=await first(db,"SELECT created FROM audit WHERE actor=? AND action='Password reset requested' ORDER BY id DESC LIMIT 1",u.email);
+   if(last&&Date.now()-Date.parse(last.created)<300000)fail("Please wait five minutes before requesting another reset.",429);
+   await sendReset(env,u.email);
+   await db.batch([statement(db,"DELETE FROM firebase_sessions WHERE user_id=? AND token<>?",u.id,u.token),auditStmt(db,u.email,"Password reset requested","Firebase email")]);
    return reply({ok:true})
   }
   if(path==="/api/send-email"&&method==="POST")fail("Email delivery is not configured. Log the communication or use your approved email provider.",503);

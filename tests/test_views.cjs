@@ -15,7 +15,7 @@ state.tasks=[{id:4,title:"Test task",contact:"Test",date:today(),priority:"High"
 state.payments=[{id:5,contact:"Test",amount:99,status:"Paid"}];
 const outputs=[dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
 for(const tab of ["firm","integrations","account","team","audit"]){settingsTab=tab;outputs.push(settingsPage())}
-if(outputs.some(x=>typeof x!=="string"||x.length<100))throw Error("View did not render");
+state.authProvider="firebase";settingsTab="account";if(!settingsPage().includes("Send password reset"))throw Error("Firebase account settings missing");if(outputs.some(x=>typeof x!=="string"||x.length<100))throw Error("View did not render");
 if(pipeline().includes("<script>"))throw Error("Unescaped record name");
 console.log("PASS: "+outputs.length+" CRM views and escaped record rendering");
 `,sandbox);
