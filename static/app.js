@@ -2,7 +2,8 @@
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const app=$("#app"), overlay=$("#overlay"), dialPanel=$("#dial-panel");
 const solicitorPortal=/^\/solicitor(?:\/|$)/.test(location.pathname||"");
-const solicitorPages=["solicitor-desk","solicitor-leads","solicitor-tasks","settings"];
+const solicitorPages=["solicitor-overview","solicitor-leads","solicitor-tasks","settings"];
+const solicitorRoutes=[...solicitorPages,"solicitor-desk"];
 const esc=v=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 const icons={
  dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -59,8 +60,8 @@ const definitions={
  payments:{title:"Payments",singular:"Payment record",icon:"money",description:"Track consultation fees and payment records in Australian dollars.",columns:["contact","description","amount","date","status","method"],fields:[F("contact","Contact","contact",true),F("description","Description","text",true),F("amount","Amount (AUD)","number",true),F("date","Payment date","date",true),F("status","Payment status","select",true,["Pending","Paid","Refunded","Waived"]),F("method","Payment method","select",true,["Bank transfer","Card","Cash","Other"]),F("reference","Payment reference"),F("notes","Notes","textarea")]},
  matters:{title:"Matters",singular:"Matter",icon:"briefcase",description:"Manage retained clients and internal matter progress.",columns:["title","contact","reference","service","assigned","status"],fields:[F("title","Matter title","text",true),F("contact","Client","contact",true),F("reference","Matter reference"),F("service","Area of law","select",true,SERVICES),F("status","Matter status","select",true,["Open","On hold","Closed"]),F("assigned","Assigned solicitor","staff"),F("date","Opened date","date"),F("notes","Matter notes","textarea")]}
 };
-const groups=[["",["dashboard","solicitor-desk","my-work","contacts","leads","pipeline","calls","conversations","appointments","tasks","call-history","reports","team","integrations","settings"]],["CASE MANAGEMENT",["intakes","matters","payments","marketing"]]];
-const other={"solicitor-desk":{title:"Solicitor Desk",icon:"briefcase"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"link"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
+const groups=[["",["dashboard","my-work","contacts","leads","pipeline","calls","conversations","appointments","tasks","call-history","reports","team","integrations","settings"]],["CASE MANAGEMENT",["intakes","matters","payments","marketing"]]];
+const other={"solicitor-overview":{title:"Overview",icon:"home"},"solicitor-desk":{title:"New assignment",icon:"plus"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"link"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
 let selectedThread="",threadQuery="",threadChannel="All",threadTab="Messages",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false;
@@ -379,11 +380,11 @@ function myOpenTasks(){return d("tasks").filter(t=>assignedToMe(t)&&!doneTask(t)
 function sortTasks(items){return [...items].sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||Number(b.priority==="Urgent")-Number(a.priority==="Urgent")||chron(b).localeCompare(chron(a)))}
 function dueLabel(t){return !doneTask(t)&&t.date===today()?"Due today":!doneTask(t)&&t.date<today()?"Overdue":fmtDate(t.date)}
 function handoffTaskRows(items,{mine=false}={}){
- if(!items.length)return empty(mine?"No tasks here":"No delegated tasks yet",mine?"Assigned tasks will appear here.":"Create an assignment using the form.");
+ if(!items.length)return empty(mine?"No tasks here":"No delegated tasks yet",mine?"Assigned tasks will appear here.":"Assigned tasks will appear here.");
  return '<div class="work-task-list">'+items.map(t=>'<article class="work-task-row"><div class="work-task-main"><button type="button" class="work-task-title" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="work-task-meta">'+(t.contact?'<span>'+ic("users")+esc(t.contact)+'</span>':"")+'<span class="'+(!doneTask(t)&&t.date<today()?"work-overdue":"")+'">'+ic("calendar")+esc(dueLabel(t))+'</span>'+pill(t.priority)+pill(t.status)+'</div>'+(t.notes?'<p class="work-note">'+esc(t.notes)+'</p>':"")+'<div class="work-assignment"><span class="avatar">'+esc(initials(mine?t.assigned_by||"Team":t.assigned||"Unassigned"))+'</span><span>'+esc(mine?"Assigned by "+(t.assigned_by||"Team"):"Assigned to "+(t.assigned||"Unassigned"))+'</span></div></div><div class="work-task-actions">'+(mine&&!doneTask(t)?(t.status==="To do"?button("Start","work-task-state","clock","small",'data-id="'+esc(t.id)+'" data-status="In progress"'):"")+button("Complete","work-task-state","check","primary small",'data-id="'+esc(t.id)+'" data-status="Completed"'):mine&&doneTask(t)?button("Reopen","work-task-state","","small",'data-id="'+esc(t.id)+'" data-status="To do"'):button("View","detail","","small",'data-kind="tasks" data-id="'+esc(t.id)+'"'))+'</div></article>').join("")+'</div>'
 }
 function workLeadRows(items){
- return items.length?'<div class="work-lead-list">'+sortRecent(items).map(r=>'<div class="work-lead-row">'+avatar(r.name)+'<button class="record-main" type="button" data-action="detail" data-kind="leads" data-id="'+esc(r.id)+'"><strong>'+esc(r.name)+'</strong><small>'+esc(r.service||"Family law enquiry")+' · '+esc(r.assigned||"Unassigned")+'</small></button><div class="work-lead-status">'+pill(r.status)+(r.next_followup?'<small>'+esc(fmtDate(r.next_followup))+'</small>':"")+'</div>'+(r.phone?button("","dial-from","phone","icon-only",'title="Dial contact" aria-label="Dial contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+'</div>').join("")+'</div>':empty("No assigned leads","New lead handoffs will appear here.")
+ return items.length?'<div class="work-lead-list">'+sortRecent(items).map(r=>'<div class="work-lead-row">'+avatar(r.name)+'<button class="record-main" type="button" data-action="detail" data-kind="leads" data-id="'+esc(r.id)+'"><strong>'+esc(r.name)+'</strong><small>'+esc(r.service||"Family law enquiry")+' · '+esc(r.assigned||"Unassigned")+'</small></button><div class="work-lead-status">'+pill(r.status)+(r.next_followup?'<small>'+esc(fmtDate(r.next_followup))+'</small>':"")+'</div>'+(r.phone?button("","dial-from","phone","icon-only",'title="Dial contact" aria-label="Dial contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+'</div>').join("")+'</div>':empty("No assigned leads","Submitted leads will appear here.")
 }
 function myWorkPage(){
  const tasks=d("tasks").filter(assignedToMe),leads=d("leads").filter(assignedToMe),open=tasks.filter(t=>!doneTask(t)),overdue=open.filter(t=>t.date<today()),due=open.filter(t=>t.date===today()),completed=tasks.filter(doneTask),shown=workTab==="completed"?completed:workTab==="today"?due:workTab==="overdue"?overdue:open;
@@ -411,14 +412,18 @@ function deskQueueContent(all=false){
  const rows=d("tasks").filter(delegatedByMe),open=rows.filter(t=>!doneTask(t)),complete=rows.filter(doneTask),shown=deskQueue==="completed"?complete:deskQueue==="all"?rows:open;
  return '<div class="work-tabs desk-queue-tabs">'+[["open","Open",open.length],["completed","Completed",complete.length],["all","All",rows.length]].map(([key,label,count])=>'<button type="button" data-action="desk-queue" data-queue="'+key+'" class="'+(key===deskQueue?"active":"")+'">'+label+' <span>'+count+'</span></button>').join("")+'</div>'+handoffTaskRows(all?sortTasks(shown):sortTasks(shown).slice(0,10))
 }
-function solicitorDeskPage(){
- const delegated=d("tasks").filter(delegatedByMe),leads=d("leads").filter(delegatedByMe),active=delegated.filter(t=>!doneTask(t)),completed=delegated.filter(doneTask);
- const title=state.user.role==="Solicitor"?"Solicitor Desk":"Solicitor Desk";
- return pageHeader(title,"Add enquiries and delegate client follow-ups from one workspace.",button("Refresh","refresh-work","clock")+(solicitorPortal?"":button("My Work","nav","tasks","",'data-page="my-work"')))+
- '<div class="desk-stat-grid">'+metric("Leads handed over",leads.length,"Created or assigned by you","users")+metric("Open delegated tasks",active.length,active.filter(t=>t.date<=today()).length+" due or overdue","tasks")+metric("Completed",completed.length,"Follow-ups completed","check",true)+'</div>'+
- '<div class="work-grid desk-grid"><section class="card desk-card"><div class="card-header"><div><h2>New handoff</h2><p>Assign the next action to a team member.</p></div><span class="desk-icon">'+ic("clipboard")+'</span></div><div class="work-tabs desk-tabs"><button type="button" data-action="desk-mode" data-mode="lead" class="'+(deskMode==="lead"?"active":"")+'">'+ic("users")+' New lead & task</button><button type="button" data-action="desk-mode" data-mode="lead-only" class="'+(deskMode==="lead-only"?"active":"")+'">Lead only</button><button type="button" data-action="desk-mode" data-mode="task" class="'+(deskMode==="task"?"active":"")+'">'+ic("tasks")+' Task only</button></div><div class="card-body">'+deskForm()+'</div></section><div class="work-side">'+card("Delegated tasks",active.length+" outstanding",'<div id="desk-queue-list">'+deskQueueContent()+'</div>',link("View all","nav",'data-page="'+(solicitorPortal?"solicitor-tasks":"tasks")+'"'))+card("Recent leads","",workLeadRows(leads.slice(0,5)),link("View all","nav",'data-page="'+(solicitorPortal?"solicitor-leads":"leads")+'"'))+'</div></div>'
+function solicitorOverviewPage(){
+ const leads=d("leads").filter(delegatedByMe),tasks=d("tasks").filter(delegatedByMe),open=tasks.filter(t=>!doneTask(t)),due=open.filter(t=>t.date&&t.date<=today()),completed=tasks.filter(doneTask);
+ return pageHeader("Overview","Manage enquiries and follow-ups assigned to your team.",button("Refresh","refresh-work","clock")+button("Assign task","portal-new","tasks","",'data-mode="task"')+button("Add lead","portal-new","plus","primary",'data-mode="lead-only"'))+
+ '<div class="desk-stat-grid portal-overview-stats">'+metric("Submitted leads",leads.length,"Total enquiries","users")+metric("Open tasks",open.length,due.length+" due or overdue","tasks")+metric("Completed tasks",completed.length,"Recorded outcomes","check",true)+'</div>'+
+ '<div class="portal-overview-grid">'+card("Recent leads","",workLeadRows(sortRecent(leads).slice(0,5)),link("View all","nav",'data-page="solicitor-leads"'))+card("Outstanding tasks","",handoffTaskRows(sortTasks(open).slice(0,5)),link("View all","nav",'data-page="solicitor-tasks"'))+'</div>';
 }
-function discardDesk(){const form=$("#desk-form");return !form||form.dataset.dirty!=="true"||confirm("Discard your unsaved handoff?")}
+function solicitorDeskPage(){
+ const title=deskMode==="task"?"Assign task":deskMode==="lead-only"?"Add lead":"Add lead & follow-up";
+ return pageHeader(title,"",button("Back to overview","nav","left","",'data-page="solicitor-overview"'))+
+ '<section class="card desk-card portal-assignment-card"><div class="work-tabs desk-tabs"><button type="button" data-action="desk-mode" data-mode="lead-only" class="'+(deskMode==="lead-only"?"active":"")+'">'+ic("users")+' Lead only</button><button type="button" data-action="desk-mode" data-mode="lead" class="'+(deskMode==="lead"?"active":"")+'">Lead & task</button><button type="button" data-action="desk-mode" data-mode="task" class="'+(deskMode==="task"?"active":"")+'">'+ic("tasks")+' Task only</button></div><div class="card-body">'+deskForm()+'</div></section>';
+}
+function discardDesk(){const form=$("#desk-form");return !form||form.dataset.dirty!=="true"||confirm("Discard your unsaved changes?")}
 async function loadDirectory(){
  if(!state||state.user.role!=="Owner"||directoryLoading||directoryReady)return;
  directoryLoading=true;const uid=state.user.id;
@@ -442,7 +447,7 @@ function bindDesk(){
   try{await api("handoff","POST",payload)}catch(error){err.textContent=error.message;err.classList.add("show");busy=false;btn.disabled=false;btn.innerHTML=original;return}
   form.dataset.dirty="false";form.reset();busy=false;btn.disabled=false;btn.innerHTML=original;
   toast(includeLead?(includeTask?"Lead and follow-up task assigned":"Lead assigned"):"Task assigned");
-  try{await refresh();if(page==="solicitor-desk"&&$("#desk-form")?.dataset.dirty!=="true")render();}catch(error){toast("Assignment saved. Refresh to view the updated records.",true)}
+  try{await refresh();if(page==="solicitor-desk"&&$("#desk-form")?.dataset.dirty!=="true")navigate(includeLead?"solicitor-leads":"solicitor-tasks");}catch(error){toast("Assignment saved. Refresh to view the updated records.",true)}
  });
  loadDirectory()
 }
@@ -460,12 +465,12 @@ async function refreshWork(manual=false){
 
 function portalAllowed(){return ["Owner","Solicitor"].includes(state?.user?.role)}
 function canNavigate(p){
- if(solicitorPortal)return portalAllowed()&&solicitorPages.includes(p);
- return (Object.hasOwn(definitions,p)||Object.hasOwn(other,p))&&!["solicitor-leads","solicitor-tasks"].includes(p)&&!(p==="team"&&state?.user?.role!=="Owner")&&!(p==="solicitor-desk"&&!portalAllowed())
+ if(solicitorPortal)return portalAllowed()&&solicitorRoutes.includes(p);
+ return (Object.hasOwn(definitions,p)||Object.hasOwn(other,p))&&!(p!=="settings"&&solicitorRoutes.includes(p))&&!(p==="team"&&state?.user?.role!=="Owner")
 }
 function portalLeadsPage(){
  const leads=d("leads").filter(delegatedByMe);
- return pageHeader("Submitted leads","Track the enquiries you have handed over to your team.",button("Refresh","refresh-work","clock")+button("New handoff","portal-new","plus","primary",'data-mode="lead"'))+
+ return pageHeader("Submitted leads","Track the enquiries you have handed over to your team.",button("Refresh","refresh-work","clock")+button("Add lead","portal-new","plus","primary",'data-mode="lead-only"'))+
  '<section class="card portal-list-card"><div class="card-header"><h2>Your submitted leads</h2><span class="muted">'+leads.length+' records</span></div><div class="card-body">'+workLeadRows(leads)+'</div></section>'
 }
 function portalTasksPage(){
@@ -479,15 +484,15 @@ function renderPortalDenied(){
 }
 function renderPortal(){
  if(!portalAllowed()){renderPortalDenied();return}
- const labels={"solicitor-desk":"New handoff","solicitor-leads":"Submitted leads","solicitor-tasks":"Delegated tasks","settings":"My account"};
+ const labels={"solicitor-overview":"Overview","solicitor-leads":"Leads","solicitor-tasks":"Tasks","settings":"Settings"};
  const nav=solicitorPages.map(k=>'<button type="button" data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(other[k].icon)+esc(labels[k])+'</button>').join("");
  app.innerHTML='<div class="solicitor-shell"><header class="solicitor-topbar"><div class="solicitor-brand"><img src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div><strong>Solicitor Portal</strong><small>Prevail Family Law</small></div></div><div class="solicitor-account"><span class="avatar">'+esc(initials(state.user.name))+'</span><div><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><nav class="solicitor-nav nav" aria-label="Solicitor portal">'+nav+(state.user.role==="Owner"?'<a class="portal-crm-link" href="/">'+ic("external")+' CRM workspace</a>':"")+'</nav><main class="solicitor-main content"><div id="view"></div></main></div>';
  renderView();syncDialer();
 }
 function landingPage(){
  const h=location.hash.slice(1);
- if(solicitorPortal)return canNavigate(h)?h:"solicitor-desk";
- return canNavigate(h)?h:state.user.role==="Solicitor"?"solicitor-desk":state.user.role==="Staff"?"my-work":"dashboard"
+ if(solicitorPortal)return canNavigate(h)?h:"solicitor-overview";
+ return canNavigate(h)?h:state.user.role==="Staff"?"my-work":"dashboard"
 }
 function startWorkspace(){
  if(!solicitorPortal&&portalAllowed()&&(state.user.role==="Solicitor"||location.hash==="#solicitor-desk")){location.replace("/solicitor/");return}
@@ -511,7 +516,7 @@ function renderView(){
  if(solicitorPortal&&!portalAllowed()){renderPortalDenied();return}
  if(page==="team"&&!(state.user.role==="Owner"))page="settings";
  if(page==="pipeline")leadView="board";else if(page==="leads")leadView="table";
- view.innerHTML=page==="dashboard"?dashboard():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
+ view.innerHTML=page==="dashboard"?dashboard():page==="solicitor-overview"?solicitorOverviewPage():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
  view.className="view-"+page;
  if(["settings","team","integrations"].includes(page))bindSettings();
  if(page==="conversations")bindConversations();
@@ -523,7 +528,7 @@ function renderResults(kind){
 }
 function navigate(p){
  if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk())return;
- if(!solicitorPortal&&p==="solicitor-desk"){location.href="/solicitor/";return}
+ 
  page=p;closeOverlay();
  if(p==="team"&&!["team","roles","audit"].includes(settingsTab))settingsTab="team";else if(p==="integrations")settingsTab="integrations";else if(p==="settings"&&!["firm","account","audit"].includes(settingsTab))settingsTab="firm";
  if(p==="conversations")threadMobileOpen=false;
@@ -642,7 +647,7 @@ document.addEventListener("click",async e=>{
  switch(action){
  case "nav":navigate(el.dataset.page);break;
  case "desk-queue":deskQueue=el.dataset.queue;$("#desk-queue-list").innerHTML=deskQueueContent(page==="solicitor-tasks");break;
- case "portal-new":if(!busy&&discardDesk()){deskMode=el.dataset.mode;navigate("solicitor-desk")}break;
+ case "portal-new":if(solicitorPortal&&!busy&&discardDesk()){deskMode=el.dataset.mode;navigate("solicitor-desk")}break;
  case "desk-mode":if(!busy&&discardDesk()){deskMode=el.dataset.mode;renderView()}break;
  case "desk-reset":if(!busy&&discardDesk())renderView();break;
  case "work-tab":workTab=el.dataset.tab;renderView();break;
@@ -717,7 +722,7 @@ document.addEventListener("dragend",()=>{$$(".stage").forEach(s=>s.classList.rem
 document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");if(!stage||!dragId)return;e.preventDefault();let id=dragId;dragId=null;$$(".stage").forEach(s=>s.classList.remove("dragover"));let r=record("leads",id);if(!r||r.status===stage.dataset.stage)return;try{await api("records/leads/"+id,"PUT",{...r,status:stage.dataset.stage});await refresh();render();toast("Lead moved to "+stage.dataset.stage)}catch(e){toast(e.message,true)}});
 (async function init(){try{await refresh();startWorkspace()}catch(e){try{let cfg=await api("public-config");renderLogin(cfg.demo,cfg.ready===false?cfg.setup:(e.status===401?"":e.message),cfg.hasSession)}catch(e){app.innerHTML='<div class="boot"><img class="boot-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div>Unable to connect to the CRM server.</div><div>Check your Firebase configuration, network connection and published Firestore rules.</div></div>'}}})();
 
-window.addEventListener("focus",()=>{if(["my-work","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
+window.addEventListener("focus",()=>{if(["my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 
 window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active){e.preventDefault();e.returnValue=""}});

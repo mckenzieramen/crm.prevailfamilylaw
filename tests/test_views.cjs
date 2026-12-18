@@ -40,6 +40,7 @@ deskMode="task";if(!solicitorDeskPage().includes("Task only")||solicitorDeskPage
 if(!myWorkPage().includes("Principal Solicitor")||!myWorkPage().includes("Test task")||!assignedToMe(state.tasks[0]))throw Error("My Work assignment preview failed");
 if(assignedToMe({assigned_uid:"staffUID",assigned:state.user.name}))throw Error("UID assignment should override matching display name");
 if(!recordFields("leads",defaults("leads")).includes("Follow-up &amp; assignment")&&!recordFields("leads",defaults("leads")).includes("Follow-up & assignment"))throw Error("Grouped lead form missing");
+if(groups.some(([,keys])=>keys.some(k=>k.startsWith("solicitor-")))||canNavigate("solicitor-desk")||canNavigate("solicitor-overview"))throw Error("Solicitor pages must not appear in main CRM");
 state.user.role="Staff";if(canNavigate("solicitor-desk")||!canNavigate("my-work"))throw Error("Workspace navigation role gate failed");state.user.role="Owner";
 if(!portalLeadsPage().includes("Submitted leads")||!portalTasksPage().includes("Delegated tasks"))throw Error("Independent portal views missing");
 const outputs=[portalLeadsPage(),portalTasksPage(),dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),conversationsPage(),phonePage(),callHistoryPage(),solicitorDeskPage(),myWorkPage(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
@@ -55,7 +56,8 @@ vm.createContext(portalSandbox);
 vm.runInContext(src,portalSandbox);
 vm.runInContext(`
 state={user:{id:"s",role:"Solicitor",name:"Atty."},settings:{},tasks:[],leads:[],contacts:[]};
-if(!solicitorPortal||landingPage()!=="solicitor-desk"||!canNavigate("solicitor-leads")||canNavigate("contacts")||canNavigate("team"))throw Error("Dedicated portal route gate failed");
+if(!solicitorPortal||landingPage()!=="solicitor-overview"||!canNavigate("solicitor-leads")||canNavigate("contacts")||canNavigate("team"))throw Error("Dedicated portal route gate failed");
+if(!solicitorOverviewPage().includes("Add lead")||!solicitorOverviewPage().includes("Assign task")||solicitorOverviewPage().includes("desk-form")||solicitorPages.includes("solicitor-desk"))throw Error("Portal overview must separate dashboard from entry forms");
 state.user.role="Staff";if(portalAllowed()||canNavigate("solicitor-desk"))throw Error("Staff should not enter solicitor portal");
 console.log("PASS: separate portal navigation and role gate, floating dial render/minimize/reset");
 `,portalSandbox);

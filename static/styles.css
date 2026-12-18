@@ -397,3 +397,25 @@ tbody tr:hover{background:#f7f9fc}
 .turn-details{padding:12px 0;margin:12px 0;border-top:1px solid #e7ebf1;border-bottom:1px solid #e7ebf1}.turn-details summary{cursor:pointer;font-size:12px;font-weight:650;color:#58677a}.turn-details .form-grid{margin-top:12px}
 .dial-external{font-size:10px;padding:0;display:inline-flex;color:#7a6029;text-decoration:underline}.dial-external .icon{width:12px;height:12px}
 .dial-controls :disabled{opacity:.45;cursor:not-allowed}.dial-controls .call-button:disabled{background:#a7b4af}
+
+/* Solicitor workspace: quiet, distinct client-enquiry dashboard. */
+.solicitor-shell{background:#f7f5f0;color:#242522}
+.solicitor-topbar{background:#232522;border-bottom:1px solid #393a35}
+.solicitor-brand strong{font-family:inherit;font-size:17px;font-weight:650;letter-spacing:-.02em;color:#f7e7be}
+.solicitor-brand small{color:#bcbdb5}
+.solicitor-shell .solicitor-nav{background:#fffefa;border-color:#eae5d9;gap:10px}
+.solicitor-shell .solicitor-nav button{color:#5e605a;border-radius:6px}
+.solicitor-shell .solicitor-nav button.active{background:#f3e9d1;border-color:#e3d2a9;color:#52421f}
+.solicitor-main.content{max-width:1320px;padding-top:36px}
+.solicitor-main .page-head h1{color:#252721;letter-spacing:-.035em;font-size:30px}
+.solicitor-main .card{border-color:#e8e3d7;box-shadow:0 2px 8px #332b1b08}
+.solicitor-main .btn.primary{background:#c9a861;border-color:#c9a861;color:#252218;box-shadow:none}
+.solicitor-main .btn.primary:hover{background:#b99a55;border-color:#b99a55}
+.portal-overview-stats{gap:16px;margin-bottom:24px}
+.portal-overview-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.portal-overview-grid>.card{min-width:0}
+.portal-assignment-card{width:min(100%,860px);margin:0 auto;padding-top:20px}
+.portal-assignment-card .desk-tabs{padding:0 24px 14px;border-bottom:1px solid #e9e5dd;margin-bottom:0}
+.portal-assignment-card .desk-form-section:first-of-type{border-top:none}
+@media(max-width:800px){.portal-overview-grid{grid-template-columns:1fr}.solicitor-main.content{padding-top:24px}.portal-overview-stats{gap:8px}}
+@media(max-width:480px){.solicitor-main .page-head h1{font-size:25px}.portal-assignment-card .desk-tabs{padding:0 12px 10px}.portal-overview-stats .metric-top{align-items:flex-start}.solicitor-brand strong{font-size:13px}.solicitor-shell .solicitor-nav{gap:4px}}
