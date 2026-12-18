@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import {firebaseConfig} from "../static/firebase-config.js";
+import {encodeFields,decodeFields} from "../static/firebase-rest.js";
+const prefix="projects/"+firebaseConfig.projectId+"/databases/(default)/documents/";
+const map=new Map();
+let reads=[],authCalls=[],writeAttempt=0;
+const owner={email:"owner@example.test",uid:"ownerUID",password:"test-owner"};
+const staff={email:"staff@example.test",uid:"staffUID",password:"test-staff"};
+let authUsers=[owner,staff];
+const timestamp=()=>new Date(Date.now()+writeAttempt++).toISOString();
+function doc(path,obj){const t=timestamp();map.set(prefix+path,{name:prefix+path,fields:encodeFields(obj),createTime:t,updateTime:t})}
+doc("users/"+owner.uid,{Admin:true,Active:true,Name:"Test Owner",Email:owner.email});
+const claims=account=>Buffer.from(JSON.stringify({aud:firebaseConfig.projectId,iss:"https://securetoken.google.com/"+firebaseConfig.projectId,sub:account.uid,email:account.email,exp:Math.floor(Date.now()/1000)+3600})).toString("base64url");
+const json=(v,status=200)=>Response.json(v,{status});
+globalThis.sessionStorage={s:new Map(),getItem(k){return this.s.get(k)||null},setItem(k,v){this.s.set(k,v)},removeItem(k){this.s.delete(k)}};
+globalThis.fetch=async (url,opts)=>{
+ const u=new URL(url),p=opts.body?JSON.parse(opts.body):null;
+ if(u.hostname==="identitytoolkit.googleapis.com"){
+  authCalls.push(u.pathname);
+  if(u.pathname.endsWith(":sendOobCode"))return json({email:p.email});
+  assert.equal(u.pathname,"/v1/accounts:signInWithPassword");
+  const a=authUsers.find(x=>x.email===p.email&&x.password===p.password);
+  if(!a)return json({error:{message:"INVALID_LOGIN_CREDENTIALS"}},400);
+  return json({localId:a.uid,email:a.email,idToken:"jwt."+claims(a)+".sig",refreshToken:"refresh-test",expiresIn:"3600"})
+ }
+ assert.equal(u.hostname,"firestore.googleapis.com");
+ assert.ok(opts.headers.Authorization.startsWith("Bearer jwt."));
+ const path=u.pathname.split("/documents").at(-1);reads.push(path);
+ if(path===":commit"){
+  const writes=p.writes;
+  // Apply atomic commit against the same snapshot; verify existence and updateTime.
+  for(const w of writes){const key=w.delete||w.update.name,old=map.get(key);if(w.currentDocument?.exists===false&&old)return json({error:{status:"ALREADY_EXISTS"}},409);if(w.currentDocument?.updateTime&&old?.updateTime!==w.currentDocument.updateTime)return json({error:{status:"FAILED_PRECONDITION"}},400)}
+  const t=timestamp();
+  for(const w of writes){
+   if(w.delete){map.delete(w.delete);continue}
+   const old=map.get(w.update.name);
+   let fields=w.updateMask?{...old.fields,...w.update.fields}:{...w.update.fields};
+   for(const x of w.updateTransforms||[])fields[x.fieldPath]={timestampValue:t};
+   map.set(w.update.name,{name:w.update.name,fields,createTime:old?.createTime||t,updateTime:t})
+  }
+  return json({writeResults:writes.map(()=>({updateTime:t}))})
+ }
+ const parts=path.split("/").filter(Boolean).map(decodeURIComponent);
+ if(parts.length===2){const d=map.get(prefix+parts.join("/"));return d?json(d):json({error:{status:"NOT_FOUND"}},404)}
+ if(parts.length===1){return json({documents:[...map.values()].filter(d=>d.name.startsWith(prefix+parts[0]+"/"))})}
+ throw Error("Unexpected URL "+u)
+};
+const {request}=await import("../static/firebase-store.js");
+await assert.rejects(()=>request("state"),/Please sign in/);
+await assert.rejects(()=>request("login","POST",{email:owner.email,password:"wrong"}),/Incorrect Firebase/);
+await request("login","POST",{email:owner.email,password:owner.password});
+let state=await request("state");assert.equal(state.user.role,"Owner");assert.equal(state.leads.length,0);assert.ok(!authCalls.some(x=>x.endsWith(":lookup")));assert.ok(!reads.includes("/users"));assert.ok(!reads.includes("/crmAudit"));
+let records={
+ leads:{name:"Example Lead",email:"lead@example.test",source:"Website",service:"Family law advice",status:"New enquiry",priority:"Normal"},
+ contacts:{name:"Other Contact",email:"other@example.test",type:"Prospective client"},
+ calls:{contact:"Example Lead",direction:"Outbound",status:"Answered",duration:5,date:"2027-01-04"},
+ conversations:{contact:"Example Lead",channel:"Email",direction:"Outbound",subject:"Test",message:"Test",status:"Logged",date:"2027-01-04"},
+ intakes:{contact:"Example Lead",service:"Family law advice",status:"Sent",sent_date:"2027-01-04"},
+ appointments:{contact:"Example Lead",service:"Family law advice",date:"2027-01-04",time:"10:00",duration:30,status:"Scheduled",fee:99},
+ tasks:{title:"Follow up",contact:"Example Lead",date:"2027-01-04",priority:"High",status:"To do"},
+ payments:{contact:"Example Lead",description:"Consultation",amount:99,date:"2027-01-04",status:"Paid",method:"Bank transfer"},
+ matters:{title:"Example matter",contact:"Example Lead",service:"Family law advice",status:"Open"}
+};
+const ids={};for(const [kind,p] of Object.entries(records))ids[kind]=(await request("records/"+kind,"POST",p)).id;
+state=await request("state");assert.ok(state.contacts.some(x=>x.email==="lead@example.test"));
+for(const [kind,id] of Object.entries(ids))assert.ok(state[kind].some(r=>r.id===id));
+await assert.rejects(()=>request("records/appointments","POST",{...records.appointments,time:"10:15"}),/overlaps/);
+const second=(await request("records/appointments","POST",{...records.appointments,time:"11:00"})).id;
+await assert.rejects(()=>request("records/appointments/"+second,"PUT",{...records.appointments,time:"10:10"}),/overlaps/);
+await request("records/leads/"+ids.leads,"PUT",{...records.leads,status:"Contacted"});
+let changed=(await request("state")).leads.find(r=>r.id===ids.leads);assert.equal(changed.status,"Contacted");
+assert.ok(map.get(prefix+"crmRecords/"+ids.leads).fields.created.timestampValue);
+await request("settings","PUT",{consultation_fee:110});assert.equal((await request("state")).settings.consultation_fee,110);
+await request("users","POST",{name:"Test Staff",email:staff.email,role:"Staff",firebase_uid:staff.uid});
+const team=await request("owner-state");assert.equal(team.users.length,2);assert.ok(team.audit.length>0);
+await request("reset-password","POST",{});await request("logout","POST",{});
+assert.equal(sessionStorage.s.size,0);
+await request("login","POST",{email:staff.email,password:staff.password});assert.equal((await request("state")).user.role,"Staff");
+await assert.rejects(()=>request("settings","PUT",{consultation_fee:1}),/Owner access required/);
+await assert.rejects(()=>request("records/leads/"+ids.leads,"DELETE"),/Owner access required/);
+await request("logout","POST",{});await request("login","POST",{email:owner.email,password:owner.password});await request("state");
+for(const [kind,id] of Object.entries(ids))await request("records/"+kind+"/"+id,"DELETE");
+assert.equal((await request("state")).leads.length,0);
+console.log("PASS: Firebase REST login without lookup, membership, all nine record types, Firestore wire encoding, atomic booking preconditions, CRUD, team roles, reset and logout.");

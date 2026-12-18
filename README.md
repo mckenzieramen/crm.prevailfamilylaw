@@ -1,4 +1,4 @@
-# Prevail Family Law CRM — Firebase-only (v4)
+# Prevail Family Law CRM — Firebase-only (v4.1)
 The production CRM now uses the existing **crmprevailfamilylaw Firebase project** for both Authentication and Cloud Firestore. Cloudflare Pages serves the static frontend only. **No Cloudflare D1, Functions, API key variables, or backend deployment are required.** The official Prevail logo supplied by the user is included as the unmodified WebP asset.
 
 ## 1. Firebase setup — required
@@ -19,11 +19,11 @@ Open the [Firebase project](https://console.firebase.google.com/project/crmpreva
 5. Firestore Database → **Rules**: review and publish the [firestore.rules](firestore.rules) in this repository. These rules assume this is a dedicated CRM project and deny all unrelated collections. If other applications share the Firebase project, review their existing rules before changing them. **Never select test mode or a publicly writable rule for confidential data.**
 6. Open the CRM and login with the credentials created in Firebase Authentication. If permission is denied, check the Rules and exact UID document.
 
-The email/password flow initializes Auth without a popup resolver and forces Firestore long polling to reduce transport problems. Login errors identify Auth vs Firestore membership/request stages.
+The email/password flow now calls Firebase Authentication directly over HTTPS and uses Firebase ID tokens for Firestore REST requests. There is no Auth SDK accounts:lookup or Firestore WebChannel polling. The login button distinguishes sign-in and workspace loading. The app stores refresh/ID tokens only in the browser tab session and removes them on sign-out; passwords are never persisted. Firestore Security Rules authorize every data request. Owner-only team and audit lists load on demand rather than delaying dashboard launch.
 
 No password is saved in Firestore. Every record operation requires a Firebase Authentication session and Active boolean membership. Admin boolean members have the Owner role. An Owner can add additional Firebase users by UID in Settings → Team access; first create those identities in Firebase Authentication. Solicitor/Staff members must have Admin false and Active true, and may have the optional Role field. The app never exposes self-registration.
 
-The user-supplied Firebase Web SDK config is in static/firebase-config.js. This is public app configuration, not a service-account key. Restrict its API key to the necessary Firebase services in Google Cloud; no privileged key or private credentials should be committed.
+The user-supplied Firebase web configuration is in static/firebase-config.js. This is public app configuration, not a service-account key. Restrict its API key to the necessary Firebase services in Google Cloud; no privileged key or private credentials should be committed.
 
 ## 2. Cloudflare Pages
 Existing Pages Git connection should deploy the latest `main` commit automatically. Recommended build:
@@ -39,9 +39,9 @@ Both the repository root and the static directory also have valid index files fo
 ## Modules
 Overview; lead pipeline with drag and drop; contacts; conversations; call logs and external dialer; intake tracking; Sydney appointment calendar; tasks; payment ledger; matters; marketing attribution; reports and CSV; firm and team settings. Records are persisted under crmRecords, audit events under crmAudit, firm settings under crmSettings, and appointment date locks under calendarDays. Collections are created when records are first saved by an authorized member. The initial workspace has no fabricated client records. The default consultation is AUD 99 for 30 minutes, weekdays 8:30–17:30 Sydney.
 
-This version is built entirely with the Firebase Web SDK (Authentication and Firestore). Calendar transactions serialize booking changes from the app, although server-side validation of every business rule is not implemented. API integration webhooks, inbound email/SMS/WhatsApp sync, actual VoIP calls/recordings, payment processing, public booking and calendar synchronization are not enabled; these require approved provider integrations, including Firebase Cloud Functions when a server-side endpoint is needed.
+This version is built with Firebase Authentication and Firestore REST APIs. Atomic Firestore writes with version preconditions serialize booking-date edits from the app, although server-side validation of every business rule is not implemented. API integration webhooks, inbound email/SMS/WhatsApp sync, actual VoIP calls/recordings, payment processing, public booking and calendar synchronization are not enabled; these require approved provider integrations, including Firebase Cloud Functions when a server-side endpoint is needed.
 
 ## Safety and testing
-Run `npm test` and `npm run build`. Model tests cover UID/boolean roles, record validation and overlap calculation, and render smoke tests cover 17 views. They do not exercise live Firebase rules, actual Authentication accounts, or a full browser visual test.
+Run `npm test` and `npm run build`. Model tests cover UID/boolean roles, record validation and overlap calculation. Mock REST integration tests cover authentication, membership, all nine record types, atomic write preconditions, team roles, password-reset requests and logout. Render smoke tests cover 17 views. They do not exercise live Firebase rules, actual Authentication accounts, or a full browser visual test.
 
 The included Firestore Security Rules must be published and tested in the actual project before any real client information is entered. All Active members can read and edit all CRM records; only Admin members can edit user roles/settings and delete records. There are no matter-specific ethical walls, MFA enforcement, legal retention controls, immutable server-side audit guarantees, conflict checks, or certified production security review. Discuss the firm's confidentiality requirements and backup/restore strategy, and add granular matter access, stronger validation, verified audit logging and MFA before production use.

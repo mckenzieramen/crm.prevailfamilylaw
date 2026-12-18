@@ -1,144 +1,133 @@
-import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import {initializeAuth,browserSessionPersistence,inMemoryPersistence,signInWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import {initializeFirestore,doc,collection,getDocFromServer,getDoc,getDocs,query,orderBy,limit,where,runTransaction,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import {firebaseConfig} from "./firebase-config.js";
+/* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
+ * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
 import {SCHEMA,CFG} from "./schema.js";
 import {clean,validateRecord,cleanSettings} from "./validation.js";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-const app=initializeApp(firebaseConfig);
-// This workspace uses email/password, not popup or redirect OAuth.
-// Avoid loading an unnecessary OAuth iframe to authenticate.
-const auth=initializeAuth(app,{persistence:[browserSessionPersistence,inMemoryPersistence]});
-// Long polling can be more reliable behind browser proxies and filtering networks.
-const db=initializeFirestore(app,{experimentalForceLongPolling:true});
-const ready=auth.authStateReady();
-const users=collection(db,"users"),records=collection(db,"crmRecords"),audits=collection(db,"crmAudit");
-const firmRef=doc(db,"crmSettings","firm");
-const dayRef=date=>doc(db,"calendarDays",date);
-const dateString=v=>v?.toDate?.()?.toISOString()||"";
-const profileRef=uid=>doc(users,uid);
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession} from "./firebase-rest.js";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
-function message(error){
- const step=error.stage==="auth"?"Firebase Authentication":error.stage==="profile"?"Firestore membership":error.stage==="data"?"Firestore database":"Firebase";
- if(error.code==="auth/network-request-failed"||error.code==="unavailable")return step+" connection failed ("+(error.code||"network")+"). Verify your Firebase project, authorized domain, API key restrictions and internet connection. Please retry.";
- if(error.code==="auth/unauthorized-domain")return "Authorize crm-prevailfamilylaw.pages.dev in Firebase Authentication → Settings → Authorized domains.";
- if(["auth/invalid-api-key","auth/app-not-authorized","auth/configuration-not-found"].includes(error.code))return "Firebase Authentication configuration error ("+error.code+"). Confirm this web app's API key, Identity Toolkit API and allowed website referrers.";
- if(error.code==="auth/web-storage-unsupported")return "Your browser storage is blocked. Allow session storage for this CRM, then reload.";
- if(error.code==="permission-denied")return "Firebase access denied. Publish the CRM Firestore Security Rules and confirm your users document uses your exact Authentication UID.";
- if(["auth/invalid-credential","auth/wrong-password","auth/user-not-found","auth/invalid-email"].includes(error.code))return "Incorrect email or password. Use your Firebase Authentication account.";
- if(error.code==="auth/user-disabled")return "Your Firebase account is disabled.";
- if(error.code==="auth/operation-not-allowed")return "Enable Email/Password in Firebase Authentication first.";
- if(error.code==="auth/too-many-requests")return "Too many attempts. Please wait and try again.";
- return error.message||"Firebase request failed.";
+let cachedUser=null,cacheTime=0;
+let dataCache=null;
+function message(e){
+ if(e.code==="PERMISSION_DENIED")return "Firebase rules denied "+(e.stage||"workspace access")+". Publish firestore.rules and confirm the users document has the exact Authentication UID with Active and Admin (boolean) true.";
+ if(["INVALID_LOGIN_CREDENTIALS","INVALID_PASSWORD","EMAIL_NOT_FOUND","INVALID_EMAIL"].includes(e.code))return "Incorrect Firebase email or password.";
+ if(e.code==="USER_DISABLED")return "Your Firebase account is disabled.";
+ if(["OPERATION_NOT_ALLOWED","CONFIGURATION_NOT_FOUND"].includes(e.code))return "Enable Email/Password in Firebase Authentication.";
+ if(["TOO_MANY_ATTEMPTS_TRY_LATER","QUOTA_EXCEEDED","RESOURCE_EXHAUSTED"].includes(e.code))return "Too many requests. Please wait and retry.";
+ if(e.status===401&&e.stage!=="auth")return "Your Firebase session expired. Sign in again.";
+ return e.message||"Firebase request failed."
 }
-async function current(){
- await ready;let account=auth.currentUser;
- if(!account||!account.email){let e=Error("Please sign in.");e.status=401;throw e}
- let snap;try{snap=await getDocFromServer(profileRef(account.uid))}catch(e){e.stage="profile";throw e}
- return readableProfile(snap.exists()?snap.data():null,account.uid,account.email)
+async function current(force=false){
+ const account=await authUser();
+ if(!force&&cachedUser?.id===account.uid&&Date.now()-cacheTime<60000)return cachedUser;
+ const member=await getDoc("users",account.uid,"membership");
+ cachedUser=readableProfile(member?.data||null,account.uid,account.email);
+ cacheTime=Date.now();return cachedUser
 }
-async function config(){let s=await getDoc(firmRef);return {...CFG,...(s.exists()?s.data():{})}}
-function audit(tx,u,action,detail){
- tx.set(doc(audits),{actor:u.email,actorUid:u.id,action,detail,created:serverTimestamp()})
+async function config(){
+ if(dataCache?.settings)return dataCache.settings;
+ return {...CFG,...(await getDoc("crmSettings","firm","firm settings"))?.data}
 }
+function audit(u,action,detail){return put("crmAudit",newId(),{actor:u.email,actorUid:u.id,action,detail},{prior:null,timestamps:["created"]})}
 function parseRecord(s){
- let data=s.data();
- if(!Object.hasOwn(SCHEMA,data.kind))return null;
- return {...data.data,kind:data.kind,id:s.id,created:dateString(data.created),updated:dateString(data.updated)}
+ const data=s.data;if(!Object.hasOwn(SCHEMA,data.kind))return null;
+ return {...data.data,kind:data.kind,id:s.id,created:data.created||"",updated:data.updated||""}
 }
+const resultFromRecords=(list)=>{let result=Object.fromEntries(Object.keys(SCHEMA).map(k=>[k,[]]));for(const s of list){const r=parseRecord(s);if(r)result[r.kind].push(r)}for(const arr of Object.values(result))arr.sort((a,b)=>b.created.localeCompare(a.created));return result};
 async function state(){
- const u=await current(),result=Object.fromEntries(Object.keys(SCHEMA).map(k=>[k,[]]));
- let list,settings;try{[list,settings]=await Promise.all([getDocs(records),config()])}catch(e){e.stage="data";throw e}
- for(const s of list.docs){let r=parseRecord(s);if(r)result[r.kind].push(r)}
- for(const rows of Object.values(result))rows.sort((a,b)=>b.created.localeCompare(a.created));
+ // Run membership, records and settings reads concurrently, all protected by
+ // the same Firebase Security Rules. No SDK polling or extra account lookup.
+ const account=await authUser();
+ const [member,all,firm]=await Promise.allSettled([current(true),listDocs("crmRecords",{stage:"CRM records"}),getDoc("crmSettings","firm","firm settings")]);
+ if(member.status==="rejected")throw member.reason;
+ if(all.status==="rejected")throw all.reason;
+ if(firm.status==="rejected")throw firm.reason;
+ const u=member.value,settings={...CFG,...firm.value?.data},result=resultFromRecords(all.value);
  Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false});
- if(u.role==="Owner"){
-  const [team,auditRows]=await Promise.all([getDocs(users),getDocs(query(audits,orderBy("created","desc"),limit(100)))]);
-  result.users=team.docs.map(s=>{const d=s.data();return {id:s.id,firebase_uid:s.id,name:d.Name||d.Email||s.id,email:d.Email||"",role:roleFor(d),active:d.Active===true}});
-  result.audit=auditRows.docs.map(s=>({...s.data(),id:s.id,created:dateString(s.data().created)}))
- }
- return result
+ // Render the main dashboard without waiting on optional owner-only lists.
+ // Fetch these separately in the team / audit screen through owner-state.
+ if(u.role==="Owner"){result.users=dataCache?.users||[{id:u.id,firebase_uid:u.id,name:u.name,email:u.email,role:u.role,active:true}];result.audit=dataCache?.audit||[]}
+ dataCache=result;return result
+}
+async function ownerState(){
+ const u=await current();owner(u);
+ const [team,history]=await Promise.all([listDocs("users",{stage:"team"}),listDocs("crmAudit",{maximum:100,orderBy:"created desc",stage:"audit"})]);
+ const users=team.map(s=>({id:s.id,firebase_uid:s.id,name:s.data.Name||s.data.Email||s.id,email:s.data.Email||"",role:roleFor(s.data),active:s.data.Active===true}));
+ const auditRows=history.map(s=>({...s.data,id:s.id}));
+ if(dataCache){dataCache.users=users;dataCache.audit=auditRows}
+ return {users,audit:auditRows}
 }
 async function makeRecord(kind,p,u){
- p=clean(kind,p);validateRecord(kind,p,await config());const ref=doc(records);
- // Reuse matching contact if there is a strong identifier; a matching contact
- // is only determined from the user's current Firestore records.
+ p=clean(kind,p);validateRecord(kind,p,await config());const id=newId();
  let linkedContact=null;
  if(kind==="leads"){
-  const list=await getDocs(query(records,where("kind","==","contacts")));
+  const list=dataCache?.contacts||[];
   const phone=p.phone.replace(/\D/g,""),email=p.email.toLowerCase();
-  if(!list.docs.some(s=>{const c=s.data().data;return (email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)}))
+  if(!list.some(c=>(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
    linkedContact={name:p.name,email:p.email,phone:p.phone,type:"Prospective client",service:p.service,notes:""};
  }
- await runTransaction(db,async tx=>{
-  let day=null;
+ const contactId=linkedContact?newId():null;
+ await retryConcurrent(async()=>{
+  const writes=[];
   if(kind==="appointments"&&activeBooking(p)){
-   let dr=dayRef(p.date),s=await tx.get(dr);
-   day={ref:dr,slots:updateDay(s.exists()?s.data().slots:{},ref.id,p)}
+   const day=await getDoc("calendarDays",p.date,"booking calendar");
+   const slots=updateDay(day?.data.slots||{},id,p);
+   writes.push(put("calendarDays",p.date,{slots},{prior:day,timestamps:["updated"]}))
   }
-  if(day)tx.set(day.ref,{slots:day.slots,updated:serverTimestamp()});
-  tx.set(ref,{kind,data:p,created:serverTimestamp(),updated:serverTimestamp()});
-  if(linkedContact)tx.set(doc(records),{kind:"contacts",data:linkedContact,created:serverTimestamp(),updated:serverTimestamp()});
-  audit(tx,u,"Created",kind+" #"+ref.id)
+  writes.push(put("crmRecords",id,{kind,data:p},{prior:null,timestamps:["created","updated"]}));
+  if(linkedContact)writes.push(put("crmRecords",contactId,{kind:"contacts",data:linkedContact},{prior:null,timestamps:["created","updated"]}));
+  writes.push(audit(u,"Created",kind+" #"+id));return writes
  });
- return {id:ref.id}
+ return {id}
 }
 async function changeRecord(kind,id,p,u,remove=false){
- if(!validId(id))fail("Invalid record ID.");
- if(remove)owner(u);
- let next=remove?null:clean(kind,p);
- if(next)validateRecord(kind,next,await config());
- const ref=doc(records,id);
- await runTransaction(db,async tx=>{
-  const snap=await tx.get(ref);
-  if(!snap.exists()||snap.data().kind!==kind)fail("Record not found.");
-  const old=snap.data().data;
-  if(kind==="conversations"&&old.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
-  const days=new Map();
+ if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
+ const next=remove?null:clean(kind,p);if(next)validateRecord(kind,next,await config());
+ await retryConcurrent(async()=>{
+  const old=await getDoc("crmRecords",id,"record");
+  if(!old||old.data.kind!==kind)fail("Record not found.");
+  if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
+  const previous=old.data.data,writes=[];
   if(kind==="appointments"){
-   const dates=new Set([...(activeBooking(old)?[old.date]:[]),...(activeBooking(next)?[next.date]:[])]);
-   for(const date of dates){const rr=dayRef(date),ss=await tx.get(rr);days.set(date,{ref:rr,slots:ss.exists()?ss.data().slots:{}})}
-   if(activeBooking(old)){const o=days.get(old.date);o.slots=updateDay(o.slots,id,null)}
-   if(activeBooking(next)){const n=days.get(next.date);n.slots=updateDay(n.slots,id,next)}
+   const dates=[...new Set([...(activeBooking(previous)?[previous.date]:[]),...(activeBooking(next)?[next.date]:[])])];
+   const docs=await Promise.all(dates.map(date=>getDoc("calendarDays",date,"booking calendar")));
+   const days=new Map(dates.map((date,i)=>[date,{doc:docs[i],slots:docs[i]?.data.slots||{}}]));
+   if(activeBooking(previous)){const d=days.get(previous.date);d.slots=updateDay(d.slots,id,null)}
+   if(activeBooking(next)){const d=days.get(next.date);d.slots=updateDay(d.slots,id,next)}
+   for(const [date,d] of days)writes.push(put("calendarDays",date,{slots:d.slots},{prior:d.doc,timestamps:["updated"]}));
   }
-  for(const d of days.values())tx.set(d.ref,{slots:d.slots,updated:serverTimestamp()});
-  if(remove)tx.delete(ref);else tx.update(ref,{data:next,updated:serverTimestamp()});
-  audit(tx,u,remove?"Deleted":"Updated",kind+" #"+id)
+  if(remove)writes.push(del("crmRecords",id,old));
+  else writes.push(put("crmRecords",id,{kind,data:next},{prior:old,rawFields:{created:old.fields.created},timestamps:["updated"]}));
+  writes.push(audit(u,remove?"Deleted":"Updated",kind+" #"+id));return writes
  });
  return {id,ok:true}
 }
 export async function request(path,method="GET",p=null){
  try{
-  await ready;
-  if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase"};
-  if(path==="login"&&method==="POST"){
-   try{await signInWithEmailAndPassword(auth,String(p.email||"").trim(),String(p.password||""))}catch(e){e.stage="auth";throw e}
-   try{await current()}catch(e){await signOut(auth);throw e}
-   return {ok:true}
-  }
-  if(path==="logout"&&method==="POST"){await signOut(auth);return {ok:true}}
+  if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase",hasSession:hasSession()};
+  if(path==="login"&&method==="POST"){cachedUser=null;dataCache=null;await signIn(p.email,p.password);return {ok:true}}
+  if(path==="logout"&&method==="POST"){logout();cachedUser=null;dataCache=null;return {ok:true}}
   if(path==="state")return await state();
+  if(path==="owner-state")return await ownerState();
   const u=await current();
   if(path==="settings"&&method==="PUT"){
-   owner(u);const next=cleanSettings(p,await config()),batch=writeBatch(db);batch.set(firmRef,next);audit(batch,u,"Updated settings","Firm configuration");await batch.commit();return {ok:true}
+   owner(u);let next=cleanSettings(p,await config());
+   await commit([put("crmSettings","firm",next),audit(u,"Updated settings","Firm configuration")]);return {ok:true}
   }
   if(path==="users"&&method==="POST"){
    owner(u);const uid=String(p.firebase_uid||""),name=String(p.name||"").trim(),email=String(p.email||"").trim().toLowerCase(),role=p.role;
    if(!validId(uid)||uid===u.id||!name||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||!["Owner","Solicitor","Staff"].includes(role))fail("Enter the Firebase user UID, email, name and role.");
-   await runTransaction(db,async tx=>{
-    const ref=profileRef(uid),prev=await tx.get(ref);if(prev.exists())fail("This UID is already linked.");
-    tx.set(ref,{Admin:role==="Owner",Active:true,Name:name,Email:email,Role:role});
-    audit(tx,u,"Linked Firebase user",email)
-   });return {ok:true}
+   const old=await getDoc("users",uid,"team");if(old)fail("This UID is already linked.");
+   await commit([put("users",uid,{Admin:role==="Owner",Active:true,Name:name,Email:email,Role:role},{prior:null}),audit(u,"Linked Firebase user",email)]);return {ok:true}
   }
-  const userMatch=path.match(/^users\/([A-Za-z0-9_-]+)$/);
-  if(userMatch&&method==="PUT"){
-   owner(u);const uid=userMatch[1];if(uid===u.id)fail("You cannot disable your own account.");
-   const batch=writeBatch(db);batch.update(profileRef(uid),{Active:Boolean(Number(p.active))});audit(batch,u,"Updated user",uid);await batch.commit();return {ok:true}
+  const matchUser=path.match(/^users\/([A-Za-z0-9_-]+)$/);
+  if(matchUser&&method==="PUT"){
+   owner(u);const uid=matchUser[1];if(uid===u.id)fail("You cannot disable your own account.");
+   const old=await getDoc("users",uid,"team");if(!old)fail("User not found.");
+   await commit([put("users",uid,{Active:Boolean(Number(p.active))},{prior:old,mask:["Active"]}),audit(u,"Updated user",uid)]);return {ok:true}
   }
-  if(path==="reset-password"&&method==="POST"){await sendPasswordResetEmail(auth,u.email);return {ok:true}}
+  if(path==="reset-password"&&method==="POST"){await requestReset(u.email);return {ok:true}}
   if(path==="send-email")fail("Live email delivery is not connected. Log your communication manually.");
   const match=path.match(/^records\/([a-z]+)(?:\/([A-Za-z0-9_-]+))?$/);
   if(match&&Object.hasOwn(SCHEMA,match[1])){
