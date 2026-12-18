@@ -13,9 +13,23 @@ state.contacts=[{id:2,name:"Test",type:"Client",email:"test@example.test",phone:
 state.appointments=[{id:3,contact:"Test",date:today(),time:"10:00",duration:30,status:"Confirmed",fee:99}];
 state.tasks=[{id:4,title:"Test task",contact:"Test",date:today(),priority:"High",status:"To do"}];
 state.payments=[{id:5,contact:"Test",amount:99,status:"Paid"}];
-const outputs=[dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
+state.conversations=[{id:"msg1",contact:"Test",channel:"Email",direction:"Inbound",subject:"Question",message:"<script>alert(1)</script>",date:today(),status:"Received"},{id:"note1",contact:"Test",channel:"Other",direction:"Outbound",subject:NOTE_SUBJECT,message:"Follow up",date:today(),status:"Logged"}];
+state.calls=[{id:"call1",contact:"Test",phone:"+61400000000",direction:"Outbound",status:"Answered",date:today(),duration:3,time:"10:00",notes:"Call logged"}];
+selectedThread="Test";
+const conv=conversationsPage();
+if(!conv.includes("Contact Details")||!conv.includes("Notes &amp; Annotations")&& !conv.includes("Notes & Annotations")||!conv.includes("Logs communication only")||conv.includes("<script>"))throw Error("Conversation layout or escaping failed");
+threadTab="Notes & Annotations";if(!conversationsPage().includes("Follow up"))throw Error("Notes tab failed");
+threadTab="Calls";if(!conversationsPage().includes("Outbound call · Answered"))throw Error("Call history tab failed");
+threadTab="Messages";
+threadQuery="contact not found";if(threadPeople().length!==0)throw Error("Conversation search failed");threadQuery="";
+const dial=phonePage();if(!dial.includes("Phone number")||!dial.includes("dial-tile")||!dial.includes("private caller ID")||!dial.includes("View all"))throw Error("Dialer missing");
+if(!callHistoryPage().includes("Call History"))throw Error("Call History missing");
+filters.calls={query:"",status:"",quick:"Inbound"};if(filtered("calls").length!==0)throw Error("Call direction filter failed");delete filters.calls;
+if(!leadPage(true).includes("stage-color"))throw Error("Pipeline view missing");
+for(const v of ["calendar","week","day","list"]){calendarView=v;if(!appointmentsPage().includes("Calendar"))throw Error("Calendar "+v+" failed")}
+const outputs=[dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),conversationsPage(),phonePage(),callHistoryPage(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
 for(const tab of ["firm","integrations","account","team","audit"]){settingsTab=tab;outputs.push(settingsPage())}
-state.authProvider="firebase";settingsTab="account";if(!settingsPage().includes("Send password reset"))throw Error("Firebase account settings missing");if(outputs.some(x=>typeof x!=="string"||x.length<100))throw Error("View did not render");
+state.authProvider="firebase";page="settings";settingsTab="account";if(!settingsPage().includes("Send password reset"))throw Error("Firebase account settings missing");if(outputs.some(x=>typeof x!=="string"||x.length<100))throw Error("View did not render");
 if(pipeline().includes("<script>"))throw Error("Unescaped record name");
 console.log("PASS: "+outputs.length+" CRM views and escaped record rendering");
 `,sandbox);
