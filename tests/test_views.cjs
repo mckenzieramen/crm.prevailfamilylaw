@@ -61,5 +61,5 @@ console.log("PASS: separate portal navigation and role gate, floating dial rende
 `,portalSandbox);
 for(const file of ["../solicitor/index.html","../static/solicitor/index.html"]){
  const html=fs.readFileSync(path.join(__dirname,file),"utf8");
- assert(html.includes("Prevail — Solicitor Portal")&&html.includes("dial-panel")&&html.includes("v=5.2"),file+" portal entry missing");
+ assert(html.includes("Prevail — Solicitor Portal")&&html.includes("dial-panel")&&html.includes("remote-call-audio")&&html.includes("v=5.3"),file+" portal entry missing");
 }

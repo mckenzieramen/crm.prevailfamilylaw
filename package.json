@@ -1,13 +1,20 @@
 {
   "name": "prevail-family-law-crm",
-  "version": "5.2.0",
+  "version": "5.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node tests/test_firebase_model.mjs && node tests/test_rest_api.mjs && node tests/test_relay.mjs && node tests/test_views.cjs"
+    "test": "node tests/test_firebase_model.mjs && node tests/test_rest_api.mjs && node tests/test_relay.mjs && node tests/test_views.cjs && node tests/test_browser_phone.mjs",
+    "bundle:phone": "esbuild scripts/sip-entry.mjs --bundle --minify --format=esm --target=es2022 --legal-comments=inline --outfile=static/vendor/sip-0.21.2.js"
   },
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "sip.js": "0.21.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }

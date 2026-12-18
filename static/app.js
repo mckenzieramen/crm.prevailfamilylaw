@@ -64,6 +64,7 @@ const other={"solicitor-desk":{title:"Solicitor Desk",icon:"briefcase"},"solicit
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
 let selectedThread="",threadQuery="",threadChannel="All",threadTab="Messages",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false;
+let phoneController=null,phoneLoading=null,phoneTimer=null;
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
@@ -77,7 +78,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.2");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.3");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -153,7 +154,7 @@ function recordFields(kind,rec){
  }[kind]||[["Details",definitions[kind].fields.map(f=>f.key)]];
  return groups.map(([title,keys])=>'<section class="dialog-form-section"><h3>'+esc(title)+'</h3><div class="form-grid">'+keys.map(key=>{const f=definitions[kind].fields.find(x=>x.key===key);return f?field({...f,full:["title","subject","description","location"].includes(key)},rec[key]??""):""}).join("")+'</div></section>').join("")
 }
-function editor(kind,id=null,pre={}){
+function editor(kind,id=null,pre={},options={}){
  const def=definitions[kind],existing=id?record(kind,id):null, rec={...defaults(kind),...existing,...pre};
  if(existing?.status==="Sent"&&kind==="conversations"){detail(kind,id);return}
  let body=recordFields(kind,rec);
@@ -161,7 +162,7 @@ function editor(kind,id=null,pre={}){
  if(kind==="appointments")body+='<div class="section-note">Consultations use Sydney time. The system checks for overlapping bookings within office hours.</div>';
  const send=kind==="conversations"&&!existing&&state.smtp&&!state.demo?'<button type="button" class="btn dark" data-action="send-email">'+ic("inbox")+'Send email</button>':"";
  openOverlay((existing?"Edit ":"New ")+def.singular.toLowerCase(),existing?"Update the record details.":"",body,cancel()+send+submit(existing?"Save changes":"Create "+def.singular.toLowerCase()),true,"record",def.icon);
- $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(kind==="conversations"&&page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadTab=payload.channel==="Other"&&payload.subject===NOTE_SUBJECT?"Notes & Annotations":"Messages";threadQuery="";threadChannel="All"}if(kind==="calls")dialLaunched=false;closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
+ $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(kind==="conversations"&&page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadTab=payload.channel==="Other"&&payload.subject===NOTE_SUBJECT?"Notes & Annotations":"Messages";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
 }
 function detail(kind,id){
  const r=record(kind,id);if(!r)return;const def=definitions[kind];const name=r.name||r.contact||r.title||def.singular;let body='<div class="quick-profile">'+(r.status?pill(r.status):"")+(r.priority?pill(r.priority):"")+'</div><div class="form-grid">'+def.fields.map(f=>'<div class="field '+(f.type==="textarea"?"full":"")+'"><label>'+esc(f.label)+'</label><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:23px">'+esc(displayPlain(f.key,r[f.key]))+'</div></div>').join("")+'</div>';
@@ -273,8 +274,8 @@ function settingsPage(){
  let fields=[F("firm","Firm name","text",true),F("business_email","Business email","email"),F("business_phone","Business phone","tel"),F("consultation_fee","Consultation fee (AUD)","number",true),F("consultation_duration","Consultation duration (minutes)","number",true),F("office_start","Opening time (Sydney)","time",true),F("office_end","Closing time (Sydney)","time",true),F("intake_url","External intake form URL","url"),F("booking_url","External booking URL","url")];
  body=card("Firm details","Office hours: Monday to Friday · Australia/Sydney",'<form id="settings-form"><div class="alert"></div><div class="form-grid">'+fields.map(f=>field(f,s[f.key])).join("")+'</div><div class="section-note">Settings affect future records and booking validation. Existing appointments and fees are not changed automatically.</div>'+(owner?submit("Save settings"):'<p class="muted">Only owners can update firm settings.</p>')+'</form>');
  }else if(settingsTab==="integrations"){
- const items=[["Crazytel / VoIP","Not connected","Use your approved Australian business phone application via the dialer. In-browser calls, private caller ID and call-recording sync require an approved VoIP configuration."],["Google Calendar","Not connected","CRM consultations and tasks use the internal Sydney calendar. External calendar synchronisation is not configured."],["Email / SMTP",state.smtp&&!state.demo?"Configured":"Not configured","Optional SMTP email delivery. Direct email delivery is not connected; use your approved mail service."],["Lead webhook",state.webhook?"Configured":"Not configured","Direct webhooks require a separately deployed authenticated Firebase Cloud Function; this static workspace logs lead sources manually."],["Australian calling / VoIP","External","Dialer opens your installed calling application. Connect an approved provider for in-browser calling, a business number and supported private caller ID."],["SMS & WhatsApp","External","Open a configured device or service to send messages; log outcomes in Conversations."],["Google Ads & Meta","Manual attribution","Capture lead source when a lead is added. A provider-specific webhook bridge is needed for direct sync."],["Intake form",s.intake_url?"Configured":"Not configured","External intake form link configured in Firm & booking."],["Payment gateway","Manual records","Record payment status here. No card details are collected or charged by this CRM."]];
- body=card("Communication & lead integrations","Configuration status for this installation",items.map(([name,status,desc])=>'<div class="integration-row">'+ic("settings")+'<div class="record-main"><strong>'+esc(name)+'</strong><small>'+esc(desc)+'</small></div>'+pill(status)+'</div>').join("")+'<div class="section-note">Provider credentials are not included in the ZIP. See the setup guide for server configuration and integration boundaries.</div>');
+ const items=[["Crazytel / VoIP",phoneSnapshot().phase==="registered"?"Connected":"Not connected","Connect your approved Hybrid SIP trunk using its WebRTC credentials. Caller ID privacy is configured at Crazytel."],["Google Calendar","Not connected","CRM consultations and tasks use the internal Sydney calendar. External calendar synchronisation is not configured."],["Email / SMTP",state.smtp&&!state.demo?"Configured":"Not configured","Optional SMTP email delivery. Direct email delivery is not connected; use your approved mail service."],["Lead webhook",state.webhook?"Configured":"Not configured","Direct webhooks require a separately deployed authenticated Firebase Cloud Function; this static workspace logs lead sources manually."],["Australian calling / VoIP","Browser + fallback","Integrated browser dialing is available after successful Crazytel WebRTC registration. Your installed calling app remains a manual fallback."],["SMS & WhatsApp","External","Open a configured device or service to send messages; log outcomes in Conversations."],["Google Ads & Meta","Manual attribution","Capture lead source when a lead is added. A provider-specific webhook bridge is needed for direct sync."],["Intake form",s.intake_url?"Configured":"Not configured","External intake form link configured in Firm & booking."],["Payment gateway","Manual records","Record payment status here. No card details are collected or charged by this CRM."]];
+ body=card("Communication & lead integrations","Configuration status for this installation",items.map(([name,status,desc])=>'<div class="integration-row">'+ic("settings")+'<div class="record-main"><strong>'+esc(name)+'</strong><small>'+esc(desc)+'</small></div>'+pill(status)+(name==="Crazytel / VoIP"?button(phoneSnapshot().phase==="registered"?"Disconnect":"Connect","phone-setup","phone","small"):"")+'</div>').join("")+'<div class="section-note">Provider credentials are not included in the ZIP. See the setup guide for server configuration and integration boundaries.</div>');
  }else if(settingsTab==="account"){
  body=state.authProvider==="firebase"?card("Account security",state.user.email+" · "+state.user.role,'<div class="section-note">Your password is managed by Firebase Authentication. Request a secure password-reset email to your registered address. Never share your password with the CRM team.</div>'+button("Send password reset","firebase-reset","inbox","primary")):card("Account security",state.user.email+" · "+state.user.role,'<form id="password-form"><div class="form-grid">'+field(F("current","Current password","password",true),"")+field(F("password","New password","password",true),"")+'</div><p class="hint">Use at least 14 characters. Changing your password revokes other sessions.</p>'+submit("Change password")+'</form>');
  }else if(settingsTab==="team"){
@@ -351,13 +352,13 @@ function conversationsPage(){
 }
 function dialControls(name="",number="",modal=false){
  const options=[...new Set([...d("contacts"),...d("leads")].map(r=>r.name).filter(Boolean))].sort();
- const listId=modal?"dial-modal-contacts":"dial-contacts";
+ const listId=modal?"dial-modal-contacts":"dial-contacts",connected=phoneSnapshot().phase==="registered";
  const keys=[["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]];
- return '<div class="dial-controls"><div class="field"><label>Contact</label><input class="dial-contact-input" list="'+listId+'" value="'+esc(name)+'" placeholder="Search or enter a contact"><datalist id="'+listId+'">'+options.map(n=>'<option value="'+esc(n)+'"></option>').join("")+'</datalist></div><label class="dial-display"><span class="country-code">🇦🇺 <span>AU</span></span><input class="dial-number-input" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="+61 4XX XXX XXX" value="'+esc(number)+'"><button class="icon-btn dial-clear" data-action="dial-key" data-key="⌫" title="Delete last digit" aria-label="Delete last digit">'+ic("backspace")+'</button></label><div class="dialpad">'+keys.map(([n,abc])=>'<button class="dial-tile" data-action="dial-key" data-key="'+n+'"><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div><div class="dial-actions"><button class="icon-btn" data-action="dial-key" data-key="+" title="Add country code" aria-label="Add plus">+</button><button class="call-button" data-action="dial-call" title="Open calling app" aria-label="Open calling app">'+ic("phone")+'</button><button class="icon-btn" data-action="dial-log" title="Log call" aria-label="Log call">'+ic("clipboard")+'</button></div><div class="dial-caption">Open calling app</div><button class="btn dial-log-button" data-action="dial-log">'+ic("clipboard")+' Log call outcome</button><div class="call-privacy">'+ic("shield")+'<span>Uses your installed business calling app. Confirm private caller ID in that app before calling.</span></div></div>'
+ return '<div class="dial-controls"><div class="field"><label>Contact</label><input class="dial-contact-input" list="'+listId+'" value="'+esc(name)+'" placeholder="Search or enter a contact"><datalist id="'+listId+'">'+options.map(n=>'<option value="'+esc(n)+'"></option>').join("")+'</datalist></div><label class="dial-display"><span class="country-code">🇦🇺 <span>AU</span></span><input class="dial-number-input" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="+61 4XX XXX XXX" value="'+esc(number)+'"><button class="icon-btn dial-clear" data-action="dial-key" data-key="⌫" title="Delete last digit" aria-label="Delete last digit">'+ic("backspace")+'</button></label><div class="dialpad">'+keys.map(([n,abc])=>'<button class="dial-tile" data-action="dial-key" data-key="'+n+'"><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div><div class="dial-actions"><button class="icon-btn" data-action="dial-key" data-key="+" title="Add country code" aria-label="Add plus">+</button><button class="call-button" data-action="dial-call" title="'+(connected?"Call in browser":"Connect Crazytel")+'" aria-label="'+(connected?"Call in browser":"Connect Crazytel")+'">'+ic("phone")+'</button><button class="icon-btn" data-action="dial-log" title="Log call" aria-label="Log call">'+ic("clipboard")+'</button></div><div class="dial-caption">'+(connected?"Call in browser":"Connect Crazytel first")+'</div><button class="btn dial-log-button" data-action="dial-log">'+ic("clipboard")+' Log call outcome</button><div class="call-privacy">'+ic("shield")+'<span>Confirm private caller ID in Crazytel trunk settings before calling. <button type="button" class="link-btn dial-external" data-action="dial-external">Use installed app instead '+ic("external")+'</button></span></div></div>'
 }
 function phonePage(){
  const calls=sortRecent(d("calls")),todayCalls=calls.filter(r=>r.date===today()),answered=todayCalls.filter(r=>r.status==="Answered").length;
- return pageHeader("Phone System","Make calls and manage call outcomes.",'<span class="provider-label"><i></i> External dialer</span>'+button("Call settings","nav","settings","",'data-page="integrations"'))+
+ return pageHeader("Phone System","Make calls and manage call outcomes.",'<span class="provider-label phone-provider"><i></i> '+esc(phoneSnapshot().phase==="registered"?"Crazytel connected":"Crazytel not connected")+'</span>'+button("Connect / settings","phone-setup","settings"))+
  '<div class="subtabs quick-tabs"><button class="active" data-action="nav" data-page="calls">Make a Call</button><button data-action="nav" data-page="call-history">Call History</button><button data-action="nav" data-page="integrations">Call Settings</button></div>'+
  '<div class="phone-grid"><section class="card dial-card"><div class="card-header"><h2>Make a call</h2><span class="muted">Australian numbers</span></div><div class="card-body">'+dialControls(dialContact,dialValue)+'</div></section><div class="phone-side"><div class="phone-metrics">'+metric("Calls today",todayCalls.length,"Logged calls","phone")+metric("Answered today",answered,"Recorded outcomes","check",true)+'</div>'+card("Recent calls","",calls.length?'<div class="call-list">'+calls.slice(0,8).map(r=>'<div class="recent-call"><span class="activity-icon activity-calls">'+ic("phone")+'</span><button class="record-main" data-action="detail" data-kind="calls" data-id="'+esc(r.id)+'"><strong>'+esc(r.contact)+'</strong><small>'+esc(r.phone||"No number recorded")+'</small></button><div class="recent-call-meta"><small>'+esc(fmtDate(r.date))+'</small>'+pill(r.status)+'</div>'+button("","dial-from","phone","icon-only",'title="Dial again" aria-label="Dial again" data-name="'+esc(r.contact)+'" data-phone="'+esc(r.phone||"")+'"')+'</div>').join("")+'</div>':empty("No calls logged","After a call, log the outcome to see your history here."),link("View all","nav",'data-page="call-history"'))+card("Callbacks due","",rowList("calls",calls.filter(c=>c.next_followup&&c.next_followup<=today()).slice(0,5),c=>c.contact,c=>fmtDate(c.next_followup),"status"))+'</div></div>'
 }
@@ -541,19 +542,77 @@ function renderLogin(demoFlag=false,setup="",hasSession=false){
 }
 function notifications(){let tasks=d("tasks").filter(t=>!doneTask(t)&&t.date<=today()).sort((a,b)=>a.date.localeCompare(b.date)),calls=d("calls").filter(c=>c.next_followup&&c.next_followup<=today());openOverlay("Notifications","Due today or overdue · Sydney timezone",'<h3>Outstanding tasks</h3>'+rowList("tasks",tasks,t=>t.title,t=>t.contact+" · "+fmtDate(t.date),"priority")+'<h3 style="margin-top:26px">Callback reminders</h3>'+rowList("calls",calls,c=>c.contact,c=>fmtDate(c.next_followup),"status"),button("Close","close"),false,true)}
 function globalSearch(){openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).flatMap(k=>d(k).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))).map(r=>({k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
+function phoneSnapshot(){return phoneController?.snapshot()||{phase:"disconnected",message:"",call:null,active:false}}
+function callClock(seconds){const n=Math.max(0,Number(seconds)||0);return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
+function phoneStatusBlock(){
+ const snap=phoneSnapshot(),c=snap.call;
+ const connected=snap.phase==="registered",label=connected?"Connected":snap.phase==="connecting"?"Connecting…":snap.phase==="error"?"Connection failed":"Not connected";
+ let status='<div class="browser-phone-status '+(connected?"registered":"")+'"><span class="phone-state-dot"></span><div><strong>Crazytel WebRTC</strong><small>'+esc(label)+'</small></div>'+button(connected?"Disconnect":"Connect","phone-setup","","small")+'</div>';
+ if(snap.message&&!connected)status+='<div class="dial-handoff-note" role="status">'+ic("info")+esc(snap.message)+'</div>';
+ if(c){
+  const title=c.state==="incoming"?"Incoming call":c.state==="active"?"Call connected":c.state==="ringing"?"Ringing…":c.state==="ending"?"Ending call…":c.state==="ended"?"Call ended":"Calling…";
+  status+='<div class="browser-call-card"><div class="browser-call-head"><div><strong>'+esc(title)+'</strong><small>'+esc(c.contact||c.number||(c.direction==="Inbound"?"Incoming caller":"Unknown number"))+'</small></div><span class="browser-call-clock" id="browser-call-timer">'+esc(callClock(c.duration))+'</span></div>'+
+   (c.state==="incoming"?'<div class="browser-call-actions">'+button("Answer","phone-answer","phone","phone-answer-btn")+button("Decline","phone-hangup","close","danger")+'</div>':
+   snap.active?'<div class="browser-call-actions">'+(c.state==="active"?button(c.muted?"Unmute":"Mute","phone-mute","phone","small"):"")+button("Hang up","phone-hangup","phone","danger")+'</div>':
+   '<div class="browser-call-end"><small>'+esc(c.reason||"Review the outcome before saving.")+'</small>'+button("Log outcome","browser-log","clipboard","primary small")+button("Dismiss","browser-clear","","small")+'</div>')+'</div>';
+ }
+ return status
+}
+function refreshPhoneUI(){
+ if(!state)return;
+ const snap=phoneSnapshot();
+ if(snap.call?.state==="incoming"){dialPanelOpen=true;dialMinimized=false}
+ syncDialer();
+ $$(".dial-controls").forEach(root=>{
+  const c=$('[data-action="dial-call"]',root),label=$(".dial-caption",root);
+  if(c){c.title=snap.phase==="registered"?"Call in browser":"Connect Crazytel";c.setAttribute("aria-label",c.title)}
+  if(label)label.textContent=snap.phase==="registered"?"Call in browser":"Connect Crazytel first";
+  $$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",root).forEach(el=>el.disabled=snap.active);
+ });
+ const provider=$(".phone-provider");if(provider)provider.innerHTML='<i></i> '+esc(snap.phase==="registered"?"Crazytel connected":"Crazytel not connected");
+}
+async function ensurePhone(){
+ if(phoneController)return phoneController;
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.3"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+  const audio=$("#remote-call-audio");if(!audio)throw Error("Browser audio element missing. Refresh the CRM.");
+  return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
+ });
+ try{phoneController=await phoneLoading;if(!phoneTimer)phoneTimer=setInterval(()=>{const el=$("#browser-call-timer");if(el)el.textContent=callClock(phoneSnapshot().call?.duration)},1000);return phoneController}finally{phoneLoading=null}
+}
+function phoneSetup(){
+ if(!state||busy)return;const snap=phoneSnapshot();if(snap.active){toast("Finish your current call before changing connection settings.",true);return}
+ if(snap.phase==="registered"){if(confirm("Disconnect the browser phone?"))phoneController.disconnect().catch(()=>toast("Unable to disconnect. Refresh the page.",true));return}
+ if(snap.phase==="connecting"){toast("Crazytel connection is in progress.");return}
+ const fields='<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><div class="section-note">Credentials stay in this browser tab memory and are not saved in Firebase or GitHub. Confirm that private caller ID is enabled on the trunk in Crazytel before connecting.</div>';
+ openOverlay("Connect Crazytel","Browser-based business calling",fields,cancel()+submit("Connect phone"),true,true,"phone");
+ const setupForm=$("#dialog-form");setupForm.setAttribute("autocomplete","off");$$("input[type=password]",setupForm).forEach(input=>input.setAttribute("autocomplete","new-password"));
+ $("#dialog-form").addEventListener("submit",async e=>{
+  e.preventDefault();if(busy)return;const form=e.target,account=state?.user.id;let credentials=formObject(form);setBusy(true);
+  try{const controller=await ensurePhone();if(state?.user.id!==account)throw Error("Your CRM session changed. Sign in again.");
+   await controller.connect(credentials);form.reset();credentials=null;if(state?.user.id!==account){await controller.disconnect();return}
+   closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast("Crazytel registered. Browser calling is ready.")
+  }catch(err){if(state?.user.id===account){errorMessage(err.message);setBusy(false)}}
+  finally{credentials=null}
+ });
+}
 function resetDialer(){
  dialPanelOpen=false;dialMinimized=false;dialLaunched=false;dialContact="";dialValue="";
+ if(phoneTimer){clearInterval(phoneTimer);phoneTimer=null}
+ if(phoneController){const old=phoneController;phoneController=null;old.disconnect().catch(()=>{})}
  if(dialPanel)dialPanel.innerHTML="";
 }
 function syncDialer(){
  if(!dialPanel)return;
  if(!state||!dialPanelOpen||solicitorPortal&&!portalAllowed()){dialPanel.innerHTML="";return}
- dialPanel.innerHTML='<section class="floating-dialer '+(dialMinimized?"minimized":"")+'" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(dialContact||dialValue||"Ready to dial"):"Business calling app")+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+ const snap=phoneSnapshot(),sub=snap.active?"Call in progress":snap.phase==="registered"?"Crazytel connected":"Business phone";
+ dialPanel.innerHTML='<section class="floating-dialer '+(dialMinimized?"minimized":"")+'" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(snap.active?sub:dialContact||dialValue||sub):esc(sub))+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+ if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
 }
 function dialer(name,number){
  if(busy||!state)return;
  if(overlay.innerHTML){dismissOverlay();if(overlay.innerHTML)return}
- if(name!==undefined){dialContact=name;dialValue=number||"";dialLaunched=false}
+ if(name!==undefined&&!phoneSnapshot().active){dialContact=name;dialValue=number||"";dialLaunched=false}
  dialPanelOpen=true;dialMinimized=false;syncDialer();syncDialInputs();
  $(".dial-number-input",dialPanel)?.focus({preventScroll:true});
 }
@@ -589,7 +648,7 @@ document.addEventListener("click",async e=>{
  case "work-tab":workTab=el.dataset.tab;renderView();break;
  case "refresh-work":await refreshWork(true);break;
  case "work-task-state":{const task=record("tasks",id);if(!task||!assignedToMe(task))break;el.disabled=true;try{await api("records/tasks/"+id,"PUT",{...task,status:el.dataset.status});await refresh();render();toast("Task status updated")}catch(err){el.disabled=false;toast(err.message,true)}break}
- case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Contacts and Leads to manage enquiries, Conversations to log communication, and the Quick dial button to dial from any page using your installed calling application. No live VoIP or messaging provider is connected.</div>',button("Close","close"),false,true);break;
+ case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Contacts and Leads to manage enquiries, Conversations to log communication, and the Quick dial button to dial from any page. Connect your approved Crazytel Hybrid WebRTC trunk for browser calls. Live messaging providers are not connected.</div>',button("Close","close"),false,true);break;
  case "quick-filter":filters[kind]={...currentFilter(kind),quick:el.dataset.value,status:""};pages[kind]=0;renderView();break;
  case "stage-overview":filters.leads={query:"",status:el.dataset.stage,quick:"All"};navigate("pipeline");break;
  case "select-thread":selectedThread=el.dataset.name;threadTab="Messages";threadMobileOpen=true;renderView();break;
@@ -622,9 +681,18 @@ document.addEventListener("click",async e=>{
  case "notifications":notifications();break;
  case "dialer":dialer();break;
  case "dial-minimize":dialMinimized=!dialMinimized;syncDialer();break;
- case "dial-close":dialPanelOpen=false;dialMinimized=false;syncDialer();break;
+ case "dial-close":if(phoneSnapshot().active){dialMinimized=true;syncDialer();break}dialPanelOpen=false;dialMinimized=false;syncDialer();break;
  case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
- case "dial-call":{let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");dialValue=n;dialContact=dialName(el);syncDialInputs();if(!confirm("Open your calling application for "+n+"? Confirm the business account and private caller ID in that application before calling."))return;dialLaunched=true;if(dialPanelOpen)syncDialer();window.location.href="tel:"+n;break}
+ case "phone-setup":phoneSetup();break;
+ case "phone-answer":await phoneController?.answer();break;
+ case "phone-hangup":await phoneController?.hangup();break;
+ case "phone-mute":phoneController?.toggleMute();break;
+ case "browser-clear":phoneController?.clearCall();break;
+ case "browser-log":{const c=phoneSnapshot().call;if(!c||!c.endedAt)break;editor("calls",null,{contact:c.contact||"",phone:c.number||"",direction:c.direction,status:c.answeredAt?"Answered":c.direction==="Inbound"?"Missed":"No answer",duration:Math.ceil(c.duration/60),notes:"Browser call duration: "+callClock(c.duration)+". "+(c.reason||"")},{browserCall:true});break}
+ case "dial-call":{if(phoneSnapshot().active)break;if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
+  let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");
+  const name=dialName(el);dialValue=n;dialContact=name;dialLaunched=false;dialPanelOpen=true;dialMinimized=false;syncDialInputs();await phoneController.dial(n,name);break}
+ case "dial-external":{if(phoneSnapshot().active)break;let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");dialValue=n;dialContact=dialName(el);syncDialInputs();if(!confirm("Open your installed business calling app for "+n+"? Check private caller ID there."))return;dialLaunched=true;if(dialPanelOpen)syncDialer();window.location.href="tel:"+n;break}
  case "dial-log":{let n=dialNumber(el),name=dialName(el);dialValue=n;dialContact=name;syncDialInputs();editor("calls",null,{contact:name,phone:n});break}
  case "export":exportCSV(kind);break;
  case "toggle-task":{
@@ -632,7 +700,7 @@ document.addEventListener("click",async e=>{
  case "send-email":{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
- case "logout":if(busy||!discardDesk())break;await api("logout","POST",{});directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadTab="Messages";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
+ case "logout":if(busy||!discardDesk())break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;await phoneController?.disconnect();await api("logout","POST",{});directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadTab="Messages";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
  case "retry-workspace":{el.disabled=true;el.textContent="Loading workspace…";try{await refresh();startWorkspace()}catch(e){const error=$("#login-error");if(error){error.textContent=e.message;error.classList.add("show")}el.disabled=false;el.textContent="Reload authenticated workspace"}break}
  case "show-password":{const p=$("#login-password");p.type=p.type==="password"?"text":"password";break}
  case "fill-demo":$("#login-email").value="owner@prevail.demo";$("#login-password").value="PrevailDemo!2026";break;
@@ -651,3 +719,5 @@ document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");
 
 window.addEventListener("focus",()=>{if(["my-work","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
+
+window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active){e.preventDefault();e.returnValue=""}});
