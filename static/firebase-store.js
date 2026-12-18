@@ -1,12 +1,17 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import {getAuth,browserSessionPersistence,setPersistence,signInWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import {getFirestore,doc,collection,getDoc,getDocs,query,orderBy,limit,where,runTransaction,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import {initializeAuth,browserSessionPersistence,inMemoryPersistence,signInWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {initializeFirestore,doc,collection,getDocFromServer,getDoc,getDocs,query,orderBy,limit,where,runTransaction,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {SCHEMA,CFG} from "./schema.js";
 import {clean,validateRecord,cleanSettings} from "./validation.js";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
-const ready=setPersistence(auth,browserSessionPersistence).then(()=>auth.authStateReady());
+const app=initializeApp(firebaseConfig);
+// This workspace uses email/password, not popup or redirect OAuth.
+// Avoid loading an unnecessary OAuth iframe to authenticate.
+const auth=initializeAuth(app,{persistence:[browserSessionPersistence,inMemoryPersistence]});
+// Long polling can be more reliable behind browser proxies and filtering networks.
+const db=initializeFirestore(app,{experimentalForceLongPolling:true});
+const ready=auth.authStateReady();
 const users=collection(db,"users"),records=collection(db,"crmRecords"),audits=collection(db,"crmAudit");
 const firmRef=doc(db,"crmSettings","firm");
 const dayRef=date=>doc(db,"calendarDays",date);
@@ -16,18 +21,22 @@ const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
 function message(error){
+ const step=error.stage==="auth"?"Firebase Authentication":error.stage==="profile"?"Firestore membership":error.stage==="data"?"Firestore database":"Firebase";
+ if(error.code==="auth/network-request-failed"||error.code==="unavailable")return step+" connection failed ("+(error.code||"network")+"). Verify your Firebase project, authorized domain, API key restrictions and internet connection. Please retry.";
+ if(error.code==="auth/unauthorized-domain")return "Authorize crm-prevailfamilylaw.pages.dev in Firebase Authentication → Settings → Authorized domains.";
+ if(["auth/invalid-api-key","auth/app-not-authorized","auth/configuration-not-found"].includes(error.code))return "Firebase Authentication configuration error ("+error.code+"). Confirm this web app's API key, Identity Toolkit API and allowed website referrers.";
+ if(error.code==="auth/web-storage-unsupported")return "Your browser storage is blocked. Allow session storage for this CRM, then reload.";
  if(error.code==="permission-denied")return "Firebase access denied. Publish the CRM Firestore Security Rules and confirm your users document uses your exact Authentication UID.";
  if(["auth/invalid-credential","auth/wrong-password","auth/user-not-found","auth/invalid-email"].includes(error.code))return "Incorrect email or password. Use your Firebase Authentication account.";
  if(error.code==="auth/user-disabled")return "Your Firebase account is disabled.";
  if(error.code==="auth/operation-not-allowed")return "Enable Email/Password in Firebase Authentication first.";
  if(error.code==="auth/too-many-requests")return "Too many attempts. Please wait and try again.";
- if(error.code==="auth/network-request-failed"||error.code==="unavailable")return "Unable to connect to Firebase. Check your network and try again.";
  return error.message||"Firebase request failed.";
 }
 async function current(){
  await ready;let account=auth.currentUser;
  if(!account||!account.email){let e=Error("Please sign in.");e.status=401;throw e}
- let snap=await getDoc(profileRef(account.uid));
+ let snap;try{snap=await getDocFromServer(profileRef(account.uid))}catch(e){e.stage="profile";throw e}
  return readableProfile(snap.exists()?snap.data():null,account.uid,account.email)
 }
 async function config(){let s=await getDoc(firmRef);return {...CFG,...(s.exists()?s.data():{})}}
@@ -41,7 +50,7 @@ function parseRecord(s){
 }
 async function state(){
  const u=await current(),result=Object.fromEntries(Object.keys(SCHEMA).map(k=>[k,[]]));
- const [list,settings]=await Promise.all([getDocs(records),config()]);
+ let list,settings;try{[list,settings]=await Promise.all([getDocs(records),config()])}catch(e){e.stage="data";throw e}
  for(const s of list.docs){let r=parseRecord(s);if(r)result[r.kind].push(r)}
  for(const rows of Object.values(result))rows.sort((a,b)=>b.created.localeCompare(a.created));
  Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false});
@@ -105,7 +114,7 @@ export async function request(path,method="GET",p=null){
   await ready;
   if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase"};
   if(path==="login"&&method==="POST"){
-   await signInWithEmailAndPassword(auth,String(p.email||"").trim(),String(p.password||""));
+   try{await signInWithEmailAndPassword(auth,String(p.email||"").trim(),String(p.password||""))}catch(e){e.stage="auth";throw e}
    try{await current()}catch(e){await signOut(auth);throw e}
    return {ok:true}
   }
@@ -137,5 +146,5 @@ export async function request(path,method="GET",p=null){
    if(match[2]&&["PUT","DELETE"].includes(method))return await changeRecord(match[1],match[2],p,u,method==="DELETE")
   }
   fail("Unknown CRM action.")
- }catch(e){let err=Error(message(e));err.status=e.status;throw err}
+ }catch(e){let err=Error(message(e));err.status=e.status;err.code=e.code;err.stage=e.stage;throw err}
 }

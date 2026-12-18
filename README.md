@@ -15,8 +15,11 @@ Open the [Firebase project](https://console.firebase.google.com/project/crmpreva
    | Email (optional) | string | exact Firebase Authentication email, lowercase |
    | Role (optional) | string | Owner |
    Setting Admin and Active to boolean true, not the string "true", is required for the first Owner. An unrelated collection or random document ID won't grant access.
-4. Firestore Database → **Rules**: review and publish the [firestore.rules](firestore.rules) in this repository. These rules assume this is a dedicated CRM project and deny all unrelated collections. If other applications share the Firebase project, review their existing rules before changing them. **Never select test mode or a publicly writable rule for confidential data.**
-5. Open the CRM and login with the credentials created in Firebase Authentication. If permission is denied, check the Rules and exact UID document.
+4. Authentication → Settings → Authorized domains: add `crm-prevailfamilylaw.pages.dev`. Check that the Firebase web API key allows the Identity Toolkit and required Firebase APIs and, if website-restricted, the CRM origin. Do not remove all API restrictions.
+5. Firestore Database → **Rules**: review and publish the [firestore.rules](firestore.rules) in this repository. These rules assume this is a dedicated CRM project and deny all unrelated collections. If other applications share the Firebase project, review their existing rules before changing them. **Never select test mode or a publicly writable rule for confidential data.**
+6. Open the CRM and login with the credentials created in Firebase Authentication. If permission is denied, check the Rules and exact UID document.
+
+The email/password flow initializes Auth without a popup resolver and forces Firestore long polling to reduce transport problems. Login errors identify Auth vs Firestore membership/request stages.
 
 No password is saved in Firestore. Every record operation requires a Firebase Authentication session and Active boolean membership. Admin boolean members have the Owner role. An Owner can add additional Firebase users by UID in Settings → Team access; first create those identities in Firebase Authentication. Solicitor/Staff members must have Admin false and Active true, and may have the optional Role field. The app never exposes self-registration.
 
