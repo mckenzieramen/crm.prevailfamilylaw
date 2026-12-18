@@ -1,94 +1,59 @@
-# Prevail Family Law — CRM
-A self-contained, original client-management application built with Python 3, SQLite, HTML, CSS and vanilla JavaScript. No npm build or additional Python packages are necessary. The responsive cream, charcoal and muted-gold interface includes original typography, icons, navigation and working CRUD screens.
+# Prevail Family Law — CRM v2 (Cloudflare Pages)
+The original Prevail CRM interface is now compatible with Cloudflare Pages. The hosted version uses Pages Functions for its authenticated API and Cloudflare D1 for durable records. The original Python local mode remains in this repository for offline demonstration only; it is not used by Cloudflare.
 
-## Quick start (demo)
-1. Extract the ZIP to a folder.
-2. Install **Python 3.10 or later** if you don't already have it.
-3. Windows: double-click `START-DEMO.bat`. Mac/Linux: run `./start-demo.sh` (or `python3 app.py --demo`).
-4. Browse to **http://127.0.0.1:8080**.
-5. Sign in: **owner@prevail.demo** / **PrevailDemo!2026**.
-6. Keep the server window open while using the application. Press Ctrl+C to stop it.
+## Deploy to the existing Pages project
+Connect `mckenzieramen/crm.prevailfamilylaw` on the `main` branch to your Cloudflare Pages project.
 
-Demo records are entirely fictional. Demo mode runs on the local computer only and is stored separately in `data/demo.sqlite3`. It is not intended for actual client information. To reset demo data, stop the server and remove the demo SQLite database and any associated -wal/-shm files.
+Recommended Git build configuration:
+- Framework preset: **None**
+- Root directory: repository root (leave blank)
+- Build command: **npm run build**
+- Build output directory: **dist**
+- Node version: **22** or later
+- Production branch: **main**
 
-## Included modules
-| Module | Working features |
-|---|---|
-| Overview | Live database-driven counts, sources, pipeline breakdown, consultation and callback lists |
-| Lead Pipeline | Board/list views, drag and drop, manual stage edit, search, filters, add/edit/delete, automatic prospective contact capture |
-| Contacts | Client records, contact history, quick actions to create follow-ups, calls, intake and consultations |
-| Conversations | Record email, SMS, WhatsApp and other communication, search, optional actual SMTP outbound email |
-| Phone System | Dialpad opens installed phone/VoIP app, call outcomes, call notes, callback dates |
-| Intake Forms | Record sent/completed/review status; link to the firm's external form |
-| Calendar | Sydney local monthly and list views, consultation scheduling, overlap and business hours checks |
-| Tasks | Priority, due date, assignment, completion toggle and notifications |
-| Payments | Record AUD fees, paid/pending/refunded/waived states; no card collection |
-| Matters | Retained-client matter tracking and reference numbers |
-| Marketing | Database lead-source attribution and retention reporting; not actual live ad analytics |
-| Reports | Lead and call performance, CSV exports |
-| Settings | Firm details, $99/30-minute default consultation, office hours, integrations, passwords, user management, audit log |
+The root index and the static folder also remain compatible with a no-build deployment rooted at the repository root or static folder. The recommended dist output publishes only the required public assets. The Functions directory must remain at the repository root. For Pages Git builds, Cloudflare automatically builds and deploys Functions with the frontend.
 
-Each record is stored in SQLite rather than browser local storage. Users can search and filter lists, paginate records, export CSV and use global search (Ctrl/Cmd+K). Owner, Solicitor and Staff are supported; owners alone manage configuration, team access and deletions. **All active roles currently have read/write access to all CRM records.** No matter-level access boundaries or ethical walls are implemented. Related activity is linked by the contact name entered in each record; use unique names consistently and verify any duplicate-name matches. New leads create a contact unless a matching email or normalized phone already exists. Pipeline stage changes are manual (including drag/drop); there is no automatic matter creation, lead-to-payment conversion, or reminder dispatch.
+### One-time Cloudflare account setup
+1. In Cloudflare, create a D1 database named e.g. `prevail-crm`.
+2. Open the existing **crm-prevailfamilylaw** Pages project → Settings → Bindings → Add → D1 database. Set variable name **DB**, select the database and save. Use separate databases for production and previews (do not reuse production D1 for preview deployments).
+3. In the project's production **Variables and Secrets**, configure:
+   - `CRM_ADMIN_EMAIL`: the authorised owner email.
+   - `CRM_ADMIN_NAME`: owner display name.
+   - `CRM_ADMIN_PASSWORD`: a unique strong password, at least 14 characters (use Secret).
+   - `CRM_AUTH_PEPPER`: **separate random secret of at least 32 characters**. Keep this stable and backed up securely; changing it invalidates password verification.
+   - Optional: `CRM_WEBHOOK_SECRET`: separate random secret of at least 24 characters.
+4. Redeploy the latest main commit. Open https://crm-prevailfamilylaw.pages.dev/.
+5. Sign in with the admin email and password configured in Cloudflare. The first successful login creates the owner account if the users table is empty. Tables are initialized automatically. Remove the bootstrap email/password environment variables after successful owner creation (keep the pepper) and redeploy. No public demo passwords or real records are included in the hosted version.
 
-## Start a separate non-demo workspace
-The server initially binds only to localhost. Run these commands from the extracted folder.
+If the login screen displays setup instructions, the D1 binding or required environment values are not yet configured. A successful static build does not by itself mean the backend is connected.
 
-**Windows PowerShell**
-```powershell
-$env:CRM_ADMIN_EMAIL = "your-authorized-email@example.com"
-$env:CRM_ADMIN_NAME = "Your name"
-$env:CRM_ADMIN_PASSWORD = "replace-with-a-unique-strong-password"
-python app.py
-```
+Cloudflare official references:
+- https://developers.cloudflare.com/pages/functions/bindings/
+- https://developers.cloudflare.com/pages/functions/routing/
+- https://developers.cloudflare.com/pages/configuration/build-configuration/
 
-**macOS/Linux**
-```bash
-export CRM_ADMIN_EMAIL='your-authorized-email@example.com'
-export CRM_ADMIN_NAME='Your name'
-export CRM_ADMIN_PASSWORD='replace-with-a-unique-strong-password'
-python3 app.py
-```
+## Modules
+Overview, leads (Kanban/list with drag-and-drop), contacts, conversations, call logs and external dialer, intake records, Sydney consultation calendar, follow-up tasks, payment ledger, matter records, marketing attribution, reports/CSV exports, settings, owner/user access and audit history. Consultation defaults: AUD 99 / 30 minutes, weekdays 08:30–17:30 Sydney time.
 
-Replace the examples with actual authorized credentials before running. The admin environment variables are used only when no user exists; afterward change passwords from Settings. Default non-demo database: `data/crm.sqlite3`. Use `--db /private/path/crm.sqlite3` for a different database. Never expose demo credentials online.
+D1 stores all authenticated record changes. Creating a lead creates a prospective contact unless an email or normalized phone match exists. Booking overlap validation is enforced in database triggers, including concurrent inserts and updates. Leads are linked to activity by the contact name, so unique consistent names are necessary in this version. Lead stages remain manually managed.
 
-## Configuration and integration
-- **Firm settings:** Set real firm contact details and HTTPS intake/booking URLs from Settings. Consultation defaults are AUD 99 for 30 minutes, Monday–Friday, 8:30 AM–5:30 PM Sydney.
-- **Email delivery:** The client can log messages without sending anything. To enable actual outbound SMTP outside demo mode, set `CRM_SMTP_HOST`, `CRM_SMTP_PORT` (465 default, or 587 with STARTTLS), `CRM_SMTP_FROM`, `CRM_SMTP_USER` and `CRM_SMTP_PASSWORD` server-side. Then explicitly select Send email in a new outbound conversation. Provider acceptance is not a delivery receipt. No inbound inbox sync is included.
-- **Lead intake webhook:** Set a long random `CRM_WEBHOOK_SECRET` (24+ characters). POST JSON to `/api/webhooks/lead` using an Authorization bearer header. Example:
+## Integrations
+- Lead webhook: POST JSON to `/api/webhooks/lead` with `Authorization: Bearer <CRM_WEBHOOK_SECRET>`. Configure a server-side bridge for website, Meta and Google Ads leads. Never expose webhook secrets in browser code. Example body:
 ```json
-{"name":"Example Lead","email":"lead@example.test","phone":"","source":"Website","service":"Family law advice","status":"New enquiry","priority":"Normal","assigned":"","next_followup":"","notes":""}
+{"name":"Example Lead","email":"lead@example.test","phone":"","source":"Website","service":"Family law advice","status":"New enquiry","priority":"Normal"}
 ```
-  Use an authenticated server-side integration bridge for Google Ads, Meta and website forms. Do not embed the secret in a public webpage. This generic webhook does not automatically verify provider-specific request signatures, synchronize campaigns or deduplicate repeated lead submissions.
-- **Phone calls:** The dialpad opens a `tel:` link in the computer's installed calling application. It is not an in-browser VoIP connection. Configure an approved Australian VoIP provider independently and confirm number privacy, caller ID and permission settings there. Provider IDs, SIP credentials, inbound calling, recordings and automatic call logs are not supplied.
-- **SMS/WhatsApp:** Record communications manually; sending and live sync require a provider or device app.
-- **Payments:** This is a ledger, not a payment gateway, invoice service or accounting reconciliation. Record external payment status only. No card/bank credentials required.
-- **Intake:** Tracks status and supports a link to the firm's form, rather than collecting confidential legal details through a new public intake form.
-- **Calendar:** Internal scheduling, not Google/Outlook synchronization or a public booking widget. No email/SMS reminders are automatically sent.
+- Phone: opens an installed call application via tel: link; does not perform VoIP, record calls or guarantee private caller ID. An approved Australian provider still needs configuration.
+- Conversations: manual email/SMS/WhatsApp logging. The hosted version does not send email through SMTP, receive messages, or sync inboxes.
+- Intake: record tracker with configured HTTPS external form link; no new public legal-intake collection.
+- Calendar: internal consultations; no Google/Outlook sync or reminder dispatch.
+- Payments: manual ledger; does not charge cards or synchronize accounts.
+- Marketing: CRM source data, not live ad-platform campaign statistics.
 
-## Deployment boundary and data protection
-This ZIP contains a functional local CRM and an integration-ready foundation, not a certified production legal-practice management system. It has password hashing, expiring server-side sessions, HttpOnly/SameSite cookies, CSRF checks, access controls, parameterized SQL, input checks and an action audit trail. Those controls do not substitute for a professional security and privacy review.
+## Testing
+Install Node 22+ then run `npm test` and `npm run build`. The test suite exercises the Pages Functions API through a D1-shaped adapter backed by SQLite, all nine record types and SQL conflict triggers, sessions, roles, CSRF, webhook, team and audit, and 17 UI render views. It is not a live Cloudflare D1 deployment or browser layout test.
 
-Before entering actual matter or client data:
-- Use approved hosting in accordance with the firm's privacy and confidentiality policies; require HTTPS and set `CRM_SECURE_COOKIE=1` only behind a correctly configured HTTPS reverse proxy.
-- Store the database, backups and logs in restricted storage with encryption at rest. SQLite data is not encrypted by this application.
-- Add MFA, granular matter-level permissions, account recovery, retention/deletion policy, conflict checks, logging/monitoring, robust abuse protection, disaster recovery and secure backup procedures.
-- Review email and telephony providers, legal confidentiality requirements, consent for recordings and handling of personal information.
-- Keep credentials in environment variables or a secret manager; rotate initial passwords and webhook secrets.
-- The bundled Python development server is suitable for local evaluation. For real multi-user deployment, place a hardened service behind an HTTPS reverse proxy, improve server and session management, and have the entire setup reviewed. Static-only platforms cannot run this Python backend (for example, upload of HTML/CSS/JS alone will not provide the CRM database/API).
-- No actual client data, live service secrets, provider credentials, paid service accounts or deployment to Prevail's existing portal are included.
+## Law-firm security and production limitations
+This is a functional CRM foundation, not a certified legal practice management system. Cloud-side sessions expire, cookies are HttpOnly/Secure on HTTPS, mutations require CSRF tokens, passwords use salted PBKDF2 with an external secret pepper, and role restrictions are enforced server-side. There is a database-backed login rate limit. Owners alone manage users, settings and deletions. All active roles currently have access to all CRM records; no matter-level ethical walls, MFA, conflict checks, encrypted application-level fields, restore UI, or legal retention policies are included.
 
-## Project structure
-```
-app.py                HTTP API, SQLite persistence, login, roles, webhook
-static/index.html     Application entrypoint
-static/styles.css     Responsive original CRM interface
-static/app.js         Navigation, dashboard, record forms, interaction
-tests/test_api.py     Backend integration tests (all major record types)
-tests/test_views.js   JavaScript render smoke tests (optional Node.js)
-START-DEMO.bat        Windows demo launcher
-start-demo.sh         macOS/Linux demo launcher
-.env.example          Optional configuration reference
-```
-
-## Tests
-Run `python tests/test_api.py` (or `python3 tests/test_api.py`). Optional: `node tests/test_views.js`. Tests create a separate temporary database and do not contact live external providers.
+Before entering actual client records, have the firm review hosting, confidentiality and data handling; gate access with an approved identity/MFA layer such as Cloudflare Access; use a separate protected preview environment; set documented retention and backup/restore policies; review role boundaries; configure approved telephone/email integrations; and complete production security testing. Do not store actual secrets or client data in this public Git repository. Protect the D1 database and credentials.

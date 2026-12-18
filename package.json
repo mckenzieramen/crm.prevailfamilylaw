@@ -1,0 +1,11 @@
+{
+ "name": "prevail-family-law-crm",
+ "private": true,
+ "version": "2.0.0",
+ "type":"module",
+ "scripts": {
+  "build": "node scripts/build.mjs",
+  "test": "node tests/test_cloudflare.mjs && node tests/test_views.cjs"
+ },
+ "engines": {"node": ">=22"}
+}

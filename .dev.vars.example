@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local testing only. Do not commit real values.
+CRM_ADMIN_EMAIL=owner@example.test
+CRM_ADMIN_NAME=Example Owner
+CRM_ADMIN_PASSWORD=replace-with-unique-long-password
+CRM_AUTH_PEPPER=replace-with-separate-random-32-character-secret
+# CRM_WEBHOOK_SECRET=replace-with-separate-random-webhook-secret
