@@ -36,14 +36,32 @@ function validateSession(s){
   fail("Firebase returned an account for an unexpected project or identity.",{code:"IDENTITY_MISMATCH",stage:"auth"});
  return {...s,expiresAt:Math.min(s.expiresAt,claims.exp*1000)}
 }
+// When hosted online, use the same-origin, allowlisted Firebase relay.
+// Local tests can still exercise the official REST endpoint directly.
+export function relayURL(url){
+ const hosted=typeof location!=="undefined"&&location.protocol==="https:"&&!["localhost","127.0.0.1"].includes(location.hostname);
+ if(!hosted)return url;
+ if(url.startsWith(AUTH_URL)){
+  const operation=url.slice(AUTH_URL.length).split("?")[0];
+  return "/api/firebase/auth/"+operation
+ }
+ if(url.startsWith(TOKEN_URL))return "/api/firebase/token";
+ if(url.startsWith(FS_URL)){
+  const tail=url.slice(FS_URL.length);
+  return "/api/firebase/firestore"+(tail===":commit"?"/commit":tail)
+ }
+ throw Error("Unrecognised Firebase request.")
+}
 async function http(url,{method="GET",body,headers={},stage="data",form=false,allow404=false,signalTimeout=95000}={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),signalTimeout);
  let response,raw;
  try{
-  response=await fetch(url,{method,headers:{Accept:"application/json",...(body!==undefined?{"Content-Type":form?"application/x-www-form-urlencoded":"application/json"}:{}),...headers},...(body!==undefined?{body:form?body:JSON.stringify(body)}:{}),signal:controller.signal,cache:"no-store",credentials:"omit",redirect:"error"});
+  response=await fetch(relayURL(url),{method,headers:{Accept:"application/json",...(body!==undefined?{"Content-Type":form?"application/x-www-form-urlencoded":"application/json"}:{}),...headers},...(body!==undefined?{body:form?body:JSON.stringify(body)}:{}),signal:controller.signal,cache:"no-store",credentials:"omit",redirect:"error"});
   raw=await response.text()
- }catch(e){fail(e.name==="AbortError"?stage+" request timed out. Please retry.":stage+" network connection failed. Check DevTools Network and your internet connection.",{code:"NETWORK",stage})}
+ }catch(e){fail(e.name==="AbortError"?stage+" request timed out. Please retry.":stage+" connection failed to the CRM website. Please reload and retry.",{code:"NETWORK",stage})}
  finally{clearTimeout(timer)}
+ if(relayURL(url).startsWith("/")&&response.headers.get("X-CRM-Firebase-Relay")!=="1")
+  fail("The Firebase connection bridge is not deployed yet. Wait for the latest Cloudflare Pages deployment and reload.",{code:"BRIDGE_NOT_DEPLOYED",status:503,stage});
  let data={};
  try{if(raw)data=JSON.parse(raw)}catch{fail(stage+" returned an unreadable response.",{code:"INVALID_RESPONSE",status:response.status,stage})}
  if(response.status===404&&allow404)return null;

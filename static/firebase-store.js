@@ -10,6 +10,7 @@ const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
 let cachedUser=null,cacheTime=0;
 let dataCache=null;
 function message(e){
+ if(e.code==="FIREBASE_UPSTREAM_UNAVAILABLE")return "The CRM connection bridge could not reach Firebase. Please retry shortly.";
  if(e.code==="PERMISSION_DENIED")return "Firebase rules denied "+(e.stage||"workspace access")+". Publish firestore.rules and confirm the users document has the exact Authentication UID with Active and Admin (boolean) true.";
  if(["INVALID_LOGIN_CREDENTIALS","INVALID_PASSWORD","EMAIL_NOT_FOUND","INVALID_EMAIL"].includes(e.code))return "Incorrect Firebase email or password.";
  if(e.code==="USER_DISABLED")return "Your Firebase account is disabled.";

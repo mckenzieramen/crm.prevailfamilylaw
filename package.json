@@ -1,11 +1,11 @@
 {
   "name": "prevail-family-law-crm",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node tests/test_firebase_model.mjs && node tests/test_rest_api.mjs && node tests/test_views.cjs"
+    "test": "node tests/test_firebase_model.mjs && node tests/test_rest_api.mjs && node tests/test_relay.mjs && node tests/test_views.cjs"
   },
   "engines": {
     "node": ">=22"
