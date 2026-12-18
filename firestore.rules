@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profilePath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function profileExists() { return signedIn() && exists(profilePath()); }
+    function member() { return profileExists() && get(profilePath()).data.Active == true && (!('Email' in get(profilePath()).data) || get(profilePath()).data.Email == request.auth.token.email); }
+    function owner() { return member() && get(profilePath()).data.Admin == true; }
+    function allowedKind(k) {
+      return k in ['leads','contacts','calls','conversations','intakes','appointments','tasks','payments','matters'];
+    }
+    function validUser() {
+      let d=request.resource.data;
+      return d.keys().hasOnly(['Admin','Active','Name','Email','Role']) &&
+        d.keys().hasAll(['Admin','Active']) && d.Admin is bool && d.Active is bool &&
+        (!('Name' in d) || (d.Name is string && d.Name.size() <= 120)) &&
+        (!('Email' in d) || (d.Email is string && d.Email.size() <= 254)) &&
+        (!('Role' in d) || d.Role in ['Owner','Solicitor','Staff']);
+    }
+    function validRecord() {
+      let d=request.resource.data;
+      return d.keys().hasOnly(['kind','data','created','updated']) &&
+        d.keys().hasAll(['kind','data','created','updated']) &&
+        allowedKind(d.kind) && d.data is map && d.data.size() <= 20 &&
+        d.created is timestamp && d.updated == request.time;
+    }
+    match /users/{uid} {
+      // Firebase Console creates the first Owner document with exact UID.
+      // A signed-in user can see only their membership profile unless Owner.
+      allow get: if signedIn() && (request.auth.uid == uid || owner());
+      allow list: if owner();
+      allow create: if owner() && uid != request.auth.uid && validUser();
+      allow update: if owner() && uid != request.auth.uid && validUser();
+      allow delete: if false;
+    }
+    match /crmRecords/{id} {
+      allow read: if member();
+      allow create: if member() && id.matches('^[A-Za-z0-9_-]{1,128}$') && validRecord() && request.resource.data.created == request.time;
+      allow update: if member() && id.matches('^[A-Za-z0-9_-]{1,128}$') && validRecord() && request.resource.data.kind == resource.data.kind && request.resource.data.created == resource.data.created;
+      allow delete: if owner();
+    }
+    match /calendarDays/{date} {
+      allow read: if member();
+      allow create, update: if member() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        request.resource.data.keys().hasOnly(['slots','updated']) &&
+        request.resource.data.slots is map && request.resource.data.slots.size() <= 100 &&
+        request.resource.data.updated == request.time;
+      allow delete: if false;
+    }
+    match /crmSettings/firm {
+      allow read: if member();
+      allow create, update: if owner();
+      allow delete: if false;
+    }
+    match /crmAudit/{id} {
+      allow read: if owner();
+      allow create: if member() &&
+        request.resource.data.keys().hasOnly(['actor','actorUid','action','detail','created']) &&
+        request.resource.data.actorUid == request.auth.uid &&
+        request.resource.data.actor == request.auth.token.email &&
+        request.resource.data.action is string && request.resource.data.action.size() <= 100 &&
+        request.resource.data.detail is string && request.resource.data.detail.size() <= 500 &&
+        request.resource.data.created == request.time;
+      allow update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

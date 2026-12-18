@@ -1,11 +1,7 @@
 node_modules/
 dist/
-.wrangler/
-.dev.vars
-.dev.vars.*
 .env
 .env.*
-!.env.example
-data/
+.firebase/
+firebase-debug.log
 *.sqlite*
-__pycache__/

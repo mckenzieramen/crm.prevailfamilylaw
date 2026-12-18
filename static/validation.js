@@ -1,5 +1,5 @@
 import {SCHEMA,DEFAULTS,CFG} from "./schema.js";
-import {emailValid} from "./security.js";
+const emailValid=v=>typeof v==="string"&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 export class ApiError extends Error { constructor(message,status=400){super(message);this.status=status} }
 export const fail=(message,status=400)=>{throw new ApiError(message,status)};
 const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;

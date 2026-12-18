@@ -1,7 +1,0 @@
-# Copy to .dev.vars for local testing only; never commit real values.
-# Configure the Firebase user in the Firebase Authentication console.
-CRM_FIREBASE_API_KEY=your-firebase-web-api-key
-CRM_ADMIN_EMAIL=owner@example.test
-CRM_ADMIN_UID=exact-firebase-uid-for-owner
-CRM_ADMIN_NAME=Example Owner
-# CRM_WEBHOOK_SECRET=replace-with-separate-random-webhook-secret
