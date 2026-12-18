@@ -14,6 +14,30 @@ const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":
 function reply(message,status=400,code="RELAY_REQUEST_REJECTED"){
  return new Response(JSON.stringify({error:{status:code,message:code+" : "+message}}),{status,headers})
 }
+// Use Workers-compatible fetch options even on older Pages compatibility dates.
+function upstreamFetch(target,method,outgoing,body,signal){
+ return fetch(target,{method,headers:outgoing,...(body!==undefined?{body}:{}),signal,redirect:"manual",cf:{cacheTtl:0,cacheEverything:false}})
+}
+function failureCode(error){
+ if(error?.name==="AbortError")return "timeout";
+ if(/cache field|cache mode|redirect mode|not implemented|unsupported/i.test(String(error?.message||"")))return "runtime_option";
+ return "transport";
+}
+async function health(url){
+ const start=Date.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+ try{
+  // Deliberately omit credentials. Firebase should reject the empty sign-in request.
+  // No real user, password, record or token is accessed during this diagnostic.
+  const response=await upstreamFetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+publicKey,"POST",{Accept:"application/json","Content-Type":"application/json",Referer:url.origin+"/","Cache-Control":"no-store, no-cache",Pragma:"no-cache"},"{}",controller.signal);
+  const data=await response.json().catch(()=>null);
+  const raw=String(data?.error?.message||data?.error?.status||"");
+  const code=raw.match(/^[A-Z][A-Z0-9_]{2,90}/)?.[0]||"UNKNOWN";
+  const reachable=!!data?.error&&response.status>=400&&response.status<500;
+  return new Response(JSON.stringify({relayVersion:"4.3",firebaseReachable:reachable,upstreamHttpStatus:response.status,firebaseCode:code,elapsedMs:Date.now()-start}),{status:200,headers})
+ }catch(e){
+  return new Response(JSON.stringify({relayVersion:"4.3",firebaseReachable:false,failure:failureCode(e),elapsedMs:Date.now()-start}),{status:200,headers})
+ }finally{clearTimeout(timer)}
+}
 function allowedName(v){
  if(typeof v!=="string"||!v.startsWith(firestoreName))return false;
  const parts=v.slice(firestoreName.length).split("/");
@@ -43,8 +67,9 @@ export async function onRequest({request}){
  // Browser clients must use their own Pages origin; no CORS surface is exposed.
  const origin=request.headers.get("Origin");
  if((origin&&origin!==url.origin)||request.headers.get("Sec-Fetch-Site")==="cross-site")return reply("Origin denied.",403);
+ if(url.pathname===originPath+"health"&&method==="GET")return health(url);
  const target=route(url,method);if(!target)return reply("Restricted route.",404);
- const outgoing={Accept:"application/json",Referer:url.origin+"/"};
+ const outgoing={Accept:"application/json",Referer:url.origin+"/","Cache-Control":"no-store, no-cache",Pragma:"no-cache"};
  if(target.auth){
   const token=request.headers.get("Authorization");
   if(!token||!/^Bearer [A-Za-z0-9_.-]{20,16000}$/.test(token))return reply("Firebase user token required.",401,"UNAUTHENTICATED");
@@ -70,10 +95,11 @@ export async function onRequest({request}){
  // credential is supplied. The caller's own Firebase ID token reaches Firestore.
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),65000);
  try{
-  const upstream=await fetch(target.target,{method,headers:outgoing,...(body!==undefined?{body}:{}),signal:controller.signal,redirect:"error",cache:"no-store"});
+  const upstream=await upstreamFetch(target.target,method,outgoing,body,controller.signal);
+  if(upstream.status>=300&&upstream.status<400)return reply("Unexpected redirect from Firebase.",502,"FIREBASE_UPSTREAM_UNAVAILABLE");
   // Read all response bytes before clearing the deadline.
   const response=await upstream.arrayBuffer();
   return new Response(response,{status:upstream.status,headers})
- }catch{return reply("Cloudflare could not reach the Firebase HTTPS service. Try again after a short wait.",502,"FIREBASE_UPSTREAM_UNAVAILABLE")}
+ }catch(e){return reply("Cloudflare could not reach the Firebase HTTPS service ("+failureCode(e)+").",502,"FIREBASE_UPSTREAM_UNAVAILABLE")}
  finally{clearTimeout(timer)}
 }

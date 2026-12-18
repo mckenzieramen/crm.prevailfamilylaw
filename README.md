@@ -1,4 +1,4 @@
-# Prevail Family Law CRM — Firebase-only (v4.2)
+# Prevail Family Law CRM — Firebase-only (v4.3)
 The production CRM now uses the existing **crmprevailfamilylaw Firebase project** for both Authentication and Cloud Firestore. Cloudflare Pages serves the frontend and a small same-origin HTTPS relay to Firebase. **No Cloudflare D1, additional database, service-account key, or Cloudflare environment variables are required.** The official Prevail logo supplied by the user is included as the unmodified WebP asset.
 
 ## 1. Firebase setup — required
@@ -34,7 +34,7 @@ Existing Pages Git connection should deploy the latest `main` commit automatical
 - Node 22+
 - Production branch: main
 
-Both the repository root and the static directory also have valid index files for no-build setups. The repository-root functions/api/firebase route is deployed with the Pages project. Keep the generated _routes.json in the output directory so that only /api/firebase/* invokes the relay. The relay is required for the production HTTPS build. Old Cloudflare D1 and Firebase-related Variables/Secrets are obsolete for this version and not referenced. Existing D1 resources are not deleted by this change. A database migration from D1 is not included; no real records were supplied for migration.
+Both the repository root and the static directory also have valid index files for no-build setups. The repository-root functions/api/firebase route is deployed with the Pages project. Keep the generated _routes.json in the output directory so that only /api/firebase/* invokes the relay. The relay is required for the production HTTPS build. The /api/firebase/health endpoint probes Firebase Authentication with an empty sign-in request and reports a sanitized upstream status without any user credentials. Old Cloudflare D1 and Firebase-related Variables/Secrets are obsolete for this version and not referenced. Existing D1 resources are not deleted by this change. A database migration from D1 is not included; no real records were supplied for migration.
 
 ## Modules
 Overview; lead pipeline with drag and drop; contacts; conversations; call logs and external dialer; intake tracking; Sydney appointment calendar; tasks; payment ledger; matters; marketing attribution; reports and CSV; firm and team settings. Records are persisted under crmRecords, audit events under crmAudit, firm settings under crmSettings, and appointment date locks under calendarDays. Collections are created when records are first saved by an authorized member. The initial workspace has no fabricated client records. The default consultation is AUD 99 for 30 minutes, weekdays 8:30–17:30 Sydney.
