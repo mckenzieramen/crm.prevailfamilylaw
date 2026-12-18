@@ -23,6 +23,11 @@ threadTab="Calls";if(!conversationsPage().includes("Outbound call · Answered"))
 threadTab="Messages";
 threadQuery="contact not found";if(threadPeople().length!==0)throw Error("Conversation search failed");threadQuery="";
 const dial=phonePage();if(!dial.includes("Phone number")||!dial.includes("dial-tile")||!dial.includes("private caller ID")||!dial.includes("View all"))throw Error("Dialer missing");
+if(!table("contacts").includes('data-action="dial-from"'))throw Error("Contact table quick dial missing");
+dialPanelOpen=true;dialContact="Test";dialValue="+61400000000";syncDialer();
+if(!dialPanel.innerHTML.includes("CRM quick dial")||!dialPanel.innerHTML.includes("+61400000000"))throw Error("Floating dial panel missing");
+dialMinimized=true;syncDialer();if(!dialPanel.innerHTML.includes("minimized")||dialPanel.innerHTML.includes("dial-tile"))throw Error("Floating dial panel minimize failed");
+resetDialer();if(dialPanelOpen||dialValue||dialPanel.innerHTML)throw Error("Dial panel reset failed");
 if(!callHistoryPage().includes("Call History"))throw Error("Call History missing");
 filters.calls={query:"",status:"",quick:"Inbound"};if(filtered("calls").length!==0)throw Error("Call direction filter failed");delete filters.calls;
 if(!leadPage(true).includes("stage-color"))throw Error("Pipeline view missing");
@@ -36,9 +41,25 @@ if(!myWorkPage().includes("Principal Solicitor")||!myWorkPage().includes("Test t
 if(assignedToMe({assigned_uid:"staffUID",assigned:state.user.name}))throw Error("UID assignment should override matching display name");
 if(!recordFields("leads",defaults("leads")).includes("Follow-up &amp; assignment")&&!recordFields("leads",defaults("leads")).includes("Follow-up & assignment"))throw Error("Grouped lead form missing");
 state.user.role="Staff";if(canNavigate("solicitor-desk")||!canNavigate("my-work"))throw Error("Workspace navigation role gate failed");state.user.role="Owner";
-const outputs=[dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),conversationsPage(),phonePage(),callHistoryPage(),solicitorDeskPage(),myWorkPage(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
+if(!portalLeadsPage().includes("Submitted leads")||!portalTasksPage().includes("Delegated tasks"))throw Error("Independent portal views missing");
+const outputs=[portalLeadsPage(),portalTasksPage(),dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),conversationsPage(),phonePage(),callHistoryPage(),solicitorDeskPage(),myWorkPage(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
 for(const tab of ["firm","integrations","account","team","audit"]){settingsTab=tab;outputs.push(settingsPage())}
 state.authProvider="firebase";page="settings";settingsTab="account";if(!settingsPage().includes("Send password reset"))throw Error("Firebase account settings missing");if(outputs.some(x=>typeof x!=="string"||x.length<100))throw Error("View did not render");
 if(pipeline().includes("<script>"))throw Error("Unescaped record name");
 console.log("PASS: "+outputs.length+" CRM views and escaped record rendering");
 `,sandbox);
+
+// Verify portal path mode with a separate VM context and the same app source.
+const portalSandbox={...sandbox,location:{pathname:"/solicitor/",hash:"#contacts"}};
+vm.createContext(portalSandbox);
+vm.runInContext(src,portalSandbox);
+vm.runInContext(`
+state={user:{id:"s",role:"Solicitor",name:"Atty."},settings:{},tasks:[],leads:[],contacts:[]};
+if(!solicitorPortal||landingPage()!=="solicitor-desk"||!canNavigate("solicitor-leads")||canNavigate("contacts")||canNavigate("team"))throw Error("Dedicated portal route gate failed");
+state.user.role="Staff";if(portalAllowed()||canNavigate("solicitor-desk"))throw Error("Staff should not enter solicitor portal");
+console.log("PASS: separate portal navigation and role gate, floating dial render/minimize/reset");
+`,portalSandbox);
+for(const file of ["../solicitor/index.html","../static/solicitor/index.html"]){
+ const html=fs.readFileSync(path.join(__dirname,file),"utf8");
+ assert(html.includes("Prevail — Solicitor Portal")&&html.includes("dial-panel")&&html.includes("v=5.2"),file+" portal entry missing");
+}

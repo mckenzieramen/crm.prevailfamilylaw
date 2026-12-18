@@ -1,6 +1,8 @@
 "use strict";
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const app=$("#app"), overlay=$("#overlay");
+const app=$("#app"), overlay=$("#overlay"), dialPanel=$("#dial-panel");
+const solicitorPortal=/^\/solicitor(?:\/|$)/.test(location.pathname||"");
+const solicitorPages=["solicitor-desk","solicitor-leads","solicitor-tasks","settings"];
 const esc=v=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 const icons={
  dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -58,9 +60,10 @@ const definitions={
  matters:{title:"Matters",singular:"Matter",icon:"briefcase",description:"Manage retained clients and internal matter progress.",columns:["title","contact","reference","service","assigned","status"],fields:[F("title","Matter title","text",true),F("contact","Client","contact",true),F("reference","Matter reference"),F("service","Area of law","select",true,SERVICES),F("status","Matter status","select",true,["Open","On hold","Closed"]),F("assigned","Assigned solicitor","staff"),F("date","Opened date","date"),F("notes","Matter notes","textarea")]}
 };
 const groups=[["",["dashboard","solicitor-desk","my-work","contacts","leads","pipeline","calls","conversations","appointments","tasks","call-history","reports","team","integrations","settings"]],["CASE MANAGEMENT",["intakes","matters","payments","marketing"]]];
-const other={"solicitor-desk":{title:"Solicitor Desk",icon:"briefcase"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"link"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
+const other={"solicitor-desk":{title:"Solicitor Desk",icon:"briefcase"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"link"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
 let selectedThread="",threadQuery="",threadChannel="All",threadTab="Messages",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
+let dialPanelOpen=false,dialMinimized=false,dialLaunched=false;
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
@@ -74,7 +77,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.1");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.2");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -158,7 +161,7 @@ function editor(kind,id=null,pre={}){
  if(kind==="appointments")body+='<div class="section-note">Consultations use Sydney time. The system checks for overlapping bookings within office hours.</div>';
  const send=kind==="conversations"&&!existing&&state.smtp&&!state.demo?'<button type="button" class="btn dark" data-action="send-email">'+ic("inbox")+'Send email</button>':"";
  openOverlay((existing?"Edit ":"New ")+def.singular.toLowerCase(),existing?"Update the record details.":"",body,cancel()+send+submit(existing?"Save changes":"Create "+def.singular.toLowerCase()),true,"record",def.icon);
- $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(kind==="conversations"&&page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadTab=payload.channel==="Other"&&payload.subject===NOTE_SUBJECT?"Notes & Annotations":"Messages";threadQuery="";threadChannel="All"}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
+ $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(kind==="conversations"&&page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadTab=payload.channel==="Other"&&payload.subject===NOTE_SUBJECT?"Notes & Annotations":"Messages";threadQuery="";threadChannel="All"}if(kind==="calls")dialLaunched=false;closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
 }
 function detail(kind,id){
  const r=record(kind,id);if(!r)return;const def=definitions[kind];const name=r.name||r.contact||r.title||def.singular;let body='<div class="quick-profile">'+(r.status?pill(r.status):"")+(r.priority?pill(r.priority):"")+'</div><div class="form-grid">'+def.fields.map(f=>'<div class="field '+(f.type==="textarea"?"full":"")+'"><label>'+esc(f.label)+'</label><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:23px">'+esc(displayPlain(f.key,r[f.key]))+'</div></div>').join("")+'</div>';
@@ -184,7 +187,7 @@ function toolbar(kind,more=""){
 }
 function table(kind){
  let rows=filtered(kind),count=rows.length,pg=Math.max(0,Math.min(pages[kind]||0,Math.ceil(count/10)-1));pages[kind]=pg;const def=definitions[kind];
- return '<div class="table-wrap">'+(count?'<table><thead><tr>'+def.columns.map(k=>'<th>'+esc(labels[k]||cap(k))+'</th>').join("")+'<th class="text-right">Actions</th></tr></thead><tbody>'+rows.slice(pg*10,pg*10+10).map(r=>'<tr>'+def.columns.map(k=>'<td>'+cell(kind,k,r)+'</td>').join("")+'<td class="text-right"><button class="icon-btn" title="View record" data-action="detail" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'+ic("more")+'</button></td></tr>').join("")+'</tbody></table>':empty("No matching records","Add a record or change your filters."))+'</div><div class="table-footer"><span>'+ (count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" records"):"0 records")+'</span><div class="pager"><button data-action="pager" data-kind="'+kind+'" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="'+kind+'" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
+ return '<div class="table-wrap">'+(count?'<table><thead><tr>'+def.columns.map(k=>'<th>'+esc(labels[k]||cap(k))+'</th>').join("")+'<th class="text-right">Actions</th></tr></thead><tbody>'+rows.slice(pg*10,pg*10+10).map(r=>'<tr>'+def.columns.map(k=>'<td>'+cell(kind,k,r)+'</td>').join("")+'<td class="text-right"><div class="table-action-group">'+(["leads","contacts"].includes(kind)&&r.phone?button("","dial-from","phone","icon-only",'title="Dial '+esc(r.name)+'" aria-label="Dial '+esc(r.name)+'" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+'<button class="icon-btn" title="View record" data-action="detail" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'+ic("more")+'</button></div></td></tr>').join("")+'</tbody></table>':empty("No matching records","Add a record or change your filters."))+'</div><div class="table-footer"><span>'+ (count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" records"):"0 records")+'</span><div class="pager"><button data-action="pager" data-kind="'+kind+'" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="'+kind+'" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
 }
 function pageHeader(title,desc,actions="",eyebrow=""){return '<div class="page-head"><div>'+(eyebrow?'<div class="eyebrow">'+esc(eyebrow)+'</div>':"")+'<h1>'+esc(title)+'</h1><p>'+esc(desc)+'</p></div><div class="btn-group">'+actions+'</div></div>'}
 function card(title,subtitle,body,action=""){return '<section class="card"><div class="card-header"><div><h2>'+esc(title)+'</h2>'+(subtitle?'<p>'+esc(subtitle)+'</p>':"")+'</div>'+action+'</div><div class="card-body">'+body+'</div></section>'}
@@ -262,7 +265,7 @@ function reports(){
 }
 function settingsPage(){
  const s=state.settings,owner=state.user.role==="Owner";
- let tabs=page==="team"&&owner?[["team","Team Members"],["roles","Roles & Permissions"],["audit","Activity Log"]]:page==="integrations"?[["integrations","Business tools"]]:[["firm","Firm & booking"],["account","My account"]];
+ let tabs=solicitorPortal?[["account","My account"]]:page==="team"&&owner?[["team","Team Members"],["roles","Roles & Permissions"],["audit","Activity Log"]]:page==="integrations"?[["integrations","Business tools"]]:[["firm","Firm & booking"],["account","My account"]];
  if(!tabs.some(t=>t[0]===settingsTab))settingsTab=tabs[0][0];
  let header=pageHeader(page==="team"?"Team Management":page==="integrations"?"Integrations":"Settings",page==="team"?"Manage your team’s workspace access.":page==="integrations"?"Manage connected business tools.":"Manage firm preferences and access.")+'<div class="subtabs">'+tabs.map(([k,v])=>'<button data-action="settings-tab" data-tab="'+k+'" class="'+(k===settingsTab?"active":"")+'">'+esc(v)+'</button>').join("")+'</div>';
  let body="";
@@ -403,16 +406,16 @@ function deskForm(){
  (newLead?'<section class="desk-form-section"><h3>'+ic("users")+' Client information</h3><div class="form-grid">'+[F("lead_name","Full name","text",true),F("lead_phone","Phone number","tel"),F("lead_email","Email address","email"),F("lead_source","Lead source","select",true,SOURCES),F("lead_service","Area of law","select",true,SERVICES),F("lead_notes","Enquiry notes","textarea")].map(f=>field(f,f.key==="lead_source"?"Referral":"")).join("")+'</div></section>':"")+
  (leadOnly?'<section class="desk-form-section"><h3>'+ic("users")+' Lead assignment</h3><div class="form-grid">'+deskAssignee()+field(F("lead_due","Next follow-up (optional)","date"),"")+field(F("lead_priority","Priority","select",true,PRIORITIES),"Normal")+'</div></section>':'<section class="desk-form-section"><h3>'+ic("tasks")+' '+(newLead?"Follow-up task":"Task details")+'</h3><div class="form-grid">'+field({...F("task_title","Task title","text",true),full:true},newLead?"Follow up new enquiry":"")+(newLead?"":field({...F("task_contact","Related contact","contact"),full:true},""))+field({...F("task_notes","Instructions for the assignee","textarea"),full:true},"")+deskAssignee()+field(F("task_date","Due date (Sydney)","date",true),today())+field(F("task_priority","Priority","select",true,PRIORITIES),"Normal")+'</div></section>')+'<div class="desk-submit-row"><button type="button" class="btn" data-action="desk-reset">Clear form</button><button class="btn primary" type="submit">'+ic("check")+(leadOnly?"Create assigned lead":newLead?"Create lead & assign task":"Assign task")+'</button></div></form>'
 }
-function deskQueueContent(){
+function deskQueueContent(all=false){
  const rows=d("tasks").filter(delegatedByMe),open=rows.filter(t=>!doneTask(t)),complete=rows.filter(doneTask),shown=deskQueue==="completed"?complete:deskQueue==="all"?rows:open;
- return '<div class="work-tabs desk-queue-tabs">'+[["open","Open",open.length],["completed","Completed",complete.length],["all","All",rows.length]].map(([key,label,count])=>'<button type="button" data-action="desk-queue" data-queue="'+key+'" class="'+(key===deskQueue?"active":"")+'">'+label+' <span>'+count+'</span></button>').join("")+'</div>'+handoffTaskRows(sortTasks(shown).slice(0,10))
+ return '<div class="work-tabs desk-queue-tabs">'+[["open","Open",open.length],["completed","Completed",complete.length],["all","All",rows.length]].map(([key,label,count])=>'<button type="button" data-action="desk-queue" data-queue="'+key+'" class="'+(key===deskQueue?"active":"")+'">'+label+' <span>'+count+'</span></button>').join("")+'</div>'+handoffTaskRows(all?sortTasks(shown):sortTasks(shown).slice(0,10))
 }
 function solicitorDeskPage(){
  const delegated=d("tasks").filter(delegatedByMe),leads=d("leads").filter(delegatedByMe),active=delegated.filter(t=>!doneTask(t)),completed=delegated.filter(doneTask);
  const title=state.user.role==="Solicitor"?"Solicitor Desk":"Solicitor Desk";
- return pageHeader(title,"Add enquiries and delegate client follow-ups from one workspace.",button("Refresh","refresh-work","clock")+button("My Work","nav","tasks","",'data-page="my-work"'))+
+ return pageHeader(title,"Add enquiries and delegate client follow-ups from one workspace.",button("Refresh","refresh-work","clock")+(solicitorPortal?"":button("My Work","nav","tasks","",'data-page="my-work"')))+
  '<div class="desk-stat-grid">'+metric("Leads handed over",leads.length,"Created or assigned by you","users")+metric("Open delegated tasks",active.length,active.filter(t=>t.date<=today()).length+" due or overdue","tasks")+metric("Completed",completed.length,"Follow-ups completed","check",true)+'</div>'+
- '<div class="work-grid desk-grid"><section class="card desk-card"><div class="card-header"><div><h2>New handoff</h2><p>Assign the next action to a team member.</p></div><span class="desk-icon">'+ic("clipboard")+'</span></div><div class="work-tabs desk-tabs"><button type="button" data-action="desk-mode" data-mode="lead" class="'+(deskMode==="lead"?"active":"")+'">'+ic("users")+' New lead & task</button><button type="button" data-action="desk-mode" data-mode="lead-only" class="'+(deskMode==="lead-only"?"active":"")+'">Lead only</button><button type="button" data-action="desk-mode" data-mode="task" class="'+(deskMode==="task"?"active":"")+'">'+ic("tasks")+' Task only</button></div><div class="card-body">'+deskForm()+'</div></section><div class="work-side">'+card("Delegated tasks",active.length+" outstanding",'<div id="desk-queue-list">'+deskQueueContent()+'</div>',link("All tasks","nav",'data-page="tasks"'))+card("Recent leads","",workLeadRows(leads.slice(0,5)),link("All leads","nav",'data-page="leads"'))+'</div></div>'
+ '<div class="work-grid desk-grid"><section class="card desk-card"><div class="card-header"><div><h2>New handoff</h2><p>Assign the next action to a team member.</p></div><span class="desk-icon">'+ic("clipboard")+'</span></div><div class="work-tabs desk-tabs"><button type="button" data-action="desk-mode" data-mode="lead" class="'+(deskMode==="lead"?"active":"")+'">'+ic("users")+' New lead & task</button><button type="button" data-action="desk-mode" data-mode="lead-only" class="'+(deskMode==="lead-only"?"active":"")+'">Lead only</button><button type="button" data-action="desk-mode" data-mode="task" class="'+(deskMode==="task"?"active":"")+'">'+ic("tasks")+' Task only</button></div><div class="card-body">'+deskForm()+'</div></section><div class="work-side">'+card("Delegated tasks",active.length+" outstanding",'<div id="desk-queue-list">'+deskQueueContent()+'</div>',link("View all","nav",'data-page="'+(solicitorPortal?"solicitor-tasks":"tasks")+'"'))+card("Recent leads","",workLeadRows(leads.slice(0,5)),link("View all","nav",'data-page="'+(solicitorPortal?"solicitor-leads":"leads")+'"'))+'</div></div>'
 }
 function discardDesk(){const form=$("#desk-form");return !form||form.dataset.dirty!=="true"||confirm("Discard your unsaved handoff?")}
 async function loadDirectory(){
@@ -454,13 +457,40 @@ async function refreshWork(manual=false){
  finally{workRefreshing=false}
 }
 
-function canNavigate(p){return (Object.hasOwn(definitions,p)||Object.hasOwn(other,p))&&!(p==="team"&&state?.user?.role!=="Owner")&&!(p==="solicitor-desk"&&!["Owner","Solicitor"].includes(state?.user?.role))}
+function portalAllowed(){return ["Owner","Solicitor"].includes(state?.user?.role)}
+function canNavigate(p){
+ if(solicitorPortal)return portalAllowed()&&solicitorPages.includes(p);
+ return (Object.hasOwn(definitions,p)||Object.hasOwn(other,p))&&!["solicitor-leads","solicitor-tasks"].includes(p)&&!(p==="team"&&state?.user?.role!=="Owner")&&!(p==="solicitor-desk"&&!portalAllowed())
+}
+function portalLeadsPage(){
+ const leads=d("leads").filter(delegatedByMe);
+ return pageHeader("Submitted leads","Track the enquiries you have handed over to your team.",button("Refresh","refresh-work","clock")+button("New handoff","portal-new","plus","primary",'data-mode="lead"'))+
+ '<section class="card portal-list-card"><div class="card-header"><h2>Your submitted leads</h2><span class="muted">'+leads.length+' records</span></div><div class="card-body">'+workLeadRows(leads)+'</div></section>'
+}
+function portalTasksPage(){
+ const tasks=d("tasks").filter(delegatedByMe),open=tasks.filter(t=>!doneTask(t)),complete=tasks.filter(doneTask);
+ return pageHeader("Delegated tasks","Review task progress and instructions you have sent to your team.",button("Refresh","refresh-work","clock")+button("Assign task","portal-new","plus","primary",'data-mode="task"'))+
+ '<div class="desk-stat-grid">'+metric("Open tasks",open.length,"Awaiting action","tasks")+metric("Due or overdue",open.filter(t=>t.date<=today()).length,"Sydney time","calendar")+metric("Completed",complete.length,"Recorded outcomes","check",true)+'</div><section class="card portal-list-card"><div class="card-header"><h2>Task history</h2></div><div class="card-body" id="desk-queue-list">'+deskQueueContent(true)+'</div></section>'
+}
+function renderPortalDenied(){
+ closeOverlay();resetDialer();
+ app.innerHTML='<div class="portal-denied"><div class="portal-denied-card">'+BRAND+'<h1>Solicitor access required</h1><p>This portal is available to active Solicitor and Owner accounts. Your current account does not have that role.</p><a class="btn primary" href="/">Open CRM workspace</a>'+button("Sign out","logout","logout")+'</div></div>'
+}
+function renderPortal(){
+ if(!portalAllowed()){renderPortalDenied();return}
+ const labels={"solicitor-desk":"New handoff","solicitor-leads":"Submitted leads","solicitor-tasks":"Delegated tasks","settings":"My account"};
+ const nav=solicitorPages.map(k=>'<button type="button" data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(other[k].icon)+esc(labels[k])+'</button>').join("");
+ app.innerHTML='<div class="solicitor-shell"><header class="solicitor-topbar"><div class="solicitor-brand"><img src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div><strong>Solicitor Portal</strong><small>Prevail Family Law</small></div></div><div class="solicitor-account"><span class="avatar">'+esc(initials(state.user.name))+'</span><div><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><nav class="solicitor-nav nav" aria-label="Solicitor portal">'+nav+(state.user.role==="Owner"?'<a class="portal-crm-link" href="/">'+ic("external")+' CRM workspace</a>':"")+'</nav><main class="solicitor-main content"><div id="view"></div></main></div>';
+ renderView();syncDialer();
+}
 function landingPage(){
  const h=location.hash.slice(1);
+ if(solicitorPortal)return canNavigate(h)?h:"solicitor-desk";
  return canNavigate(h)?h:state.user.role==="Solicitor"?"solicitor-desk":state.user.role==="Staff"?"my-work":"dashboard"
 }
 function startWorkspace(){
- page=landingPage();if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData()
+ if(!solicitorPortal&&portalAllowed()&&(state.user.role==="Solicitor"||location.hash==="#solicitor-desk")){location.replace("/solicitor/");return}
+ page=landingPage();if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData()
 }
 function navActive(){
  $$(".nav [data-page]").forEach(el=>{el.classList.toggle("active",el.dataset.page===page);if(el.dataset.page===page)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")});
@@ -468,17 +498,19 @@ function navActive(){
 }
 function render(){
  if(!state)return;
+ if(solicitorPortal){renderPortal();return}
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:d("contacts").length,leads:d("leads").length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
  const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon">'+ic("scales")+'</span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
  app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark">'+ic("scales")+'</span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions"><button class="icon-btn top-call" data-action="dialer" title="Quick dial" aria-label="Quick dial">'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
- renderView();
+ renderView();syncDialer();
 }
 function renderView(){
  const view=$("#view");if(!view)return;
+ if(solicitorPortal&&!portalAllowed()){renderPortalDenied();return}
  if(page==="team"&&!(state.user.role==="Owner"))page="settings";
  if(page==="pipeline")leadView="board";else if(page==="leads")leadView="table";
- view.innerHTML=page==="dashboard"?dashboard():page==="solicitor-desk"?solicitorDeskPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
+ view.innerHTML=page==="dashboard"?dashboard():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
  view.className="view-"+page;
  if(["settings","team","integrations"].includes(page))bindSettings();
  if(page==="conversations")bindConversations();
@@ -489,7 +521,9 @@ function renderResults(kind){
  el.innerHTML=kind==="leads"?(page==="pipeline"?pipeline():'<div class="card table-card">'+table(kind)+'</div>'):table(kind);
 }
 function navigate(p){
- if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk())return;page=p;closeOverlay();
+ if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk())return;
+ if(!solicitorPortal&&p==="solicitor-desk"){location.href="/solicitor/";return}
+ page=p;closeOverlay();
  if(p==="team"&&!["team","roles","audit"].includes(settingsTab))settingsTab="team";else if(p==="integrations")settingsTab="integrations";else if(p==="settings"&&!["firm","account","audit"].includes(settingsTab))settingsTab="firm";
  if(p==="conversations")threadMobileOpen=false;
  if($("#view")){navActive();$(".shell")?.classList.remove("mobile-open");renderView()}else render();
@@ -501,19 +535,40 @@ function bindSettings(){
  const pw=$("#password-form");if(pw)pw.addEventListener("submit",async e=>{e.preventDefault();try{await api("password","POST",formObject(pw));pw.reset();toast("Password changed")}catch(e){toast(e.message,true)}});
 }
 function renderLogin(demoFlag=false,setup="",hasSession=false){
- closeOverlay();app.innerHTML='<div class="login"><div class="login-hero">'+BRAND+'<div><h1>Client care,<br><em>with clarity.</em></h1><p>One workspace to manage enquiries, consultations, client relationships and your firm’s daily work.</p></div><footer>Prevail Family Law · Client management workspace</footer></div><div class="login-main"><div class="login-card"><div class="eyebrow">Client management workspace</div><h2>Welcome back.</h2><p>Sign in to your Prevail Family Law workspace.</p><div class="alert" id="login-error"></div>'+(setup?'<div class="section-note" role="status">'+esc(setup)+'</div>':"")+'<form id="login-form"><div class="field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" autocomplete="username" required placeholder="name@yourfirm.com.au"></div><div class="field"><label for="login-password">Password</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" data-action="show-password" title="Show or hide password">'+ic("eye")+'</button></div></div><button class="btn primary" type="submit">Sign in '+ic("chevron")+'</button></form><div id="retry-workspace" style="margin-top:10px;'+(hasSession?"":"display:none")+'"><button class="btn" data-action="retry-workspace">Reload authenticated workspace</button></div>'+(demoFlag?'<div class="demo-info"><strong>Demo credentials</strong><br>owner@prevail.demo<br>PrevailDemo!2026<br><button class="link-btn" data-action="fill-demo">Fill demo login</button></div>':"")+'</div></div></div>';
+ closeOverlay();resetDialer();app.innerHTML='<div class="login '+(solicitorPortal?"solicitor-login":"")+'"><div class="login-hero">'+BRAND+'<div><h1>'+(solicitorPortal?'Solicitor<br><em>portal.</em>':'Client care,<br><em>with clarity.</em>')+'</h1><p>'+(solicitorPortal?'Submit enquiries, delegate follow-ups and monitor progress in your dedicated solicitor workspace.':'One workspace to manage enquiries, consultations, client relationships and your firm’s daily work.')+'</p></div><footer>Prevail Family Law · '+(solicitorPortal?"Solicitor portal":"Client management workspace")+'</footer></div><div class="login-main"><div class="login-card"><div class="eyebrow">'+(solicitorPortal?"Solicitor portal":"Client management workspace")+'</div><h2>Welcome back.</h2><p>'+(solicitorPortal?"Sign in with your authorised solicitor account.":"Sign in to your Prevail Family Law workspace.")+'</p><div class="alert" id="login-error"></div>'+(setup?'<div class="section-note" role="status">'+esc(setup)+'</div>':"")+'<form id="login-form"><div class="field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" autocomplete="username" required placeholder="name@yourfirm.com.au"></div><div class="field"><label for="login-password">Password</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" data-action="show-password" title="Show or hide password">'+ic("eye")+'</button></div></div><button class="btn primary" type="submit">Sign in '+ic("chevron")+'</button></form><div id="retry-workspace" style="margin-top:10px;'+(hasSession?"":"display:none")+'"><button class="btn" data-action="retry-workspace">Reload authenticated workspace</button></div>'+(demoFlag?'<div class="demo-info"><strong>Demo credentials</strong><br>owner@prevail.demo<br>PrevailDemo!2026<br><button class="link-btn" data-action="fill-demo">Fill demo login</button></div>':"")+'</div></div></div>';
  $("#login-form").addEventListener("submit",async e=>{e.preventDefault();const form=e.target,b=$("button[type=submit]",form),el=$("#login-error");el.classList.remove("show");b.disabled=true;b.textContent="Verifying Firebase account…";try{await api("login","POST",formObject(form));$("#login-password").value="";$("#retry-workspace").style.display="";b.textContent="Authenticated · Loading workspace…";await refresh();startWorkspace()}catch(e){el.textContent=e.message;el.classList.add("show");b.disabled=false;b.innerHTML='Sign in '+ic("chevron")}});
 
 }
 function notifications(){let tasks=d("tasks").filter(t=>!doneTask(t)&&t.date<=today()).sort((a,b)=>a.date.localeCompare(b.date)),calls=d("calls").filter(c=>c.next_followup&&c.next_followup<=today());openOverlay("Notifications","Due today or overdue · Sydney timezone",'<h3>Outstanding tasks</h3>'+rowList("tasks",tasks,t=>t.title,t=>t.contact+" · "+fmtDate(t.date),"priority")+'<h3 style="margin-top:26px">Callback reminders</h3>'+rowList("calls",calls,c=>c.contact,c=>fmtDate(c.next_followup),"status"),button("Close","close"),false,true)}
 function globalSearch(){openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).flatMap(k=>d(k).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))).map(r=>({k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
-function dialer(){
- openOverlay("Phone dialer","Quick dial · external calling application",dialControls(dialContact,dialValue,true),"",false,true);
+function resetDialer(){
+ dialPanelOpen=false;dialMinimized=false;dialLaunched=false;dialContact="";dialValue="";
+ if(dialPanel)dialPanel.innerHTML="";
 }
-function dialRoot(){return $(".dial-controls",overlay)||$(".dial-controls",app)}
-function dialInput(){return $(".dial-number-input",dialRoot())}
-function dialNumber(){let v=dialInput()?.value||"";return v.replace(/[^+0-9*#]/g,"")}
-function dialName(){return $(".dial-contact-input",dialRoot())?.value.trim()||""}
+function syncDialer(){
+ if(!dialPanel)return;
+ if(!state||!dialPanelOpen||solicitorPortal&&!portalAllowed()){dialPanel.innerHTML="";return}
+ dialPanel.innerHTML='<section class="floating-dialer '+(dialMinimized?"minimized":"")+'" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(dialContact||dialValue||"Ready to dial"):"Business calling app")+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+}
+function dialer(name,number){
+ if(busy||!state)return;
+ if(overlay.innerHTML){dismissOverlay();if(overlay.innerHTML)return}
+ if(name!==undefined){dialContact=name;dialValue=number||"";dialLaunched=false}
+ dialPanelOpen=true;dialMinimized=false;syncDialer();syncDialInputs();
+ $(".dial-number-input",dialPanel)?.focus({preventScroll:true});
+}
+function dialRoot(el){return el?.closest(".dial-controls")||$(".dial-controls",dialPanel)||$(".dial-controls",app)}
+function dialInput(el){const root=dialRoot(el);return root?$(".dial-number-input",root):null}
+function dialNumber(el){return String(dialInput(el)?.value??dialValue).replace(/[^+0-9*#]/g,"")}
+function dialName(el){const root=dialRoot(el);return (root?$(".dial-contact-input",root)?.value:dialContact)?.trim()||""}
+function syncDialInputs(source=null){
+ if(!state)return;
+ $$(".dial-controls").forEach(root=>{
+  const n=$(".dial-number-input",root),c=$(".dial-contact-input",root);
+  if(n&&n!==source)n.value=dialValue;
+  if(c&&c!==source)c.value=dialContact;
+ });
+}
 function exportCSV(kind){
  const def=definitions[kind],rows=filtered(kind),fields=[...def.fields.map(f=>f.key),"created","updated"];
  const safe=v=>{let s=String(v??"");if(/^[\t\r\n ]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
@@ -527,20 +582,21 @@ document.addEventListener("click",async e=>{
  try{
  switch(action){
  case "nav":navigate(el.dataset.page);break;
- case "desk-queue":deskQueue=el.dataset.queue;$("#desk-queue-list").innerHTML=deskQueueContent();break;
+ case "desk-queue":deskQueue=el.dataset.queue;$("#desk-queue-list").innerHTML=deskQueueContent(page==="solicitor-tasks");break;
+ case "portal-new":if(!busy&&discardDesk()){deskMode=el.dataset.mode;navigate("solicitor-desk")}break;
  case "desk-mode":if(!busy&&discardDesk()){deskMode=el.dataset.mode;renderView()}break;
  case "desk-reset":if(!busy&&discardDesk())renderView();break;
  case "work-tab":workTab=el.dataset.tab;renderView();break;
  case "refresh-work":await refreshWork(true);break;
  case "work-task-state":{const task=record("tasks",id);if(!task||!assignedToMe(task))break;el.disabled=true;try{await api("records/tasks/"+id,"PUT",{...task,status:el.dataset.status});await refresh();render();toast("Task status updated")}catch(err){el.disabled=false;toast(err.message,true)}break}
- case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Contacts and Leads to manage enquiries, Conversations to log communication, and Phone System to dial using your installed calling application. No live VoIP or messaging provider is connected.</div>',button("Close","close"),false,true);break;
+ case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Contacts and Leads to manage enquiries, Conversations to log communication, and the Quick dial button to dial from any page using your installed calling application. No live VoIP or messaging provider is connected.</div>',button("Close","close"),false,true);break;
  case "quick-filter":filters[kind]={...currentFilter(kind),quick:el.dataset.value,status:""};pages[kind]=0;renderView();break;
  case "stage-overview":filters.leads={query:"",status:el.dataset.stage,quick:"All"};navigate("pipeline");break;
  case "select-thread":selectedThread=el.dataset.name;threadTab="Messages";threadMobileOpen=true;renderView();break;
  case "thread-back":threadMobileOpen=false;renderView();break;
  case "thread-channel":threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tab":threadTab=el.dataset.tab;threadMobileOpen=true;renderView();break;
- case "dial-from":dialContact=el.dataset.name||"";dialValue=el.dataset.phone||person(dialContact).phone||"";navigate("calls");break;
+ case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
  case "mobile-open":$(".shell").classList.add("mobile-open");break;
  case "mobile-close":$(".shell").classList.remove("mobile-open");break;
  case "close":dismissOverlay();break;
@@ -565,9 +621,11 @@ document.addEventListener("click",async e=>{
  case "search":globalSearch();break;
  case "notifications":notifications();break;
  case "dialer":dialer();break;
- case "dial-key":{let n=dialInput();if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;break}
- case "dial-call":{let n=dialNumber();if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");dialValue=n;dialContact=dialName();if(!confirm("Open your calling application for "+n+"? Confirm the business account and private caller ID in that application before calling."))return;window.location.href="tel:"+n;break}
- case "dial-log":{let n=dialNumber(),name=dialName();dialValue=n;dialContact=name;editor("calls",null,{contact:name,phone:n});break}
+ case "dial-minimize":dialMinimized=!dialMinimized;syncDialer();break;
+ case "dial-close":dialPanelOpen=false;dialMinimized=false;syncDialer();break;
+ case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
+ case "dial-call":{let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");dialValue=n;dialContact=dialName(el);syncDialInputs();if(!confirm("Open your calling application for "+n+"? Confirm the business account and private caller ID in that application before calling."))return;dialLaunched=true;if(dialPanelOpen)syncDialer();window.location.href="tel:"+n;break}
+ case "dial-log":{let n=dialNumber(el),name=dialName(el);dialValue=n;dialContact=name;syncDialInputs();editor("calls",null,{contact:name,phone:n});break}
  case "export":exportCSV(kind);break;
  case "toggle-task":{
  const r=record("tasks",id);await api("records/tasks/"+id,"PUT",{...r,status:doneTask(r)?"To do":"Completed"});await refresh();render();toast("Task status updated");break}
@@ -581,7 +639,7 @@ document.addEventListener("click",async e=>{
  }
  }catch(err){errorMessage(err.message)}
 });
-document.addEventListener("input",e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;return}if(e.target.classList.contains("dial-contact-input")){dialContact=e.target.value;const p=person(dialContact);if(p.phone){dialValue=p.phone;dialInput().value=p.phone}return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("input",e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;const p=person(dialContact);if(p.phone)dialValue=p.phone;else if(old!==dialContact&&person(old).phone===dialValue)dialValue="";dialLaunched=false;syncDialInputs(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("change",async e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay();else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
 document.addEventListener("dragstart",e=>{const c=e.target.closest(".lead-card");if(c){dragId=c.dataset.id;e.dataTransfer.setData("text/plain",dragId);e.dataTransfer.effectAllowed="move"}});
@@ -591,5 +649,5 @@ document.addEventListener("dragend",()=>{$$(".stage").forEach(s=>s.classList.rem
 document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");if(!stage||!dragId)return;e.preventDefault();let id=dragId;dragId=null;$$(".stage").forEach(s=>s.classList.remove("dragover"));let r=record("leads",id);if(!r||r.status===stage.dataset.stage)return;try{await api("records/leads/"+id,"PUT",{...r,status:stage.dataset.stage});await refresh();render();toast("Lead moved to "+stage.dataset.stage)}catch(e){toast(e.message,true)}});
 (async function init(){try{await refresh();startWorkspace()}catch(e){try{let cfg=await api("public-config");renderLogin(cfg.demo,cfg.ready===false?cfg.setup:(e.status===401?"":e.message),cfg.hasSession)}catch(e){app.innerHTML='<div class="boot"><img class="boot-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div>Unable to connect to the CRM server.</div><div>Check your Firebase configuration, network connection and published Firestore rules.</div></div>'}}})();
 
-window.addEventListener("focus",()=>{if(["my-work","solicitor-desk"].includes(page))refreshWork()});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-desk"].includes(page))refreshWork()});
+window.addEventListener("focus",()=>{if(["my-work","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
