@@ -51,16 +51,67 @@ async function state(){
  if(u.role==="Owner"){result.users=dataCache?.users||[{id:u.id,firebase_uid:u.id,name:u.name,email:u.email,role:u.role,active:true}];result.audit=dataCache?.audit||[]}
  dataCache=result;return result
 }
+function teamProfiles(team){return team.map(s=>({id:s.id,firebase_uid:s.id,name:s.data.Name||s.data.Email||s.id,email:s.data.Email||"",role:roleFor(s.data),active:s.data.Active===true}))}
+async function teamDirectory(){
+ const u=await current();owner(u);
+ const users=teamProfiles(await listDocs("users",{stage:"team"}));
+ if(dataCache)dataCache.users=users;return {users}
+}
 async function ownerState(){
  const u=await current();owner(u);
  const [team,history]=await Promise.all([listDocs("users",{stage:"team"}),listDocs("crmAudit",{maximum:100,orderBy:"created desc",stage:"audit"})]);
- const users=team.map(s=>({id:s.id,firebase_uid:s.id,name:s.data.Name||s.data.Email||s.id,email:s.data.Email||"",role:roleFor(s.data),active:s.data.Active===true}));
+ const users=teamProfiles(team);
  const auditRows=history.map(s=>({...s.data,id:s.id}));
  if(dataCache){dataCache.users=users;dataCache.audit=auditRows}
  return {users,audit:auditRows}
 }
-async function makeRecord(kind,p,u){
- p=clean(kind,p);validateRecord(kind,p,await config());const id=newId();
+const assignmentKind=kind=>kind==="leads"||kind==="tasks";
+function assignmentFields(kind,p,u,previous=null,trusted=null){
+ if(!assignmentKind(kind))return p;
+ if(trusted)return {...p,...trusted,assigned_by:u.name,assigned_by_uid:u.id};
+ const unchanged=previous&&p.assigned===previous.assigned;
+ if(unchanged)return {...p,assigned_uid:previous.assigned_uid||"",assigned_by:previous.assigned_by||"",assigned_by_uid:previous.assigned_by_uid||""};
+ const peers=[{id:u.id,name:u.name,email:u.email,active:true},...(dataCache?.users||[])].filter(x=>x.active);
+ const distinct=[...new Map(peers.map(x=>[x.id,x])).values()];
+ const matches=distinct.filter(x=>x.name===p.assigned||x.email.toLowerCase()===p.assigned.toLowerCase());
+ return {...p,assigned_uid:matches.length===1?matches[0].id:"",assigned_by:p.assigned?u.name:"",assigned_by_uid:p.assigned?u.id:""}
+}
+async function resolveHandoffAssignee(u,input){
+ if(!input||typeof input!=="object")fail("Choose a task assignee.");
+ const uid=String(input.uid||"").trim(),email=String(input.email||"").trim().toLowerCase();
+ if(uid){
+  if(uid===u.id)return {assigned:u.name,assigned_uid:u.id};
+  owner(u);if(!validId(uid))fail("Invalid assignee.");
+  const profile=await getDoc("users",uid,"assignee");if(!profile||profile.data.Active!==true)fail("The assigned team member is not active.");
+  return {assigned:profile.data.Name||profile.data.Email||uid,assigned_uid:uid}
+ }
+ if(!/^\S+@\S+\.\S+$/.test(email)||email.length>254)fail("Enter the assignee's exact CRM email.");
+ if(email===u.email.toLowerCase())return {assigned:u.name,assigned_uid:u.id};
+ if(u.role==="Owner"){
+  const users=teamProfiles(await listDocs("users",{stage:"team"})),match=users.find(x=>x.active&&x.email.toLowerCase()===email);
+  if(!match)fail("This email is not an active workspace member. Link the Firebase user in Team Management first.");
+  return {assigned:match.name,assigned_uid:match.id}
+ }
+ // Solicitors may address an assignment by the exact account email. This
+ // records an assignment only; it does not grant or modify user access.
+ return {assigned:email,assigned_uid:""}
+}
+async function handoff(p,u){
+ if(!["Owner","Solicitor"].includes(u.role))fail("Solicitor or owner access required to create a handoff.");
+ const assignment=await resolveHandoffAssignee(u,p.assignee);
+ const lead=p.lead?clean("leads",{...p.lead,...assignment}):null;
+ if(lead&&!p.task)return await makeRecord("leads",lead,u,{assignment});
+ if(!p.task)fail("Enter a lead or task.");
+ const task=clean("tasks",{...p.task,...assignment,...(lead?{contact:lead.name}:{})});
+ if(lead&&!lead.next_followup)lead.next_followup=task.date;
+ validateRecord("tasks",task,await config());
+ if(lead)return await makeRecord("leads",lead,u,{assignment,task});
+ return await makeRecord("tasks",task,u,{assignment})
+}
+async function makeRecord(kind,p,u,handoffOptions=null){
+ p=assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment);validateRecord(kind,p,await config());const id=newId();
+ const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
+ const taskId=followup?newId():null;
  let linkedContact=null;
  if(kind==="leads"){
   const list=dataCache?.contacts||[];
@@ -78,18 +129,19 @@ async function makeRecord(kind,p,u){
   }
   writes.push(put("crmRecords",id,{kind,data:p},{prior:null,timestamps:["created","updated"]}));
   if(linkedContact)writes.push(put("crmRecords",contactId,{kind:"contacts",data:linkedContact},{prior:null,timestamps:["created","updated"]}));
-  writes.push(audit(u,"Created",kind+" #"+id));return writes
+  if(followup)writes.push(put("crmRecords",taskId,{kind:"tasks",data:followup},{prior:null,timestamps:["created","updated"]}));
+  writes.push(audit(u,followup?"Created lead & assigned follow-up":handoffOptions?(kind==="leads"?"Assigned lead":"Delegated task"):"Created",kind+" #"+id+(taskId?" · tasks #"+taskId:"")));return writes
  });
- return {id}
+ return {id,...(taskId?{taskId}:{})}
 }
 async function changeRecord(kind,id,p,u,remove=false){
  if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
- const next=remove?null:clean(kind,p);if(next)validateRecord(kind,next,await config());
+ const cfg=await config();
  await retryConcurrent(async()=>{
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
   if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
-  const previous=old.data.data,writes=[];
+  const previous=old.data.data,writes=[],next=remove?null:assignmentFields(kind,clean(kind,{...previous,...p}),u,previous);if(next)validateRecord(kind,next,cfg);
   if(kind==="appointments"){
    const dates=[...new Set([...(activeBooking(previous)?[previous.date]:[]),...(activeBooking(next)?[next.date]:[])])];
    const docs=await Promise.all(dates.map(date=>getDoc("calendarDays",date,"booking calendar")));
@@ -111,7 +163,9 @@ export async function request(path,method="GET",p=null){
   if(path==="logout"&&method==="POST"){logout();cachedUser=null;dataCache=null;return {ok:true}}
   if(path==="state")return await state();
   if(path==="owner-state")return await ownerState();
+  if(path==="team-directory")return await teamDirectory();
   const u=await current();
+  if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
    owner(u);let next=cleanSettings(p,await config());
    await commit([put("crmSettings","firm",next),audit(u,"Updated settings","Firm configuration")]);return {ok:true}

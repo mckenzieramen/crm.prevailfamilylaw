@@ -3,7 +3,7 @@ import {firebaseConfig} from "../static/firebase-config.js";
 import {encodeFields,decodeFields} from "../static/firebase-rest.js";
 const prefix="projects/"+firebaseConfig.projectId+"/databases/(default)/documents/";
 const map=new Map();
-let reads=[],authCalls=[],writeAttempt=0;
+let reads=[],authCalls=[],writeAttempt=0,commitBatches=[];
 const owner={email:"owner@example.test",uid:"ownerUID",password:"test-owner"};
 const staff={email:"staff@example.test",uid:"staffUID",password:"test-staff"};
 let authUsers=[owner,staff];
@@ -27,7 +27,7 @@ globalThis.fetch=async (url,opts)=>{
  assert.ok(opts.headers.Authorization.startsWith("Bearer jwt."));
  const path=u.pathname.split("/documents").at(-1);reads.push(path);
  if(path===":commit"){
-  const writes=p.writes;
+  const writes=p.writes;commitBatches.push(writes);
   // Apply atomic commit against the same snapshot; verify existence and updateTime.
   for(const w of writes){const key=w.delete||w.update.name,old=map.get(key);if(w.currentDocument?.exists===false&&old)return json({error:{status:"ALREADY_EXISTS"}},409);if(w.currentDocument?.updateTime&&old?.updateTime!==w.currentDocument.updateTime)return json({error:{status:"FAILED_PRECONDITION"}},400)}
   const t=timestamp();
@@ -73,12 +73,39 @@ assert.ok(map.get(prefix+"crmRecords/"+ids.leads).fields.created.timestampValue)
 await request("settings","PUT",{consultation_fee:110});assert.equal((await request("state")).settings.consultation_fee,110);
 await request("users","POST",{name:"Test Staff",email:staff.email,role:"Staff",firebase_uid:staff.uid});
 const team=await request("owner-state");assert.equal(team.users.length,2);assert.ok(team.audit.length>0);
+const directory=await request("team-directory");assert.equal(directory.users.length,2);
+const handoffPayload={assignee:{uid:staff.uid},lead:{name:"Handoff Lead",email:"handoff@example.test",source:"Referral",service:"Family law advice",status:"New enquiry",priority:"High"},task:{title:"Call new enquiry",notes:"Confirm intake and schedule consultation",date:"2027-01-05",priority:"High"}};
+const beforeInvalid=commitBatches.length;
+await assert.rejects(()=>request("handoff","POST",{...handoffPayload,task:{...handoffPayload.task,date:"invalid"}}),/Invalid date/);
+await assert.rejects(()=>request("handoff","POST",{...handoffPayload,assignee:{uid:"missingUID"}}),/not active/);
+assert.equal(commitBatches.length,beforeInvalid);
+const handed=await request("handoff","POST",handoffPayload);
+assert.ok(handed.id&&handed.taskId);
+assert.equal(commitBatches.at(-1).length,4);
+state=await request("state");
+const handedLead=state.leads.find(r=>r.id===handed.id),handedTask=state.tasks.find(r=>r.id===handed.taskId);
+assert.equal(handedLead.assigned_uid,staff.uid);assert.equal(handedTask.assigned_uid,staff.uid);assert.equal(handedTask.assigned_by_uid,owner.uid);
+assert.equal(handedTask.contact,"Handoff Lead");assert.equal(handedLead.next_followup,"2027-01-05");
+const standalone=await request("handoff","POST",{assignee:{uid:staff.uid},task:{title:"Prepare call summary",contact:"Handoff Lead",date:"2027-01-05",priority:"Normal"}});
+assert.ok(standalone.id&&!standalone.taskId);
+const onlyLead=await request("handoff","POST",{assignee:{uid:staff.uid},lead:{...handoffPayload.lead,name:"Lead only",email:"another@example.test"}});assert.ok(onlyLead.id&&!onlyLead.taskId);
+
 await request("reset-password","POST",{});await request("logout","POST",{});
 assert.equal(sessionStorage.s.size,0);
 await request("login","POST",{email:staff.email,password:staff.password});assert.equal((await request("state")).user.role,"Staff");
 await assert.rejects(()=>request("settings","PUT",{consultation_fee:1}),/Owner access required/);
+await assert.rejects(()=>request("team-directory"),/Owner access required/);
+await assert.rejects(()=>request("handoff","POST",handoffPayload),/Solicitor or owner access required/);
+await request("records/tasks/"+handed.taskId,"PUT",{status:"Completed"});
+state=await request("state");
+const completedHandoff=state.tasks.find(r=>r.id===handed.taskId);
+assert.equal(completedHandoff.status,"Completed");assert.equal(completedHandoff.assigned_uid,staff.uid);assert.equal(completedHandoff.assigned_by_uid,owner.uid);assert.equal(completedHandoff.notes,"Confirm intake and schedule consultation");
 await assert.rejects(()=>request("records/leads/"+ids.leads,"DELETE"),/Owner access required/);
 await request("logout","POST",{});await request("login","POST",{email:owner.email,password:owner.password});await request("state");
 for(const [kind,id] of Object.entries(ids))await request("records/"+kind+"/"+id,"DELETE");
+await request("records/leads/"+handed.id,"DELETE");
+await request("records/leads/"+onlyLead.id,"DELETE");
+await request("records/tasks/"+handed.taskId,"DELETE");
+await request("records/tasks/"+standalone.id,"DELETE");
 assert.equal((await request("state")).leads.length,0);
-console.log("PASS: Firebase REST login without lookup, membership, all nine record types, Firestore wire encoding, atomic booking preconditions, CRUD, team roles, reset and logout.");
+console.log("PASS: Firebase REST login without lookup, membership, all nine record types, Firestore wire encoding, atomic booking preconditions, CRUD, atomic solicitor handoff, assignment attribution and completion, team roles, reset and logout.");

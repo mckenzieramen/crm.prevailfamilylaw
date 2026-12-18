@@ -27,7 +27,16 @@ if(!callHistoryPage().includes("Call History"))throw Error("Call History missing
 filters.calls={query:"",status:"",quick:"Inbound"};if(filtered("calls").length!==0)throw Error("Call direction filter failed");delete filters.calls;
 if(!leadPage(true).includes("stage-color"))throw Error("Pipeline view missing");
 for(const v of ["calendar","week","day","list"]){calendarView=v;if(!appointmentsPage().includes("Calendar"))throw Error("Calendar "+v+" failed")}
-const outputs=[dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),conversationsPage(),phonePage(),callHistoryPage(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
+state.user.id="ownerUID";state.users=[{id:"staffUID",name:"Assistant",email:"assistant@example.test",active:true}];
+state.tasks[0].assigned_uid="ownerUID";state.tasks[0].assigned_by="Principal Solicitor";state.tasks[0].assigned_by_uid="principalUID";
+const desk=solicitorDeskPage();if(!desk.includes("Create lead & assign task")||!desk.includes("Assistant")||!desk.includes("Instructions for the assignee"))throw Error("Solicitor desk incomplete");
+deskMode="lead-only";if(!solicitorDeskPage().includes("Create assigned lead")||solicitorDeskPage().includes('name="task_title"'))throw Error("Lead-only mode failed");
+deskMode="task";if(!solicitorDeskPage().includes("Task only")||solicitorDeskPage().includes('name="lead_name"'))throw Error("Task-only mode failed");deskMode="lead";
+if(!myWorkPage().includes("Principal Solicitor")||!myWorkPage().includes("Test task")||!assignedToMe(state.tasks[0]))throw Error("My Work assignment preview failed");
+if(assignedToMe({assigned_uid:"staffUID",assigned:state.user.name}))throw Error("UID assignment should override matching display name");
+if(!recordFields("leads",defaults("leads")).includes("Follow-up &amp; assignment")&&!recordFields("leads",defaults("leads")).includes("Follow-up & assignment"))throw Error("Grouped lead form missing");
+state.user.role="Staff";if(canNavigate("solicitor-desk")||!canNavigate("my-work"))throw Error("Workspace navigation role gate failed");state.user.role="Owner";
+const outputs=[dashboard(),leadPage(),appointmentsPage(),marketing(),reports(),conversationsPage(),phonePage(),callHistoryPage(),solicitorDeskPage(),myWorkPage(),...Object.keys(definitions).filter(k=>!["leads","appointments"].includes(k)).map(k=>genericPage(k))];
 for(const tab of ["firm","integrations","account","team","audit"]){settingsTab=tab;outputs.push(settingsPage())}
 state.authProvider="firebase";page="settings";settingsTab="account";if(!settingsPage().includes("Send password reset"))throw Error("Firebase account settings missing");if(outputs.some(x=>typeof x!=="string"||x.length<100))throw Error("View did not render");
 if(pipeline().includes("<script>"))throw Error("Unescaped record name");

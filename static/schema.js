@@ -20,6 +20,9 @@ export const SCHEMA={
       "Urgent"
     ],
     "assigned": "text",
+    "assigned_uid": "text",
+    "assigned_by": "text",
+    "assigned_by_uid": "text",
     "next_followup": "date",
     "notes": "text"
   },
@@ -124,6 +127,9 @@ export const SCHEMA={
       "Completed"
     ],
     "assigned": "text",
+    "assigned_uid": "text",
+    "assigned_by": "text",
+    "assigned_by_uid": "text",
     "notes": "text"
   },
   "payments": {
