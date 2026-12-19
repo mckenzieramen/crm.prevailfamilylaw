@@ -6,6 +6,7 @@ const solicitorPages=["solicitor-overview","solicitor-leads","solicitor-tasks","
 const solicitorRoutes=[...solicitorPages,"solicitor-desk"];
 const esc=v=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 const icons={
+ userAdd:'<circle cx="9" cy="7" r="3.5"/><path d="M2 21v-2.5a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5V21M19 8v6M16 11h6"/>',
  tag:'<path d="M3 3h8l10 10-8 8L3 11V3z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
  dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
  users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/>',
@@ -164,7 +165,7 @@ function editor(kind,id=null,pre={},options={}){
  if(kind==="appointments")body+='<div class="section-note">Consultations use Sydney time. The system checks for overlapping bookings within office hours.</div>';
  const send=kind==="conversations"&&!existing&&state.smtp&&!state.demo?'<button type="button" class="btn dark" data-action="send-email">'+ic("inbox")+'Send email</button>':"";
  openOverlay((existing?"Edit ":"New ")+def.singular.toLowerCase(),existing?"Update the record details.":"",body,cancel()+send+submit(existing?"Save changes":"Create "+def.singular.toLowerCase()),true,"record",def.icon);
- $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(kind==="conversations"&&page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
+ $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(page==="conversations"&&(kind==="conversations"||kind==="contacts"&&!existing)){selectedThread=String(kind==="contacts"?payload.name:payload.contact).trim();threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
 }
 function detail(kind,id){
  const r=record(kind,id);if(!r)return;const def=definitions[kind];const name=r.name||r.contact||r.title||def.singular;let body='<div class="quick-profile">'+(r.status?pill(r.status):"")+(r.priority?pill(r.priority):"")+'</div><div class="form-grid">'+def.fields.map(f=>'<div class="field '+(f.type==="textarea"?"full":"")+'"><label>'+esc(f.label)+'</label><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:23px">'+esc(displayPlain(f.key,r[f.key]))+'</div></div>').join("")+'</div>';
@@ -326,9 +327,19 @@ function threadRow(t){let preview=t.last?.message||t.last?.notes||(t.last?.statu
 function threadList(){
  let threads=threadPeople();return threads.length?threads.map(threadRow).join(""):empty("No conversations found","Add a contact or start a conversation.")
 }
+function threadDialerExpanded(name){
+ return dialPanelOpen&&!dialMinimized&&(phoneSnapshot().active||dialContact===name)
+}
+function threadHeaderActions(t){
+ const name=t?.name||"",p=t?.p||{},attr='data-name="'+esc(name)+'"',expanded=threadDialerExpanded(name);
+ const dialTitle=expanded?"Close floating dialer":"Open floating dialer";
+ return '<div class="btn-group thread-header-actions">'+button("","thread-dialer-toggle","phone","icon-only thread-phone-button"+(expanded?" is-open":""),'title="'+dialTitle+'" aria-label="'+dialTitle+'" aria-expanded="'+expanded+'" aria-controls="dial-panel" '+attr+' data-phone="'+esc(p.phone||"")+'"')+
+ button("Add contact","new","userAdd","thread-add-button",'title="Add contact" aria-label="Add contact" data-kind="contacts"')+
+ button("New conversation",t?"related":"new","message","thread-new-button",'title="New conversation" aria-label="New conversation" data-kind="conversations" '+attr+' data-email="'+esc(p.email||"")+'"')+'</div>'
+}
 function threadHeader(t){
- const p=t.p,attr='data-name="'+esc(t.name)+'"';
- return '<header class="thread-header"><button type="button" class="icon-btn thread-back" data-action="thread-back" title="Back to conversations" aria-label="Back to conversations">'+ic("left")+'</button>'+avatar(t.name)+'<div class="thread-contact"><h2>'+esc(t.name)+'</h2><div>'+(p.phone?ic("phone")+' '+esc(p.phone):p.email?ic("inbox")+' '+esc(p.email):pill(t.lead?"Lead":p.type||"Contact"))+'</div></div><div class="btn-group thread-header-actions">'+button("","dial-from","phone","icon-only thread-phone-button",'title="Open floating dialer" aria-label="Open floating dialer" '+attr+' data-phone="'+esc(p.phone||"")+'"')+button("New conversation","related","plus","thread-new-button",'title="New conversation" aria-label="New conversation" data-kind="conversations" '+attr+' data-email="'+esc(p.email||"")+'"')+'</div></header>'
+ const p=t?.p||{};
+ return '<header class="thread-header">'+(t?'<button type="button" class="icon-btn thread-back" data-action="thread-back" title="Back to conversations" aria-label="Back to conversations">'+ic("left")+'</button>'+avatar(t.name)+'<div class="thread-contact"><h2>'+esc(t.name)+'</h2><div>'+(p.phone?ic("phone")+' '+esc(p.phone):p.email?ic("inbox")+' '+esc(p.email):pill(t.lead?"Lead":p.type||"Contact"))+'</div></div>':'<div class="thread-contact"><h2>No contact selected</h2></div>')+threadHeaderActions(t)+'</header>'
 }
 function threadCreatedDay(r){
  const t=new Date(r.created||"");
@@ -394,7 +405,7 @@ function threadComposer(t){
  return '<form id="thread-compose" class="thread-compose unified-compose"><div class="compose-toolbar"><label class="compose-channel-label">'+ic("message")+'<select name="channel" id="compose-channel" aria-label="Communication type">'+choices.map(([value,label])=>'<option value="'+value+'"'+(threadComposeMode===value?" selected":"")+'>'+label+'</option>').join("")+'</select></label><button type="button" class="btn small compose-call-log" data-action="related" data-kind="calls" data-name="'+esc(t.name)+'" data-phone="'+esc(t.p.phone||"")+'">'+ic("phone")+' Log call</button></div><div class="compose-email-fields" id="compose-email-fields" hidden><label id="compose-subject-field"><span>Subject</span><input name="subject" placeholder="Email subject" maxlength="500"></label><label><span>Direction</span><select name="direction"><option value="Outbound">Outbound</option><option value="Inbound">Inbound</option></select></label></div><div class="compose-row"><textarea name="message" aria-label="Communication content" placeholder="Write an internal note…" required rows="2" maxlength="15000"></textarea><button type="submit" class="btn primary compose-submit" title="Save to conversation" aria-label="Save to conversation">'+ic("check")+'</button></div><small id="compose-hint">Internal notes are saved to this contact’s history.</small></form>'
 }
 function threadPanel(t){
- if(!t)return '<section class="card thread-panel thread-empty"><div>'+empty("Select a conversation","Choose a contact or create a new conversation.")+button("New conversation","new","plus","primary",'data-kind="conversations"')+'</div></section>';
+ if(!t)return '<section class="card thread-panel unified-thread thread-empty">'+threadHeader(null)+'<div class="thread-empty-main">'+empty("Select a conversation","Choose a contact or add a new one.")+'</div></section>';
  return '<section class="card thread-panel unified-thread">'+threadHeader(t)+'<div class="thread-scroll unified-timeline" id="thread-scroll" aria-label="Conversation history">'+threadTimeline(t)+'</div>'+threadComposer(t)+'</section>'
 }
 function contactTagList(p,lead){
@@ -423,7 +434,7 @@ function conversationsPage(){
  const threads=threadPeople(),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
- return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2><span>'+allNames.size+' contacts</span>'+button("","new","plus","icon-only inbox-mobile-new",'data-kind="conversations" title="New conversation" aria-label="New conversation"')+'</div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
+ return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2><span>'+allNames.size+' contacts</span>'+button("","new","userAdd","icon-only inbox-mobile-new",'data-kind="contacts" title="Add contact" aria-label="Add contact"')+button("","new","message","icon-only inbox-mobile-new",'data-kind="conversations" title="New conversation" aria-label="New conversation"')+'</div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
 }
 function dialControls(name="",number="",modal=false){
  const options=[...new Set([...d("contacts"),...d("leads")].map(r=>r.name).filter(Boolean))].sort();
@@ -704,12 +715,28 @@ function resetDialer(){
  if(phoneController){const old=phoneController;phoneController=null;old.disconnect().catch(()=>{})}
  if(dialPanel)dialPanel.innerHTML="";
 }
+function updateThreadDialerButtons(){
+ $$('[data-action="thread-dialer-toggle"]').forEach(el=>{
+  const expanded=threadDialerExpanded(el.dataset.name||""),title=expanded?"Close floating dialer":"Open floating dialer";
+  el.classList.toggle("is-open",expanded);el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
+ })
+}
 function syncDialer(){
+ updateThreadDialerButtons();
  if(!dialPanel)return;
  if(!state||!dialPanelOpen||solicitorPortal&&!portalAllowed()){dialPanel.innerHTML="";return}
  const snap=phoneSnapshot(),sub=snap.active?"Call in progress":snap.phase==="registered"?"Crazytel connected":"Business phone";
  dialPanel.innerHTML='<section class="floating-dialer '+(dialMinimized?"minimized":"")+'" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(snap.active?sub:dialContact||dialValue||sub):esc(sub))+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
  if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
+}
+function toggleThreadDialer(name,number){
+ if(!state||busy)return;
+ if(threadDialerExpanded(name)){
+  if(phoneSnapshot().active)dialMinimized=true;
+  else {dialPanelOpen=false;dialMinimized=false}
+  syncDialer();return;
+ }
+ dialer(name,number)
 }
 function dialer(name,number){
  if(busy||!state)return;
@@ -757,6 +784,7 @@ document.addEventListener("click",async e=>{
  case "thread-back":threadMobileOpen=false;renderView();break;
  case "thread-channel":threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tags":editThreadTags(kind,id);break;
+ case "thread-dialer-toggle":{const name=el.dataset.name||"";toggleThreadDialer(name,el.dataset.phone||person(name).phone||"");break}
  case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
  case "mobile-open":$(".shell").classList.add("mobile-open");break;
  case "mobile-close":$(".shell").classList.remove("mobile-open");break;
