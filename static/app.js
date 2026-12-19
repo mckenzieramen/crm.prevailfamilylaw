@@ -602,6 +602,7 @@ function navActive(){
  $$(".nav [data-page]").forEach(el=>{el.classList.toggle("active",el.dataset.page===page);if(el.dataset.page===page)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")});
  const title=$("#mobile-page-title");if(title)title.textContent=(definitions[page]||other[page]||other.dashboard).title;
  const quick=$("#top-conversation-actions");if(quick)quick.hidden=page!=="conversations";
+ positionFloatingDialer();
 }
 function render(){
  if(!state)return;
@@ -723,12 +724,27 @@ function updateThreadDialerButtons(){
   el.classList.toggle("is-open",expanded);el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
  })
 }
+function dialerPlacement(anchorRect,barRect,viewportWidth,panelWidth){
+ const width=Math.min(panelWidth||296,Math.max(0,viewportWidth-16)),rightEdge=anchorRect?anchorRect.right:viewportWidth-8;
+ const left=Math.max(8,Math.min(viewportWidth-width-8,rightEdge-width));
+ const top=Math.max(8,Math.ceil((barRect?.bottom||0)+5),Math.ceil((anchorRect?.bottom||0)+8));
+ return {top,right:Math.max(8,Math.round(viewportWidth-left-width))}
+}
+function positionFloatingDialer(){
+ if(!dialPanel||!dialPanelOpen)return;
+ const popover=$(".floating-dialer",dialPanel);if(!popover)return;
+ const anchor=$(".topbar .top-call"),bar=$(".topbar")||$(".solicitor-topbar");
+ const vw=window.innerWidth||document.documentElement.clientWidth;
+ const placement=dialerPlacement(anchor?.getBoundingClientRect(),bar?.getBoundingClientRect(),vw,popover.getBoundingClientRect().width);
+ popover.style.setProperty("--dial-top",placement.top+"px");popover.style.setProperty("--dial-right",placement.right+"px");
+}
 function syncDialer(){
  updateThreadDialerButtons();
  if(!dialPanel)return;
  if(!state||!dialPanelOpen||solicitorPortal&&!portalAllowed()){dialPanel.innerHTML="";return}
  const snap=phoneSnapshot(),sub=snap.active?"Call in progress":snap.phase==="registered"?"Crazytel connected":"Business phone";
- dialPanel.innerHTML='<section class="floating-dialer '+(dialMinimized?"minimized":"")+'" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(snap.active?sub:dialContact||dialValue||sub):esc(sub))+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(snap.active?sub:dialContact||dialValue||sub):esc(sub))+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+ positionFloatingDialer();
  if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
 }
 function toggleGlobalDialer(){
@@ -865,4 +881,6 @@ document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");
 window.addEventListener("focus",()=>{if(["my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 
+window.addEventListener("resize",positionFloatingDialer,{passive:true});
+window.addEventListener("scroll",positionFloatingDialer,{passive:true});
 window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active){e.preventDefault();e.returnValue=""}});

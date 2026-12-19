@@ -583,3 +583,37 @@ tbody tr:hover{background:#f7f9fc}
 .unified-thread .thread-empty-main{flex:1;min-height:0;display:grid;place-items:center;padding:16px;text-align:center}
 @media(max-width:720px){.topbar .top-conversation-actions{gap:2px}.topbar .top-conversation-actions .top-conversation-icon{width:30px;height:30px;min-width:30px;min-height:30px}}
 @media(max-width:400px){.topbar:has(.top-conversation-actions:not([hidden])) .mobile-page-title{display:none}}
+
+/* Quick dial opens as a compact top-bar popover, not a bottom-right widget. */
+.floating-dialer.anchored-dialer,.floating-dialer.anchored-dialer.minimized{position:fixed;top:var(--dial-top,69px);right:var(--dial-right,12px);bottom:auto;left:auto;width:min(296px,calc(100vw - 16px));max-height:calc(100dvh - var(--dial-top,69px) - 10px);border-radius:11px;box-shadow:0 12px 30px #15253732,0 2px 8px #14223514;transform-origin:top right}
+.anchored-dialer .floating-dialer-header,.anchored-dialer.minimized .floating-dialer-header{height:45px;padding:7px 9px;gap:7px}
+.anchored-dialer .floating-dialer-icon{width:28px;height:28px;border-radius:7px}
+.anchored-dialer .floating-dialer-icon .icon{width:17px;height:17px}
+.anchored-dialer .floating-dialer-header strong{font-size:12px}
+.anchored-dialer .floating-dialer-header small{font-size:10px}
+.anchored-dialer .floating-dialer-header .icon-btn{width:27px;height:27px;min-height:27px;flex:0 0 27px}
+.anchored-dialer .floating-dialer-body{padding:9px 10px 10px;scrollbar-width:thin}
+.anchored-dialer .browser-phone-status{padding:7px;gap:6px;margin-bottom:8px}
+.anchored-dialer .browser-phone-status strong{font-size:11px}
+.anchored-dialer .browser-phone-status small{font-size:10px}
+.anchored-dialer .browser-phone-status .btn{font-size:10px;min-height:26px;padding:3px 6px}
+.anchored-dialer .dial-controls .field{margin-bottom:7px}
+.anchored-dialer .dial-controls .field label{font-size:10px;margin-bottom:4px}
+.anchored-dialer .dial-contact-input{height:31px;min-height:31px;padding:5px 7px;font-size:11px}
+.anchored-dialer .dial-display{padding:3px 6px;gap:5px;border-radius:7px}
+.anchored-dialer .dial-display input{height:29px;padding:4px 0;font-size:14px}
+.anchored-dialer .country-code{padding-right:5px;gap:3px}
+.anchored-dialer .country-code span{font-size:10px}
+.anchored-dialer .dialpad{gap:5px;margin-top:8px}
+.anchored-dialer .dialpad .dial-tile{min-height:35px;padding:2px;gap:1px;border-radius:7px}
+.anchored-dialer .dial-tile strong{font-size:18px}
+.anchored-dialer .dial-tile small{font-size:8px;min-height:8px}
+.anchored-dialer .dial-actions{margin-top:9px;gap:8px}
+.anchored-dialer .dial-actions .icon-btn{width:33px;height:33px;min-height:33px}
+.anchored-dialer .call-button{width:47px;height:47px}
+.anchored-dialer .call-button .icon{width:22px;height:22px}
+.anchored-dialer .dial-caption{margin:3px 0 7px;font-size:10px}
+.anchored-dialer .dial-log-button{display:none}
+.anchored-dialer .call-privacy{padding:6px;margin-top:5px;font-size:10px;line-height:1.35;gap:4px}
+.anchored-dialer .call-privacy .icon{width:13px;height:13px}
+.anchored-dialer .dial-external{font-size:10px}
