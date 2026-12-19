@@ -1203,11 +1203,11 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 
 /* Shared client priority control — next to assignment and status. */
 .thread-priority-control{display:flex;align-items:center;gap:6px;justify-content:flex-start;min-width:0;border:1px solid var(--priority-edge);background:var(--priority-bg);color:var(--priority-ink);border-radius:8px;padding:5px 7px;cursor:pointer;font:inherit}
-.thread-priority-control.priority-unset,.workflow-menu-option.priority-unset{--priority-ink:#687788;--priority-edge:#e2e7ed;--priority-bg:#f7f9fb;--priority-dot:#9ca9b6}
-.thread-priority-control.priority-low,.workflow-menu-option.priority-low{--priority-ink:#3c6b92;--priority-edge:#d5e5f2;--priority-bg:#edf5fc;--priority-dot:#6798c2}
-.thread-priority-control.priority-medium,.workflow-menu-option.priority-medium{--priority-ink:#8b6b22;--priority-edge:#eddba9;--priority-bg:#fff5d9;--priority-dot:#d4ab42}
-.thread-priority-control.priority-high,.workflow-menu-option.priority-high{--priority-ink:#a45a22;--priority-edge:#efdbc6;--priority-bg:#fff2e5;--priority-dot:#dc9250}
-.thread-priority-control.priority-urgent,.workflow-menu-option.priority-urgent{--priority-ink:#a94350;--priority-edge:#f0d1d7;--priority-bg:#fff0f2;--priority-dot:#d56577}
+.thread-priority-control.priority-unset,.workflow-menu-option.priority-unset,.inbox-priority-chip.priority-unset{--priority-ink:#687788;--priority-edge:#e2e7ed;--priority-bg:#f7f9fb;--priority-dot:#9ca9b6}
+.thread-priority-control.priority-low,.workflow-menu-option.priority-low,.inbox-priority-chip.priority-low{--priority-ink:#3c6b92;--priority-edge:#d5e5f2;--priority-bg:#edf5fc;--priority-dot:#6798c2}
+.thread-priority-control.priority-medium,.workflow-menu-option.priority-medium,.inbox-priority-chip.priority-medium{--priority-ink:#8b6b22;--priority-edge:#eddba9;--priority-bg:#fff5d9;--priority-dot:#d4ab42}
+.thread-priority-control.priority-high,.workflow-menu-option.priority-high,.inbox-priority-chip.priority-high{--priority-ink:#a45a22;--priority-edge:#efdbc6;--priority-bg:#fff2e5;--priority-dot:#dc9250}
+.thread-priority-control.priority-urgent,.workflow-menu-option.priority-urgent,.inbox-priority-chip.priority-urgent{--priority-ink:#a94350;--priority-edge:#f0d1d7;--priority-bg:#fff0f2;--priority-dot:#d56577}
 .thread-priority-header{height:42px;min-height:42px;width:99px;max-width:115px;flex-shrink:0}
 .thread-priority-profile{min-height:28px;width:auto;max-width:100%;padding:4px 6px}
 .priority-flag,.priority-chevron{display:grid;place-items:center;flex:none}
@@ -1227,3 +1227,26 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  .thread-priority-header{height:39px;min-height:39px;width:88px;max-width:96px;padding:4px 5px;gap:4px}
 }
 @container(max-width:360px){.thread-header-controls{justify-content:flex-start}.thread-assignee-header{flex:1;max-width:none}.thread-priority-header{flex:0 0 88px}}
+
+/* Compact status and priority indicators without nested Inbox controls. */
+.thread-list-scroll{overflow-anchor:none;scroll-behavior:auto}
+.thread-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"avatar text time" "avatar badges badges";align-items:center;row-gap:5px;min-height:77px}
+.thread-row>.avatar{grid-area:avatar}
+.thread-row>.thread-text{grid-area:text}
+.thread-row>.thread-time{grid-area:time}
+.thread-row-badges{grid-area:badges;display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.inbox-priority-chip,.inbox-status-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 5px;border:1px solid var(--chip-edge,#e2e7ed);border-radius:5px;background:var(--chip-bg,#f7f9fb);color:var(--chip-ink,#687788);font-size:9.5px;font-weight:650;line-height:1.25;white-space:nowrap;max-width:100%}
+.inbox-priority-chip{background:var(--priority-bg,#f7f9fb);border-color:var(--priority-edge,#e2e7ed);color:var(--priority-ink,#687788)}
+.inbox-priority-chip .icon,.inbox-priority-chip svg{width:10px;height:10px;flex:none}
+.inbox-status-dot{width:5px;height:5px;flex:none;border-radius:50%;background:currentColor}
+.inbox-status-chip.green{--chip-bg:#e6f5eb;--chip-edge:#cee8d7;--chip-ink:#32724a}
+.inbox-status-chip.gold{--chip-bg:#fff5da;--chip-edge:#ecdba8;--chip-ink:#876918}
+.inbox-status-chip.red{--chip-bg:#fff0f2;--chip-edge:#f0d1d7;--chip-ink:#a94350}
+.inbox-status-chip.purple{--chip-bg:#f3edfc;--chip-edge:#e1d5f1;--chip-ink:#7950a2}
+.inbox-status-chip.blue{--chip-bg:#edf5fc;--chip-edge:#d5e5f2;--chip-ink:#3c6b92}
+.thread-priority-table{display:inline-flex;max-width:100%;width:auto;min-height:26px;padding:4px 5px;gap:4px;border-radius:6px}
+.thread-priority-table .priority-value{font-size:10.5px;overflow:hidden;text-overflow:ellipsis}
+.thread-priority-table .priority-flag svg,.thread-priority-table .priority-chevron svg{width:10px;height:10px}
+.directory-priority-field{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid #e4e8ed;border-radius:8px;margin:0 0 14px;background:#f8fafb;font-size:12px;color:#435265;font-weight:650}
+.contact-directory-table th:nth-child(1){width:18%}.contact-directory-table th:nth-child(2){width:13%}.contact-directory-table th:nth-child(3){width:19%}.contact-directory-table th:nth-child(4){width:10%}.contact-directory-table th:nth-child(5){width:10%}.contact-directory-table th:nth-child(6){width:10%}.contact-directory-table th:nth-child(7){width:12%}.contact-directory-table th:nth-child(8){width:8%}
+@container(max-width:850px){.thread-priority-table .priority-flag{display:none}.thread-priority-table{gap:2px;padding-inline:4px}.thread-priority-table .priority-value{font-size:10px}}
