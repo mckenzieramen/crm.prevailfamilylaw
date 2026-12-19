@@ -1173,3 +1173,18 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .unified-compose .compose-row textarea:focus{border-color:#cead62;box-shadow:0 0 0 2px #e8c67a26}
 @container(max-width:520px){.thread-assignee-header{width:115px}.thread-assignee-control{gap:5px;padding-inline:5px}.thread-assignee-header .assignee-avatar{width:20px;height:20px;flex-basis:20px;font-size:8px}}
 @media(prefers-reduced-motion:reduce){.assignment-menu,.assignee-saving-spinner{animation:none}}
+
+/* Explicit assignee heading and a readable team-member name. */
+.assignee-button-copy{display:flex;flex:1;min-width:0;flex-direction:column;justify-content:center;gap:2px}
+.assignee-button-label{display:block;font-size:10px;font-weight:550;line-height:1.15;color:#768394}
+.assignee-button-name{display:block;min-width:0;flex:none;font-size:12px;font-weight:680;line-height:1.3;color:#253447}
+.thread-assignee-header{height:42px;min-height:42px;width:188px;max-width:210px;padding:5px 9px;gap:8px}
+.thread-assignee-header .assignee-avatar{width:28px;height:28px;flex-basis:28px;font-size:10px}
+.thread-assignee-header .assignee-button-copy{overflow:hidden;text-align:left}
+.thread-assignee-header .assignee-button-end{margin-left:1px}
+.thread-assignee-profile .assignee-button-copy{overflow:hidden}
+@container(max-width:520px){
+ .thread-header-controls{width:100%;justify-content:flex-end}
+ .thread-assignee-header{width:auto;max-width:210px;flex:1;min-width:105px;height:40px;min-height:40px;padding:4px 6px;gap:6px}
+ .thread-assignee-header .assignee-avatar{width:24px;height:24px;flex-basis:24px;font-size:9px}
+}

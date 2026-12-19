@@ -21,7 +21,7 @@ const icons={
  briefcase:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 13h18M10 13v2h4v-2"/>',
  report:'<path d="M3 3v18h18M7 15v-4M12 15V5M17 15V8"/>',
  desk:'<path d="M3 21h18M4 21V8l8-5 8 5v13M9 21v-7h6v7M8 10h.01M12 10h.01M16 10h.01"/>',
- settings:'<circle cx="12" cy="12" r="3"/><path d="m10 3-.5 2.3-2 .9-2-.9-2.1 2.1.9 2-.9 2L1 12l2.5.6.9 2-.9 2 2.1 2.1 2-.9 2 .9L10 21h3l.5-2.3 2-.9 2 .9 2.1-2.1-.9-2 .9-2L22 12l-2.5-.6-.9-2 .9-2-2.1-2.1-2 .9-2-.9L13 3z"/>',
+ settings:'<circle cx="12" cy="12" r="3"/><path d="m10 3-.5 2.3-2 .9-2-.9-2.1 2.1.9 2-.9 2L1 12l2.5.6.10 2-.9 2 2.1 2.1 2-.9 2 .9L10 21h3l.5-2.3 2-.9 2 .9 2.1-2.1-.9-2 .9-2L22 12l-2.5-.6-.9-2 .9-2-2.1-2.1-2 .9-2-.9L13 3z"/>',
  search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>', plus:'<path d="M12 5v14M5 12h14"/>',
  chevron:'<path d="m9 18 6-6-6-6"/>', left:'<path d="m15 18-6-6 6-6"/>', down:'<path d="m6 9 6 6 6-6"/>', bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',logout:'<path d="M10 17l5-5-5-5M15 12H3M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/>',
  more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>', download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>', menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',
@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.9"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.10"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -99,7 +99,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.9");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.10");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -382,19 +382,19 @@ function assignmentChoice(r){
  return uid&&members.some(u=>String(u.id)===uid)?uid:!uid&&name&&matches.length===1?String(matches[0].id):uid||name?"__current__":""
 }
 function assignmentPresentation(kind,r){
- const key=kind+":"+r.id,pending=threadAssignmentPending.get(key),uid=pending?pending.uid:assignmentChoice(r),name=pending?pending.name:r.assigned||"";
+ const key=kind+":"+r.id,pending=threadAssignmentPending.get(key),uid=pending?pending.uid:assignmentChoice(r),member=assignmentMembers().find(u=>String(u.id)===uid),name=pending?pending.name:member?.name||r.assigned||"";
  return {uid,name,pending:threadAssignmentSaving.has(key)}
 }
 function assignmentAvatar(name){
  return name?nameAvatar(name,"assignee-avatar"):'<span class="assignee-avatar assignee-empty">'+ic("users")+'</span>'
 }
-function assignmentButtonContent(v){
- return assignmentAvatar(v.name)+'<span class="assignee-button-name">'+esc(v.name||"Unassigned")+'</span><span class="assignee-button-end">'+(v.pending?'<span class="assignee-saving-spinner" aria-hidden="true"></span>':ic("down"))+'</span>'
+function assignmentButtonContent(v,where="header"){
+ return assignmentAvatar(v.name)+'<span class="assignee-button-copy">'+(where==="header"?'<span class="assignee-button-label">Assigned to</span>':"")+'<span class="assignee-button-name">'+esc(v.name||"Unassigned")+'</span></span><span class="assignee-button-end">'+(v.pending?'<span class="assignee-saving-spinner" aria-hidden="true"></span>':ic("down"))+'</span>'
 }
 function threadAssignmentControl(t,where="header"){
  const target=threadAssigneeRecord(t);if(!target)return "";
  const {kind,r}=target,v=assignmentPresentation(kind,r);
- return '<button type="button" class="thread-assignee-control thread-assignee-'+where+(v.pending?' is-saving':'')+'" aria-label="Assigned to '+esc(v.name||"Unassigned")+'" title="Assigned to" aria-haspopup="dialog" aria-expanded="false" data-thread-assignee="'+kind+'" data-record-id="'+esc(r.id)+'" value="'+esc(v.uid)+'" '+(v.pending?'disabled aria-busy="true"':'')+'>'+assignmentButtonContent(v)+'</button>'
+ return '<button type="button" class="thread-assignee-control thread-assignee-'+where+(v.pending?' is-saving':'')+'" aria-label="Assigned to '+esc(v.name||"Unassigned")+'" title="Assigned to: '+esc(v.name||"Unassigned")+'" aria-haspopup="dialog" aria-expanded="false" data-thread-assignee="'+kind+'" data-record-id="'+esc(r.id)+'" value="'+esc(v.uid)+'" '+(v.pending?'disabled aria-busy="true"':'')+'>'+assignmentButtonContent(v,where)+'</button>'
 }
 function assignmentMenuChoices(r,query=""){
  const members=assignmentMembers(),selected=assignmentChoice(r),q=String(query||"").trim().toLowerCase();
@@ -443,7 +443,7 @@ function openThreadAssignmentMenu(trigger){
  closeContactWorkflowMenu();closeAnnotationCommands();closeThreadAssignmentMenu();
  const kind=trigger.dataset.threadAssignee,id=trigger.dataset.recordId,r=record(kind,id);if(!r)return;
  const panel=document.createElement("div");panel.className="assignment-menu";panel.id="thread-assignment-menu";panel.setAttribute("role","dialog");panel.setAttribute("aria-label","Assign to team member");
- panel.innerHTML='<div class="assignment-menu-title">Assign to</div><label class="assignment-menu-search">'+ic("search")+'<input role="combobox" aria-label="Search team members" aria-autocomplete="list" aria-expanded="true" aria-controls="assignment-menu-list" placeholder="Search team members…" autocomplete="off"></label><div class="assignment-menu-list" id="assignment-menu-list" role="listbox" aria-label="Team members"></div>';
+ panel.innerHTML='<div class="assignment-menu-title">Assigned to</div><label class="assignment-menu-search">'+ic("search")+'<input role="combobox" aria-label="Search team members" aria-autocomplete="list" aria-expanded="true" aria-controls="assignment-menu-list" placeholder="Search team members…" autocomplete="off"></label><div class="assignment-menu-list" id="assignment-menu-list" role="listbox" aria-label="Team members"></div>';
  document.body.appendChild(panel);const input=$("input",panel),list=$("#assignment-menu-list",panel);if(!input||!list){panel.remove();return}
  threadAssignmentMenu={trigger,panel,input,list,kind,id,index:0};trigger.setAttribute("aria-expanded","true");trigger.setAttribute("aria-controls",panel.id);
  input.addEventListener("input",refreshAssignmentMenu);panel.addEventListener("mousedown",e=>{if(e.target.closest?.("[data-assignment-option]"))e.preventDefault()});
@@ -465,8 +465,8 @@ function threadAssignmentKeydown(e){
 function syncThreadAssignmentControls(){
  $$("button[data-thread-assignee]").forEach(el=>{
   const kind=el.dataset.threadAssignee,r=state&&record(kind,el.dataset.recordId);if(!r)return;
-  const v=assignmentPresentation(kind,r);el.value=v.uid;el.innerHTML=assignmentButtonContent(v);el.disabled=v.pending;el.classList.toggle("is-saving",v.pending);
-  el.setAttribute("aria-label","Assigned to "+(v.name||"Unassigned"));el.setAttribute("aria-busy",String(v.pending))
+  const v=assignmentPresentation(kind,r);el.value=v.uid;el.innerHTML=assignmentButtonContent(v,el.classList.contains("thread-assignee-header")?"header":"profile");el.disabled=v.pending;el.classList.toggle("is-saving",v.pending);
+  el.setAttribute("aria-label","Assigned to "+(v.name||"Unassigned"));el.setAttribute("title","Assigned to: "+(v.name||"Unassigned"));el.setAttribute("aria-busy",String(v.pending))
  });
  if(threadAssignmentMenu)refreshAssignmentMenu()
 }
@@ -1710,9 +1710,9 @@ function render(){
  if(!state)return;
  if(solicitorPortal){renderPortal();return}
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:d("contacts").length,leads:d("leads").length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
- const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.9")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
+ const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.10")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.9")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.10")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();
 }
 function renderView(){
@@ -1799,7 +1799,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.9");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.10");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1968,7 +1968,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.9"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.10"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });

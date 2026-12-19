@@ -195,3 +195,12 @@ run('threadQuery="updated"');assert.equal(run('threadPeople().length'),1);
 run('threadQuery="";threadChannel="Calls";state.calls=[{id:"fast-call",contact:"New Caller",phone:"0400000000",status:"Answered",created:"2026-12-20T00:00:00Z"}]');
 assert.equal(run('threadPeople()[0].name'),"New Caller");assert.equal(run('threadPeople()[0].p.phone'),"0400000000");
 console.log("PASS: acknowledged local record merge, no duplicates, indexed inbox filtering, contact fallback and chronological ordering");
+
+run('state.contacts.find(r=>r.id==="b").assigned="Test Staff";state.contacts.find(r=>r.id==="b").assigned_uid="staffUID"');
+const labeled=run('threadAssignmentControl(({name:"Legacy Client",p:record("contacts","b")}),"header")');
+assert.match(labeled,/<span class="assignee-button-label">Assigned to<\/span><span class="assignee-button-name">Test Staff<\/span>/);
+assert.match(labeled,/title="Assigned to: Test Staff"/);
+assert.doesNotMatch(run('threadAssignmentControl(({name:"Legacy Client",p:record("contacts","b")}),"profile")'),/assignee-button-label/);
+run('state.contacts.find(r=>r.id==="b").assigned=""');
+assert.match(run('threadAssignmentControl(({name:"Legacy Client",p:record("contacts","b")}),"header")'),/assignee-button-name">Test Staff/);
+console.log("PASS: visible Assigned to header label, active team display name, full name tooltip, and no redundant sidebar label");
