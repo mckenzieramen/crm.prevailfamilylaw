@@ -62,7 +62,7 @@ const definitions={
  payments:{title:"Payments",singular:"Payment record",icon:"money",description:"Track consultation fees and payment records in Australian dollars.",columns:["contact","description","amount","date","status","method"],fields:[F("contact","Contact","contact",true),F("description","Description","text",true),F("amount","Amount (AUD)","number",true),F("date","Payment date","date",true),F("status","Payment status","select",true,["Pending","Paid","Refunded","Waived"]),F("method","Payment method","select",true,["Bank transfer","Card","Cash","Other"]),F("reference","Payment reference"),F("notes","Notes","textarea")]},
  matters:{title:"Matters",singular:"Matter",icon:"briefcase",description:"Manage retained clients and internal matter progress.",columns:["title","contact","reference","service","assigned","status"],fields:[F("title","Matter title","text",true),F("contact","Client","contact",true),F("reference","Matter reference"),F("service","Area of law","select",true,SERVICES),F("status","Matter status","select",true,["Open","On hold","Closed"]),F("assigned","Assigned solicitor","staff"),F("date","Opened date","date"),F("notes","Matter notes","textarea")]}
 };
-const groups=[["",["dashboard","my-work","contacts","leads","pipeline","calls","conversations","appointments","tasks","call-history","reports","team","integrations","settings"]],["CASE MANAGEMENT",["intakes","matters","payments","marketing"]]];
+const groups=[["",["dashboard","my-work","contacts","leads","conversations","appointments","tasks","call-history","reports","team","integrations","settings"]],["CASE MANAGEMENT",["intakes","matters","payments","marketing"]]];
 const other={"solicitor-overview":{title:"Overview",icon:"home"},"solicitor-desk":{title:"New assignment",icon:"plus"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"link"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
 let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
@@ -82,7 +82,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.8");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.9");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -212,7 +212,7 @@ function dashboard(){
  const date=new Intl.DateTimeFormat("en-AU",{weekday:"long",day:"numeric",month:"short",year:"numeric",timeZone:"Australia/Sydney"}).format(new Date());
  return pageHeader("Good "+(hour<12?"morning":hour<18?"afternoon":"evening")+", "+first,"Here’s what’s happening with Prevail Family Law today.",'<span class="date-chip">'+ic("calendar")+esc(date)+'</span>'+button("Add lead","new","plus","primary",'data-kind="leads"'))+
  metricGrid([metric("Total leads",leads.length,leads.filter(l=>l.status==="New enquiry").length+" new enquiries","users"),metric("Calls today",calls.filter(c=>c.date===today()).length,"Recorded calls","phone",true),metric("Booked consultations",upcoming.length,"Upcoming bookings","calendar"),metric("Pending follow-ups",tasks.length,tasks.filter(t=>t.date<=today()).length+" due today or overdue","tasks")])+
- card("Lead pipeline","",'<div class="stage-overview">'+STAGES.map((s,i)=>'<button class="stage-tile stage-color-'+i+'" data-action="stage-overview" data-stage="'+esc(s)+'"><span>'+esc(s)+'</span><strong>'+leads.filter(l=>l.status===s).length+'</strong></button>').join("")+"</div>",link("View pipeline","nav",'data-page="pipeline"'))+
+ card("Lead status","",'<div class="stage-overview">'+STAGES.map((s,i)=>'<button class="stage-tile stage-color-'+i+'" data-action="stage-overview" data-stage="'+esc(s)+'"><span>'+esc(s)+'</span><strong>'+leads.filter(l=>l.status===s).length+'</strong></button>').join("")+"</div>",link("View leads","nav",'data-page="leads"'))+
  '<div class="dash-grid dashboard-bottom equal">'+card("Recent activity","",activityList(workspaceActivity().slice(0,7)),link("Conversations","nav",'data-page="conversations"'))+card("Today’s tasks","",rowList("tasks",tasks.slice(0,6),r=>r.title,r=>r.contact+" · "+fmtDate(r.date),"priority"),link("View all","nav",'data-page="tasks"'))+'</div>'+
  '<div class="dash-grid equal">'+card("Lead sources","",sourceChart(),link("Reports","nav",'data-page="reports"'))+card("Upcoming consultations","",rowList("appointments",upcoming.slice(0,5),r=>r.contact,r=>fmtDate(r.date)+" · "+fmtTime(r.time),"status"),link("Calendar","nav",'data-page="appointments"'))+'</div>'
 }
@@ -589,14 +589,15 @@ function renderPortal(){
  app.innerHTML='<div class="solicitor-shell"><header class="solicitor-topbar"><div class="solicitor-brand"><img src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div><strong>Solicitor Portal</strong><small>Prevail Family Law</small></div></div><div class="solicitor-account"><span class="avatar">'+esc(initials(state.user.name))+'</span><div><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><nav class="solicitor-nav nav" aria-label="Solicitor portal">'+nav+(state.user.role==="Owner"?'<a class="portal-crm-link" href="/">'+ic("external")+' CRM workspace</a>':"")+'</nav><main class="solicitor-main content"><div id="view"></div></main></div>';
  renderView();syncDialer();
 }
+function workspacePage(p){return solicitorPortal?p:p==="pipeline"?"leads":p==="calls"?"call-history":p}
 function landingPage(){
- const h=location.hash.slice(1);
+ const h=workspacePage(location.hash.slice(1));
  if(solicitorPortal)return canNavigate(h)?h:"solicitor-overview";
  return canNavigate(h)?h:state.user.role==="Staff"?"my-work":"dashboard"
 }
 function startWorkspace(){
  if(!solicitorPortal&&portalAllowed()&&(state.user.role==="Solicitor"||location.hash==="#solicitor-desk")){location.replace("/solicitor/");return}
- page=landingPage();if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData();void restorePhoneConnection()
+ page=landingPage();if(!solicitorPortal&&location.hash&&workspacePage(location.hash.slice(1))!==location.hash.slice(1))history.replaceState(null,"","#"+page);if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData();void restorePhoneConnection()
 }
 function navActive(){
  $$(".nav [data-page]").forEach(el=>{el.classList.toggle("active",el.dataset.page===page);if(el.dataset.page===page)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")});
@@ -629,6 +630,7 @@ function renderResults(kind){
  el.innerHTML=kind==="leads"?(page==="pipeline"?pipeline():'<div class="card table-card">'+table(kind)+'</div>'):table(kind);
 }
 function navigate(p){
+ p=workspacePage(p);
  if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk())return;
  
  page=p;closeOverlay();
@@ -689,7 +691,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.8");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.9");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    if(!result?.configured||!result.credentials){phoneAutoStatus=["missing-config","invalid-config","not-linked"].includes(result?.reason)?result.reason:"unavailable";return false}
@@ -962,7 +964,7 @@ document.addEventListener("click",async e=>{
  case "work-task-state":{const task=record("tasks",id);if(!task||!assignedToMe(task))break;el.disabled=true;try{await api("records/tasks/"+id,"PUT",{...task,status:el.dataset.status});await refresh();render();toast("Task status updated")}catch(err){el.disabled=false;toast(err.message,true)}break}
  case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Contacts and Leads to manage enquiries, Conversations to log communication, and the Quick dial button to dial from any page. Connect your approved Crazytel Hybrid WebRTC trunk for browser calls. Live messaging providers are not connected.</div>',button("Close","close"),false,true);break;
  case "quick-filter":filters[kind]={...currentFilter(kind),quick:el.dataset.value,status:""};pages[kind]=0;renderView();break;
- case "stage-overview":filters.leads={query:"",status:el.dataset.stage,quick:"All"};navigate("pipeline");break;
+ case "stage-overview":filters.leads={query:"",status:"",quick:el.dataset.stage};pages.leads=0;navigate("leads");break;
  case "select-thread":selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;renderView();break;
  case "thread-back":threadMobileOpen=false;renderView();break;
  case "thread-channel":threadChannel=el.dataset.channel;selectedThread="";renderView();break;

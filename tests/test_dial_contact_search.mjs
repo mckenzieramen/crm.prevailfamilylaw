@@ -45,3 +45,10 @@ assert.equal(await run("restorePhoneConnection(true)"),true);assert.deepEqual(c.
 run("phoneController=null;setPhoneAutoPaused(true)");assert.equal(await run("restorePhoneConnection()"),false);assert.equal(run("phoneAutoStatus"),"paused");assert.equal(c.calls.length,3);
 assert.equal(await run("restorePhoneConnection(true)"),true);assert.equal(run("phoneAutoPaused()"),false);assert.ok([...prefs.values()].every(v=>v==="1"));
 console.log("PASS: startup diagnostics, retry of newly available saved configuration, deliberate pause/resume and no credential storage in localStorage");
+
+assert.equal(run('groups.flatMap(group=>group[1]).includes("pipeline")'),false);
+assert.equal(run('groups.flatMap(group=>group[1]).includes("calls")'),false);
+for(const p of ["leads","conversations","call-history","integrations"])assert.equal(run('groups.flatMap(group=>group[1]).includes('+JSON.stringify(p)+')'),true);
+assert.equal(run('workspacePage("pipeline")'),"leads");assert.equal(run('workspacePage("calls")'),"call-history");
+assert.equal(run('workspacePage("conversations")'),"conversations");assert.match(run('callHistoryPage()'),/Open dialer/);
+console.log("PASS: redundant navigation removed; legacy URLs redirect and Call History dialer remains accessible");
