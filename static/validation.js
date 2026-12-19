@@ -1,4 +1,4 @@
-import {SCHEMA,DEFAULTS,CFG} from "./schema.js";
+import {SCHEMA,DEFAULTS,CFG} from "./schema.js?v=5.4.0";
 const emailValid=v=>typeof v==="string"&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 export class ApiError extends Error { constructor(message,status=400){super(message);this.status=status} }
 export const fail=(message,status=400)=>{throw new ApiError(message,status)};
@@ -17,7 +17,7 @@ export function clean(kind,p){
    v=Number(v);if(!Number.isFinite(v)||v<0||v>10000000||(rule==="positive"&&v<=0))fail("Invalid "+key);out[key]=v;continue
   }
   if(typeof v!=="string")fail("Invalid "+key);
-  v=v.trim();if(v.length>15000)fail(key+" is too long.");
+  v=v.trim();if(key==="tags"){const tags=[...new Map(v.split(",").map(x=>x.trim()).filter(Boolean).map(x=>[x.toLowerCase(),x])).values()];if(tags.length>20||tags.some(x=>x.length>40))fail("Use up to 20 tags, with at most 40 characters each.");v=tags.join(", ");}if(v.length>15000)fail(key+" is too long.");
   if(["required","date_required"].includes(rule)&&!v)fail(key.replaceAll("_"," ")+" is required.");
   if(rule.startsWith("date")&&v&&!validDate(v))fail("Invalid date.");
   if(rule==="email"&&v&&!emailValid(v))fail("Invalid email address.");

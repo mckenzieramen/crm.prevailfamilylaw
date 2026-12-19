@@ -24,6 +24,7 @@ export const SCHEMA={
     "assigned_by": "text",
     "assigned_by_uid": "text",
     "next_followup": "date",
+    "tags": "text",
     "notes": "text"
   },
   "contacts": {
@@ -37,6 +38,7 @@ export const SCHEMA={
       "Other"
     ],
     "service": "text",
+    "tags": "text",
     "notes": "text"
   },
   "calls": {

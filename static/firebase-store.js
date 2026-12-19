@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js";
-import {clean,validateRecord,cleanSettings} from "./validation.js";
+import {SCHEMA,CFG} from "./schema.js?v=5.4.0";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.4.0";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession} from "./firebase-rest.js";
 const fail=message=>{throw Error(message)};
@@ -117,7 +117,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   const list=dataCache?.contacts||[];
   const phone=p.phone.replace(/\D/g,""),email=p.email.toLowerCase();
   if(!list.some(c=>(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
-   linkedContact={name:p.name,email:p.email,phone:p.phone,type:"Prospective client",service:p.service,notes:""};
+   linkedContact={name:p.name,email:p.email,phone:p.phone,type:"Prospective client",service:p.service,tags:p.tags||"",notes:""};
  }
  const contactId=linkedContact?newId():null;
  await retryConcurrent(async()=>{
