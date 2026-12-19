@@ -66,7 +66,7 @@ const groups=[["",["dashboard","my-work","contacts","leads","pipeline","calls","
 const other={"solicitor-overview":{title:"Overview",icon:"home"},"solicitor-desk":{title:"New assignment",icon:"plus"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"link"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
 let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
-let dialPanelOpen=false,dialMinimized=false,dialLaunched=false;
+let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -655,8 +655,8 @@ function dialCaption(phase){return phase==="registered"?"Call in browser":phase=
 function callClock(seconds){const n=Math.max(0,Number(seconds)||0);return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
 function phoneStatusBlock(){
  const snap=phoneSnapshot(),c=snap.call;
- const connected=snap.phase==="registered",reconnecting=snap.phase==="reconnecting",label=phonePhaseLabel(snap.phase);
- let status='<div class="browser-phone-status '+(connected?"registered":reconnecting?"reconnecting":"")+'"><span class="phone-state-dot"></span><div><strong>Crazytel WebRTC</strong><small role="status">'+esc(label)+'</small></div>'+button(connected||reconnecting?"Disconnect":snap.phase==="connecting"?"Connecting…":"Connect","phone-setup","","small",snap.phase==="connecting"||snap.active?"disabled":"")+'</div>';
+ const connected=snap.phase==="registered";
+ let status="";
  if(snap.message&&!connected)status+='<div class="dial-handoff-note" role="status">'+ic("info")+esc(snap.message)+'</div>';
  if(c){
   const title=c.state==="incoming"?"Incoming call":c.state==="active"?"Call connected":c.state==="ringing"?"Ringing…":c.state==="ending"?"Ending call…":c.state==="ended"?"Call ended":"Calling…";
@@ -715,6 +715,7 @@ function phoneSetup(){
  });
 }
 function resetDialer(){
+ clearTimeout(dialClosingTimer);dialClosingTimer=null;
  dialPanelOpen=false;dialMinimized=false;dialLaunched=false;dialContact="";dialValue="";
  if(phoneTimer){clearInterval(phoneTimer);phoneTimer=null}
  if(phoneController){const old=phoneController;phoneController=null;old.disconnect().catch(()=>{})}
@@ -740,32 +741,45 @@ function positionFloatingDialer(){
  const placement=dialerPlacement(anchor?.getBoundingClientRect(),bar?.getBoundingClientRect(),vw,popover.getBoundingClientRect().width);
  popover.style.setProperty("--dial-top",placement.top+"px");popover.style.setProperty("--dial-right",placement.right+"px");
 }
+function closeFloatingDialer(){
+ if(!dialPanelOpen)return;
+ // Leave active calls accessible in the minimized header; never hang up or unregister.
+ if(phoneSnapshot().active){if(!dialMinimized){dialMinimized=true;syncDialer()}return}
+ dialPanelOpen=false;dialMinimized=false;updateThreadDialerButtons();
+ const popover=dialPanel&&$(".floating-dialer",dialPanel);
+ if(!popover||window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){syncDialer();return}
+ popover.classList.add("dial-closing");popover.setAttribute("aria-hidden","true");popover.inert=true;
+ clearTimeout(dialClosingTimer);
+ dialClosingTimer=setTimeout(()=>{dialClosingTimer=null;if(!dialPanelOpen&&dialPanel)dialPanel.innerHTML=""},170);
+}
+function handleDialerOutsideClick(e){
+ if(!dialPanelOpen||dialMinimized||!state||overlay?.innerHTML)return;
+ const target=e.target;
+ if(!target?.closest||target.closest('#dial-panel, #overlay, [data-action="global-dialer-toggle"], [data-action="thread-dialer-toggle"], [data-action="dialer"], [data-action="dial-from"], [data-action="dial-call"], [data-action="phone-setup"]'))return;
+ closeFloatingDialer();
+}
 function syncDialer(){
  updateThreadDialerButtons();
  if(!dialPanel)return;
- if(!state||!dialPanelOpen||solicitorPortal&&!portalAllowed()){dialPanel.innerHTML="";return}
- const snap=phoneSnapshot(),sub=snap.active?"Call in progress":snap.phase==="registered"?"Crazytel connected":snap.phase==="reconnecting"?"Reconnecting…":"Business phone";
- dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(snap.active?sub:dialContact||dialValue||sub):esc(sub))+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+ if(!state||solicitorPortal&&!portalAllowed()){clearTimeout(dialClosingTimer);dialClosingTimer=null;dialPanel.innerHTML="";return}
+ if(!dialPanelOpen){if(dialClosingTimer===null)dialPanel.innerHTML="";return}
+ const previous=$(".floating-dialer",dialPanel),entering=!previous||dialClosingTimer!==null;
+ clearTimeout(dialClosingTimer);dialClosingTimer=null;
+ const snap=phoneSnapshot(),label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
+ const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
  positionFloatingDialer();
  if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
 }
 function toggleGlobalDialer(){
  if(!state||busy)return;
- if(dialPanelOpen&&!dialMinimized){
-  if(phoneSnapshot().active)dialMinimized=true;
-  else {dialPanelOpen=false;dialMinimized=false}
-  syncDialer();return
- }
+ if(dialPanelOpen&&!dialMinimized){closeFloatingDialer();return}
  if(page==="conversations"&&selectedThread){dialer(selectedThread,person(selectedThread).phone||"");return}
  dialer()
 }
 function toggleThreadDialer(name,number){
  if(!state||busy)return;
- if(threadDialerExpanded(name)){
-  if(phoneSnapshot().active)dialMinimized=true;
-  else {dialPanelOpen=false;dialMinimized=false}
-  syncDialer();return;
- }
+ if(threadDialerExpanded(name)){closeFloatingDialer();return}
  dialer(name,number)
 }
 function dialer(name,number){
@@ -795,6 +809,7 @@ function exportCSV(kind){
 }
 function newUser(){const firebase=state.authProvider==="firebase";const fields=[F("name","Full name","text",true),F("email","Email address","email",true),F("role","Role","select",true,["Owner","Solicitor","Staff"]),firebase?F("firebase_uid","Firebase user UID","text",true):F("password","Temporary password (14+ characters)","password",true)];openOverlay("Add team member","Only invite authorised staff.",'<div class="form-grid">'+fields.map(f=>field(f,f.key==="role"?"Staff":"")).join("")+'</div><div class="section-note">'+(firebase?"Create the user in Firebase Authentication first, then paste the exact UID and email. ":"")+'All active team members can access CRM records. Owners also manage users and settings.</div>',cancel()+submit("Add user"),true,true);$("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("users","POST",formObject(e.target));await refresh();closeOverlay();render();fetchOwnerData();directoryReady=false;toast("Team member created")}catch(e){errorMessage(e.message);setBusy(false)}})}
 document.addEventListener("click",async e=>{
+ handleDialerOutsideClick(e);
  const el=e.target.closest("[data-action]");if(!el){if(e.target.dataset.backdrop==="true")dismissOverlay();return}
  const {action,kind,id}=el.dataset;
  try{
@@ -844,7 +859,7 @@ document.addEventListener("click",async e=>{
  case "global-dialer-toggle":toggleGlobalDialer();break;
  case "dialer":dialer();break;
  case "dial-minimize":dialMinimized=!dialMinimized;syncDialer();break;
- case "dial-close":if(phoneSnapshot().active){dialMinimized=true;syncDialer();break}dialPanelOpen=false;dialMinimized=false;syncDialer();break;
+ case "dial-close":closeFloatingDialer();break;
  case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
  case "phone-setup":phoneSetup();break;
  case "phone-answer":await phoneController?.answer();break;
