@@ -24,12 +24,14 @@ export function registrationError(response){
  const detail=status===401||status===407?"Authentication failed. Copy the current WebRTC password and confirm the trunk username.":status===403?"Registration forbidden. Verify WebRTC is saved and active; test Live → Softphone in Crazytel and contact Crazytel if it also fails.":status===404?"SIP account/domain not found. Verify the exact SIP address in Crazytel.":status===408?"Registration request timed out. Check your network and try again.":status===423?"Registration interval rejected. Contact Crazytel support.":status===429||status===503?"Provider is rate-limiting or unavailable. Wait before retrying.":status>=500?"Provider server error. Try the portal Softphone or contact Crazytel.":"Verify the WebRTC settings are saved and test the portal Softphone.";
  return prefix+detail;
 }
-export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000}){
+export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000]}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
+ let hasRegistered=false,retryTimer=null,retryIndex=0,retryInFlight=false,retryNotBefore=0;
  const busy=()=>!!call&&!call.endedAt;
  const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt?Math.max(0,Math.floor(((call.endedAt||now())-call.answeredAt)/1000)):0}:null,active:busy()});
  function emit(){onChange(snapshot())}
- function setPhase(next,info=""){phase=next;message=info;emit()}
+ function setPhase(next,info=""){if(phase===next&&message===info)return;phase=next;message=info;emit()}
+ function clearRetry(){clearTimeout(retryTimer);retryTimer=null;retryIndex=0;retryInFlight=false;retryNotBefore=0}
  function stopMedia(client=user){
   try{for(const track of client?.localMediaStream?.getTracks()||[])track.stop()}catch{}
   if(audio){try{audio.pause();audio.srcObject=null}catch{}}
@@ -39,16 +41,49 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   call.endedAt=now();call.state="ended";call.muted=false;call.reason=reason;stopMedia();emit()
  }
  async function disconnect(){
-  const old=user;epoch++;user=null;clearTimeout(regTimer);regTimer=null;
+  const old=user;epoch++;user=null;hasRegistered=false;clearRetry();clearTimeout(regTimer);regTimer=null;
   if(pendingReject){const reject=pendingReject;pendingReject=null;reject(Error("Connection cancelled."))}
   closing=true;if(busy())endCall("Disconnected");
-  try{if(old){try{await old.hangup()}catch{};stopMedia(old);await old.disconnect()}}catch{}finally{closing=false;setPhase("disconnected")}
+  try{if(old){try{Promise.resolve(old.hangup()).catch(()=>{})}catch{};stopMedia(old);await old.disconnect()}}catch{}finally{closing=false;setPhase("disconnected")}
+ }
+ // Keep only the current SIP client in memory; never persist its credentials.
+ // Retry the same client, rather than creating additional SIP registrations.
+ function scheduleRetry(delay){
+  if(closing||!user||!hasRegistered||phase!=="reconnecting")return;
+  if(!isOnline()){clearTimeout(retryTimer);retryTimer=null;setPhase("reconnecting","Waiting for internet. Crazytel will reconnect automatically.");return}
+  if(retryTimer!==null||retryInFlight)return;
+  const wait=Math.max(delay??retryDelays[Math.min(retryIndex,retryDelays.length-1)],retryNotBefore-now(),0);
+  const id=epoch;retryTimer=setTimeout(()=>{retryTimer=null;void retryConnection(id)},wait);
+ }
+ function recovering(info="Connection interrupted. Reconnecting automatically…"){
+  if(!hasRegistered||closing||!user)return;
+  setPhase("reconnecting",info);scheduleRetry();
+ }
+ async function retryConnection(id){
+  if(id!==epoch||!user||closing||phase!=="reconnecting"||retryInFlight)return;
+  if(!isOnline()){scheduleRetry();return}
+  if(retryNotBefore>now()){scheduleRetry();return}
+  retryInFlight=true;const client=user;retryIndex++;
+  try{
+   await client.connect();
+   // SIP.js may already have registered on transport recovery.
+   if(id===epoch&&phase==="reconnecting")await client.register();
+  }catch{/* back off and retry; a permanent SIP rejection is handled below */}
+  finally{if(id===epoch){retryInFlight=false;if(phase==="reconnecting")scheduleRetry()}}
+ }
+ function networkChanged(){
+  if(!hasRegistered||closing||!user)return;
+  if(!isOnline()&&phase==="registered"){recovering("Waiting for internet. Crazytel will reconnect automatically.");return}
+  if(phase!=="reconnecting")return;
+  if(!isOnline()){clearTimeout(retryTimer);retryTimer=null;setPhase("reconnecting","Waiting for internet. Crazytel will reconnect automatically.");return}
+  setPhase("reconnecting","Internet is available. Reconnecting automatically…");
+  clearTimeout(retryTimer);retryTimer=null;scheduleRetry(0);
  }
  async function connect(credentials){
   if(closing||phase==="connecting"||busy())throw Error("Finish the current connection or call first.");
   if(user)await disconnect();
   if(!audio)throw Error("Browser audio element unavailable.");
-  const id=++epoch;
+  const id=++epoch;hasRegistered=false;clearRetry();
   setPhase("connecting");
   try{
    let resolveReg,rejectReg;
@@ -56,10 +91,30 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
    pendingReject=rejectReg;
    const current=()=>id===epoch;
    const failure=(text)=>{if(!current())return;setPhase("error",text);rejectReg(Error(text))};
+   function handleRejection(response){
+    if(!current())return;
+    const info=registrationError(response),status=Number(response?.message?.statusCode);
+    if(!hasRegistered){failure(info);return}
+    if([408,429,500,502,503,504].includes(status)){
+     // Observe provider throttling instead of repeatedly attempting authentication.
+     const header=Number(response?.message?.getHeader?.("Retry-After"));
+     if(status===429||status===503||header>0){
+      retryNotBefore=Math.max(retryNotBefore,now()+Math.max(60000,Number.isFinite(header)?header*1000:0));
+      clearTimeout(retryTimer);retryTimer=null;
+     }
+     recovering(info+" Retrying automatically.");return
+    }
+    // Invalid credentials, forbidden or other permanent rejection: stop retrying.
+    const rejected=user;epoch++;user=null;hasRegistered=false;clearRetry();clearTimeout(regTimer);regTimer=null;pendingReject=null;
+    if(busy())endCall("Registration rejected");
+    stopMedia(rejected);try{Promise.resolve(rejected?.disconnect()).catch(()=>{})}catch{}
+    setPhase("error",info);
+   }
+   function registered(){if(!current()||closing)return;clearTimeout(regTimer);regTimer=null;pendingReject=null;hasRegistered=true;clearRetry();setPhase("registered");resolveReg()}
    const delegate={
-    onRegistered(){if(!current())return;clearTimeout(regTimer);pendingReject=null;setPhase("registered");resolveReg()},
-    onUnregistered(){if(current()&&!closing&&phase==="registered")setPhase("error","The phone is no longer registered. Reconnect.")},
-    onServerDisconnect(){if(!current()||closing)return;failure("Connection lost. Check internet and reconnect.");if(busy())endCall("Connection lost")},
+    onRegistered:registered,
+    onUnregistered(){if(current()&&!closing&&hasRegistered)recovering("Registration interrupted. Reconnecting automatically…")},
+    onServerDisconnect(){if(!current()||closing)return;if(busy())endCall("Connection lost");if(hasRegistered)recovering();else failure("Connection lost. Check internet and reconnect.")},
     onCallCreated(){if(current()&&busy())emit()},
     onCallReceived(){if(!current())return;call={direction:"Inbound",number:"",contact:"",state:"incoming",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit()},
     onCallAnswered(){if(!current()||!busy())return;call.answeredAt=now();call.state="active";call.muted=false;emit();try{audio.play()?.catch(()=>{})}catch{}},
@@ -69,10 +124,10 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
    regTimer=setTimeout(()=>failure("Crazytel registration timed out. Verify WebRTC is enabled, credentials and network."),timeoutMs);
    await Promise.race([user.connect(),ready]);
    if(!current())throw Error("Connection cancelled.");
-   await Promise.race([user.register({requestDelegate:{onReject(response){failure(registrationError(response))}}}),ready]);
+   await Promise.race([user.register({requestDelegate:{onAccept:registered,onReject:handleRejection,onRedirect:handleRejection}}),ready]);
    await ready;return snapshot()
   }catch(e){
-   if(id===epoch){const failed=user;epoch++;user=null;clearTimeout(regTimer);pendingReject=null;stopMedia(failed);try{await failed?.disconnect()}catch{};setPhase("error",String(e.message||"Unable to register with Crazytel."))}
+   if(id===epoch){const failed=user;epoch++;user=null;hasRegistered=false;clearRetry();clearTimeout(regTimer);regTimer=null;pendingReject=null;stopMedia(failed);try{await failed?.disconnect()}catch{};setPhase("error",String(e.message||"Unable to register with Crazytel."))}
    throw Error(e.message||"Unable to register with Crazytel.")
   }
  }
@@ -89,5 +144,5 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  async function hangup(){if(!busy())return;const incoming=call.state==="incoming";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup()}catch{endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
  function toggleMute(){if(!busy()||call.state!=="active"||!user)return;call.muted=!call.muted;if(call.muted)user.mute();else user.unmute();emit()}
  function clearCall(){if(!busy()){call=null;emit()}}
- return {snapshot,connect,disconnect,dial,answer,hangup,toggleMute,clearCall};
+ return {snapshot,connect,disconnect,networkChanged,dial,answer,hangup,toggleMute,clearCall};
 }

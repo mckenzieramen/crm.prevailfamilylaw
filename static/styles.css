@@ -617,3 +617,6 @@ tbody tr:hover{background:#f7f9fc}
 .anchored-dialer .call-privacy{padding:6px;margin-top:5px;font-size:10px;line-height:1.35;gap:4px}
 .anchored-dialer .call-privacy .icon{width:13px;height:13px}
 .anchored-dialer .dial-external{font-size:10px}
+
+/* Crazytel reconnecting is a distinct state, not a successful registration. */
+.browser-phone-status.reconnecting{background:#fff9e9;border-color:#f0dda8}.browser-phone-status.reconnecting .phone-state-dot{background:#c78a25;box-shadow:0 0 0 3px #f9ebc7}.browser-phone-status.reconnecting small{color:#88601d}
