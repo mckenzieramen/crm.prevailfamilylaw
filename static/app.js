@@ -580,7 +580,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.3"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
-  const audio=$("#remote-call-audio");if(!audio)throw Error("Browser audio element missing. Refresh the CRM.");
+  let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
  try{phoneController=await phoneLoading;if(!phoneTimer)phoneTimer=setInterval(()=>{const el=$("#browser-call-timer");if(el)el.textContent=callClock(phoneSnapshot().call?.duration)},1000);return phoneController}finally{phoneLoading=null}
