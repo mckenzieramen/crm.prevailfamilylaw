@@ -1278,3 +1278,11 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .timeline-row.outbound .timeline-meta{justify-content:flex-end}
 .timeline-row.outbound.timeline-note .timeline-card{max-width:min(82%,calc(100% - 43px))}
 @media(max-width:720px){.timeline-row.outbound .timeline-card{margin-right:37px;max-width:calc(100% - 37px)}.timeline-row.outbound .timeline-author-avatar{right:-37px}.timeline-row.outbound.timeline-note .timeline-card{max-width:calc(100% - 37px)}}
+
+/* Compact internal-note chat bubble with right-hand tail. */
+.timeline-row.outbound.timeline-note .note-event{min-width:0;width:fit-content;border-radius:5px;background:#fff0c2;border-color:#f4e4ac;box-shadow:none;padding:8px 11px}
+.timeline-row.outbound.timeline-note .note-event::after{content:"";position:absolute;right:-7px;top:0;border-top:8px solid #fff0c2;border-right:8px solid transparent}
+.timeline-row.outbound.timeline-note .timeline-card-head{padding-bottom:2px}
+.timeline-row.outbound.timeline-note .timeline-body{margin-top:2px}
+.timeline-row.outbound.timeline-note{padding-bottom:16px}
+.timeline-row.outbound.timeline-note .timeline-meta{position:absolute;right:0;top:100%;margin-top:2px;white-space:nowrap}
