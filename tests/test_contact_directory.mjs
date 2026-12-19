@@ -76,3 +76,11 @@ c.document.activeElement=null;assert.equal(await run('flushDirectoryAutosave(dir
 controls.name.value="";assert.equal(await run('flushDirectoryAutosave()'),false);assert.equal(indicator.dataset.state,"error");assert.match(error.textContent,/full name/);
 controls.name.value="Example Client Revised";assert.equal(await run('flushDirectoryAutosave()'),true);assert.equal(indicator.dataset.state,"saved");
 console.log("PASS: field-level autosave, actual acknowledgement, serial writes, debounce, retry, navigation flush, safe rename, validation and no manual save controls");
+
+assert.match(run('contactWorkflowControl(record("contacts","a"))'),/value="Solved"/);
+assert.match(run('threadWorkflowControl({name:"Example Client Revised",p:record("contacts","a")})'),/contact-workflow-header/);
+assert.match(run('threadWorkflowControl({name:"Missing",p:{}})'),/Add contact/);
+run("directoryAutosave=null");c.statusSelect={dataset:{contactWorkflow:"a"},value:"Solved",disabled:false,closest:()=>({classList:{toggle(){},add(){}}})};run("toast=()=>{};syncContactWorkflowControls=()=>{statusSelect.value=record('contacts','a').status;statusSelect.disabled=false}");c.failSave=false;
+assert.equal(await run('changeContactWorkflow(statusSelect)'),undefined);assert.equal(run('record("contacts","a").status'),"Solved");assert.deepEqual({...c.autoWrites.at(-1).patch},{status:"Solved"});
+c.statusSelect.value="Pending";c.failSave=true;await run('changeContactWorkflow(statusSelect)');assert.equal(run('record("contacts","a").status'),"Solved");assert.equal(c.statusSelect.value,"Solved");assert.equal(c.statusSelect.disabled,false);
+console.log("PASS: direct contact/thread status selection, Solved, changed-field-only server write, rollback on failure");

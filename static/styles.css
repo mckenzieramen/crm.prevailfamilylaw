@@ -980,3 +980,56 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .directory-autosave-retry[hidden],.directory-autosave-error[hidden]{display:none!important}
 .contact-directory-drawer .directory-autosave-retry,.contact-directory-drawer .drawer-footer .danger{min-height:34px;font-size:11px;white-space:nowrap;padding:7px 11px}
 .contact-directory-drawer .drawer-footer .danger{margin-left:auto}
+
+/* Premium floating annotation commands, independent of conversation scrolling. */
+.annotation-command-trigger{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #dfe5ec;background:#fff;color:#4b596a;padding:5px 9px;min-height:28px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.annotation-command-trigger:hover,.annotation-command-trigger[aria-expanded="true"]{border-color:#dfbd70;background:#fff4d7;color:#7b5714}
+.annotation-command-trigger kbd{font:700 12px/1.15 inherit;font-family:inherit;font-size:12px;font-weight:700;border:1px solid #e0d5ba;background:#faf5e8;border-radius:4px;min-width:16px;padding:1px 4px;color:#967024}
+.annotation-command-trigger[hidden]{display:none!important}.compose-toolbar .annotation-command-trigger{margin-left:auto}.compose-toolbar .compose-call-log{margin-left:0}
+.annotation-command-popover{position:fixed;z-index:72;display:flex;flex-direction:column;min-width:0;overflow:hidden;background:#fff;border:1px solid #e0e5eb;border-radius:13px;box-shadow:0 16px 44px #13233b26,0 3px 12px #13233b10;animation:annotation-command-enter .14s cubic-bezier(.22,.8,.24,1);color:#233246}
+@keyframes annotation-command-enter{from{opacity:0;transform:translateY(5px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.annotation-command-heading{display:flex;align-items:center;gap:9px;padding:12px 13px;border-bottom:1px solid #ecedf0;background:#fcfdff;flex-shrink:0}
+.annotation-command-heading>div{display:flex;flex-direction:column;min-width:0;gap:2px;flex:1}
+.annotation-command-heading strong{font-size:13px;color:#182333;font-weight:750}.annotation-command-heading small{font-size:10.5px;color:#7b8795}
+.annotation-command-mark{width:30px;height:30px;flex:none;display:grid;place-items:center;font-size:19px;font-weight:700;border-radius:9px;background:#fff0c6;color:#916a25;border:1px solid #f2dca0}
+.annotation-command-close{display:grid;place-items:center;width:27px;height:27px;flex:none;padding:0;background:transparent;border:0;border-radius:7px;color:#748193;cursor:pointer}
+.annotation-command-close:hover{background:#edf1f5}.annotation-command-close svg{width:15px;height:15px}
+.annotation-command-list{overflow-y:auto;min-height:0;padding:5px;scrollbar-width:thin;scrollbar-color:#d4dbe3 transparent}
+.annotation-command-option{display:flex;align-items:center;gap:9px;text-align:left;width:100%;padding:8px 9px;min-height:47px;border:1px solid transparent;border-radius:8px;background:#fff;color:#223043;cursor:pointer;transition:background .12s,border-color .12s}
+.annotation-command-option:hover,.annotation-command-option[aria-selected="true"]{background:#fff6dd;border-color:#f3e0ad}
+.annotation-command-icon{height:31px;width:31px;display:grid;place-items:center;flex:none;border-radius:8px;background:#f1f4f8;color:#526479}
+.annotation-command-option[aria-selected="true"] .annotation-command-icon{background:#f8e6b5;color:#86601c}
+.annotation-command-icon svg{width:15px;height:15px}
+.annotation-command-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.annotation-command-copy strong{font-size:12px;font-weight:700;color:#233043;line-height:1.2}.annotation-command-copy small{font-size:10.5px;color:#748191;line-height:1.25}
+.annotation-command-option>kbd{font-family:inherit;font-size:10px;font-weight:600;color:#687585;white-space:nowrap;background:#f5f7fa;border:1px solid #e6eaf0;border-radius:5px;padding:4px 6px;flex-shrink:0}
+.annotation-command-option[aria-selected="true"]>kbd{color:#8a651f;background:#fffcf2;border-color:#e8d4a0}
+.annotation-command-empty{padding:16px 10px;color:#768292;font-size:12px;text-align:center;overflow-wrap:anywhere}
+.annotation-command-footer{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:8px 13px;flex-shrink:0;border-top:1px solid #ecedf0;background:#fbfcfd;color:#798595;font-size:10px}
+.annotation-command-footer kbd{font-family:inherit;font-weight:600;color:#59687b;background:#fff;border:1px solid #dfe5ec;border-radius:4px;padding:1px 4px}
+/* Workflow status: native dropdown, compact colored control, one shared contact status. */
+.contact-workflow-control{display:inline-flex;position:relative;align-items:center;gap:5px;max-width:100%;min-width:0;min-height:28px;padding:0 6px;border:1px solid transparent;border-radius:7px;cursor:pointer;vertical-align:middle;color:#647385;background:#f0f3f6;transition:background .15s,border-color .15s}
+.contact-workflow-control.green{background:#e9f5ec;color:#35734b;border-color:#d5eadb}
+.contact-workflow-control.gold{background:#fff2ce;color:#927022;border-color:#f0e1af}
+.contact-workflow-control.purple{background:#f0eafa;color:#7954a0;border-color:#e8dcf8}
+.contact-workflow-control.red{background:#fcebef;color:#a94c5b;border-color:#f0d6de}
+.contact-workflow-control.gray{background:#f1f4f7;color:#637181;border-color:#e4e8ed}
+.contact-workflow-control select{position:relative;appearance:none;-webkit-appearance:none;min-width:0;max-width:100%;width:auto;flex:1;margin:0;border:0;background:transparent;color:inherit;font:inherit;font-size:11px;font-weight:700;cursor:pointer;padding:5px 14px 5px 0;line-height:1.2;outline:none;box-shadow:none}
+.contact-workflow-control select option{background:#fff;color:#233043;font-weight:500}
+.contact-workflow-control:focus-within{outline:2px solid #c5a45c;outline-offset:2px}
+.contact-workflow-dot{height:6px;width:6px;flex:none;border-radius:50%;background:currentColor}
+.contact-workflow-chevron{position:absolute;right:4px;display:grid;place-items:center;pointer-events:none}
+.contact-workflow-chevron svg{width:11px;height:11px}.contact-workflow-control.is-saving{opacity:.65;cursor:wait}.contact-workflow-control.is-saving select{cursor:wait}
+.contact-workflow-header{min-width:97px;max-width:126px;padding:1px 8px;min-height:31px;margin-left:auto;flex-shrink:0}
+.contact-workflow-header select{font-size:12px}.thread-header .thread-contact{min-width:0}.thread-header .thread-header-actions{flex-shrink:0;margin-left:0}
+.contact-workflow-table{padding:0 4px;gap:3px;max-width:100%}.contact-workflow-table select{font-size:10.5px;padding-right:12px}
+.thread-workflow-add{flex-shrink:0}
+@container(max-width:850px){.contact-workflow-table .contact-workflow-dot{display:none}.contact-workflow-table select{font-size:10px;padding-right:10px}.contact-workflow-table{padding:0 4px}}
+@media(max-width:720px){.annotation-command-trigger span{display:none}.annotation-command-trigger{padding:4px 7px}.contact-workflow-header{min-width:78px;max-width:105px}.contact-workflow-header select{font-size:11px}.annotation-command-footer{gap:8px}}
+@media(prefers-reduced-motion:reduce){.annotation-command-popover{animation:none}}
+
+/* Consistent, refined form dialogs without altering their existing workflows. */
+.overlay:not(.directory-dock) .modal,.overlay:not(.directory-dock) .drawer{border:1px solid #e2e7ee;box-shadow:0 20px 68px #0e1d3430,0 4px 14px #14263a11}
+.overlay:not(.directory-dock) .drawer-header{background:linear-gradient(155deg,#fff 15%,#f8fafc 100%);border-bottom-color:#e6ebf1}
+.overlay:not(.directory-dock) .drawer-footer{background:#fbfcfe;border-top-color:#e6ebf1}
+.overlay .field input:focus-visible,.overlay .field textarea:focus-visible,.overlay .field select:focus-visible{outline:0;border-color:#d7b665;box-shadow:0 0 0 3px #e7c57130}
+.overlay .dialog-close:focus-visible,.annotation-command-trigger:focus-visible,.annotation-command-close:focus-visible{outline:2px solid #c9a352;outline-offset:2px}
