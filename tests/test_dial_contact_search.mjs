@@ -126,3 +126,14 @@ profile=run('contactWorkflowSummary("Jordan Taylor",state.leads[0])');
 assert.match(profile,/Call in progress/);assert.match(profile,/00:34/);assert.match(profile,/Draft/);assert.match(profile,/Proposed callback/);assert.match(profile,/Last saved/);assert.match(profile,/Edit draft/);
 assert.doesNotMatch(run('contactWorkflowSummary("Other client",null)'),/Proposed callback|Draft/);
 console.log("PASS: contact profile latest call, live draft isolation, independently scheduled follow-ups, completed task filtering, appointment and edit controls");
+
+// Copy the exact displayed contact or linked lead email; never report success on clipboard failure.
+profile=run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:state.leads[0]})');
+assert.match(profile,/data-action="copy-contact-email"[^>]*aria-label="Copy email address"[^>]*data-email="jordan@example.test"/);
+assert.doesNotMatch(run('threadDetails({name:"Other client",p:{name:"Other client"},lead:null})'),/data-action="copy-contact-email"/);
+assert.match(run('threadDetails({name:"Fallback",p:{name:"Fallback"},lead:{email:"fallback@example.test"}})'),/data-email="fallback@example.test"/);
+c.copied=[];c.messages=[];c.navigator={clipboard:{writeText:async value=>{c.copied.push(value)}}};run('toast=(message,error=false)=>messages.push({message,error})');
+assert.equal(await run('copyContactEmail("jordan@example.test")'),true);assert.deepEqual(c.copied,["jordan@example.test"]);assert.equal(c.messages.at(-1).error,false);assert.match(c.messages.at(-1).message,/Email copied/);
+c.navigator.clipboard.writeText=async()=>{throw Error("Permission denied")};assert.equal(await run('copyContactEmail("jordan@example.test")'),false);assert.equal(c.messages.at(-1).error,true);assert.match(c.messages.at(-1).message,/Unable to copy/);
+assert.equal(await run('copyContactEmail("")'),false);
+console.log("PASS: email copy icon, linked lead fallback, no missing-email button, real clipboard result and error feedback");

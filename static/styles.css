@@ -713,3 +713,9 @@ tbody tr:hover{background:#f7f9fc}
 .profile-extra-action>div{min-width:0;display:grid;gap:3px}
 .profile-extra-action strong{font-size:11px;overflow-wrap:anywhere}
 .profile-extra-action small{font-size:10px;color:#647285}
+
+/* Contact email clipboard action. */
+.profile-contact-methods .profile-copy-action{background:#fff;color:#526477;border-color:#e2e7ed;flex-shrink:0;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.profile-contact-methods .profile-copy-action:hover{background:#fff7e2;color:#896b28;border-color:#e8d49b}
+.profile-contact-methods .profile-copy-action:focus-visible{outline:2px solid #c49a43;outline-offset:2px}
+.profile-contact-methods .profile-copy-action .icon{width:15px;height:15px}
