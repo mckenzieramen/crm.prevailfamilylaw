@@ -566,31 +566,16 @@ tbody tr:hover{background:#f7f9fc}
  .unified-compose{padding:9px}
 }
 
-/* Conversation header quick actions, compact without hiding their labels. */
-.unified-thread{container-type:inline-size;container-name:conversation-panel}
-.unified-thread .thread-header{flex-wrap:wrap;gap:9px}
-.unified-thread .thread-header .thread-contact{min-width:100px}
-.unified-thread .thread-header .thread-header-actions{display:flex;flex:0 0 auto;align-items:center;gap:6px;justify-content:flex-end;max-width:100%}
-.unified-thread .thread-header-actions .thread-add-button,.unified-thread .thread-header-actions .thread-new-button{
- width:auto;min-width:0;min-height:34px;height:34px;padding:0 9px;gap:5px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;font-size:11px;font-weight:650;border-radius:8px
-}
-.unified-thread .thread-header-actions .thread-add-button{background:#fff;border:1px solid #dfe4e9;color:#3a4a5b}
-.unified-thread .thread-header-actions .thread-add-button:hover{background:#f4f6f8;color:#202e3a}
-.unified-thread .thread-header-actions .thread-new-button{background:#fcf2d8;border:1px solid #e9d5a0;color:#453719}
-.unified-thread .thread-header-actions .thread-add-button .icon,.unified-thread .thread-header-actions .thread-new-button .icon{width:15px;height:15px;flex-shrink:0}
+/* Inbox actions: icon-only Add contact and New conversation in left column. */
+.unified-conversations .inbox-list-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.unified-conversations .inbox-list-heading h2{flex:1;min-width:0}
+.inbox-header-actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.unified-conversations .inbox-header-actions .inbox-action{width:30px;height:30px;min-height:30px;min-width:30px;padding:0;display:grid;place-items:center;border:1px solid #dfe4e9;background:#fff;color:#536477;border-radius:7px;flex-shrink:0}
+.unified-conversations .inbox-header-actions .inbox-action:hover{background:#faf0d5;color:#7e6027;border-color:#e1c989}
+.inbox-header-actions .inbox-action .icon{width:16px;height:16px;display:grid;place-items:center}
+.inbox-header-actions .inbox-action .icon svg{width:16px;height:16px}
 .unified-thread .thread-header-actions .thread-phone-button{width:34px;height:34px;min-height:34px;flex:0 0 34px}
 .unified-thread .thread-header-actions .thread-phone-button.is-open{background:#367454;color:#fff;border-color:#367454}
 .unified-thread .thread-header-actions .thread-phone-button.is-open:hover{background:#2c6146}
 .unified-thread.thread-empty{align-items:stretch;justify-content:flex-start}
 .unified-thread .thread-empty-main{flex:1;min-height:0;display:grid;place-items:center;padding:16px;text-align:center}
-@container conversation-panel (max-width:520px){
- .unified-thread .thread-header .thread-header-actions{flex:0 0 100%;padding-top:4px;justify-content:flex-end}
-}
-@container conversation-panel (max-width:310px){
- .unified-thread .thread-header .thread-header-actions{gap:4px}
- .unified-thread .thread-header-actions .thread-add-button,.unified-thread .thread-header-actions .thread-new-button{font-size:10px;padding:0 6px;gap:4px}
-}
-@media(max-width:720px){
- .unified-thread .thread-header{gap:6px}
- .unified-thread .thread-header-actions .thread-phone-button{width:34px;height:34px;min-height:34px}
-}
