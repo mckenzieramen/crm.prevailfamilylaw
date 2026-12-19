@@ -18,11 +18,15 @@ globalThis.fetch=async(url,opts)=>{
 };
 const req=(token=jwt(claims),opts={})=>onRequest({request:new Request(origin+"/api/firebase/phone-credentials",{headers:{Origin:opts.origin??origin,...(token?{Authorization:"Bearer "+token}:{})}}),env:opts.env??env});
 const none=await req(null);assert.equal(none.status,401);
-const mismatch=await req(jwt({...claims,sub:"someone-else"}));assert.deepEqual(await mismatch.json(),{configured:false});assert.equal(lookups,0);
+const mismatch=await req(jwt({...claims,sub:"someone-else"}));assert.equal(mismatch.status,403);assert.equal(lookups,1);assert.equal(profiles,0);
 const expired=await req(jwt({...claims,exp:1}));assert.equal(expired.status,403);
 const cross=await req(jwt(claims),{origin:"https://bad.example"});assert.equal(cross.status,403);
-const missing=await req(jwt(claims),{env:{}});assert.deepEqual(await missing.json(),{configured:false});
-lookupOk=false;const invalid=await req();assert.equal(invalid.status,403);assert.equal(profiles,0);
+const missing=await req(jwt(claims),{env:{}});assert.deepEqual(await missing.json(),{configured:false,reason:"missing-config"});
+const notLinked=await req(jwt(claims),{env:{CRAZYTEL_WEBRTC_CONFIG:JSON.stringify({...secret,uid:"someone-else"})}});assert.deepEqual(await notLinked.json(),{configured:false,reason:"not-linked"});
+const placeholder=await req(jwt(claims),{env:{CRAZYTEL_WEBRTC_CONFIG:JSON.stringify({...secret,uid:"FIREBASE_UID"})}});assert.deepEqual(await placeholder.json(),{configured:false,reason:"invalid-config"});
+const invalidConfig=await req(jwt(claims),{env:{CRAZYTEL_WEBRTC_CONFIG:"not-json"}});assert.deepEqual(await invalidConfig.json(),{configured:false,reason:"invalid-config"});
+const profilesBeforeInvalid=profiles;
+lookupOk=false;const invalid=await req();assert.equal(invalid.status,403);assert.equal(profiles,profilesBeforeInvalid);
 lookupOk=true;accountData={...account,disabled:true};assert.equal((await req()).status,403);
 accountData={...account,validSince:String(claims.auth_time+100)};assert.equal((await req()).status,403);
 accountData=account;profileActive=false;assert.equal((await req()).status,403);

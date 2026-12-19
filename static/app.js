@@ -82,7 +82,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.7");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.8");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -439,10 +439,9 @@ function conversationsPage(){
  return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
 }
 function dialControls(name="",number="",modal=false){
- const options=[...new Set([...d("contacts"),...d("leads")].map(r=>r.name).filter(Boolean))].sort();
- const listId=modal?"dial-modal-contacts":"dial-contacts",phase=phoneSnapshot().phase;
+ const listId=modal?"dial-quick-contact-results":"dial-page-contact-results",phase=phoneSnapshot().phase;
  const keys=[["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]];
- return '<div class="dial-controls"><div class="field"><label>Contact</label><input class="dial-contact-input" list="'+listId+'" value="'+esc(name)+'" placeholder="Search or enter a contact"><datalist id="'+listId+'">'+options.map(n=>'<option value="'+esc(n)+'"></option>').join("")+'</datalist></div><label class="dial-display"><span class="country-code">🇦🇺 <span>AU</span></span><input class="dial-number-input" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="+61 4XX XXX XXX" value="'+esc(number)+'"><button class="icon-btn dial-clear" data-action="dial-key" data-key="⌫" title="Delete last digit" aria-label="Delete last digit">'+ic("backspace")+'</button></label><div class="dialpad">'+keys.map(([n,abc])=>'<button class="dial-tile" data-action="dial-key" data-key="'+n+'"><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div><div class="dial-actions"><button class="icon-btn" data-action="dial-key" data-key="+" title="Add country code" aria-label="Add plus">+</button><button class="call-button" data-action="dial-call" title="'+esc(dialCaption(phase))+'" aria-label="'+esc(dialCaption(phase))+'">'+ic("phone")+'</button><button class="icon-btn" data-action="dial-log" title="Log call" aria-label="Log call">'+ic("clipboard")+'</button></div><div class="dial-caption">'+esc(dialCaption(phase))+'</div><button class="btn dial-log-button" data-action="dial-log">'+ic("clipboard")+' Log call outcome</button><div class="call-privacy">'+ic("shield")+'<span>Confirm private caller ID in Crazytel trunk settings before calling. <button type="button" class="link-btn dial-external" data-action="dial-external">Use installed app instead '+ic("external")+'</button></span></div></div>'
+ return '<div class="dial-controls"><div class="field dial-contact-field"><label for="'+listId+'-input">Contact</label><div class="dial-contact-search">'+ic("search")+'<input id="'+listId+'-input" class="dial-contact-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="'+listId+'" autocomplete="off" value="'+esc(name)+'" placeholder="Search name or phone"></div><div id="'+listId+'" class="dial-contact-results" role="listbox" aria-label="Matching contacts" hidden></div></div><label class="dial-display"><span class="country-code" title="Australia"><span>AU</span></span><input class="dial-number-input" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="+61 4XX XXX XXX" value="'+esc(number)+'"><button class="icon-btn dial-clear" data-action="dial-key" data-key="⌫" title="Delete last digit" aria-label="Delete last digit">'+ic("backspace")+'</button></label><div class="dialpad">'+keys.map(([n,abc])=>'<button class="dial-tile" data-action="dial-key" data-key="'+n+'"><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div><div class="dial-actions"><button class="icon-btn" data-action="dial-key" data-key="+" title="Add country code" aria-label="Add plus">+</button><button class="call-button" data-action="dial-call" title="'+esc(dialCaption(phase))+'" aria-label="'+esc(dialCaption(phase))+'">'+ic("phone")+'</button><button class="icon-btn" data-action="dial-log" title="Log call" aria-label="Log call">'+ic("clipboard")+'</button></div><div class="dial-caption">'+esc(dialCaption(phase))+'</div><button class="btn dial-log-button" data-action="dial-log">'+ic("clipboard")+' Log call outcome</button><div class="call-privacy">'+ic("shield")+'<span>Confirm private caller ID in Crazytel trunk settings before calling. <button type="button" class="link-btn dial-external" data-action="dial-external">Use installed app instead '+ic("external")+'</button></span></div></div>'
 }
 function phonePage(){
  const calls=sortRecent(d("calls")),todayCalls=calls.filter(r=>r.date===today()),answered=todayCalls.filter(r=>r.status==="Answered").length;
@@ -661,6 +660,19 @@ function setPhoneAutoPaused(value,uid=state?.user?.id){
  if(!uid)return;try{if(value)localStorage.setItem("prevail-phone-auto-paused:"+uid,"1");else localStorage.removeItem("prevail-phone-auto-paused:"+uid)}catch{}
 }
 function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown"}
+function phoneAutoNotice(){
+ return ({
+  paused:"Automatic connection is paused. Click Connect to resume.",
+  "missing-config":"Saved connection not available in this deployment. Cloudflare secret and redeployment are required.",
+  "invalid-config":"Saved Cloudflare secret contains invalid values or placeholders. Update its UID and WebRTC password.",
+  "not-linked":"Saved Crazytel connection is not linked to this CRM user. Check the Firebase UID in the encrypted secret.",
+  "auth-denied":"Saved connection could not verify your CRM account. Sign in again or connect manually.",
+  "membership-denied":"Saved connection is not available for this CRM membership.",
+  "registration-failed":"Saved connection could not register with Crazytel. Check its WebRTC password.",
+  "unavailable":"Could not load the saved connection. Retry or connect manually.",
+  configured:"Automatic sign-in connection configured."
+ })[phoneAutoStatus]||""
+}
 async function restorePhoneConnection(manual=false){
  const uid=state?.user?.id;
  if(!uid||state.demo||solicitorPortal&&!portalAllowed())return false;
@@ -670,23 +682,27 @@ async function restorePhoneConnection(manual=false){
  if(phase==="registered"||phase==="reconnecting")return true;
  if(phase==="connecting")return false;
  const epoch=phoneAutoEpoch;
+ phoneAutoStatus="checking";
  const current=()=>epoch===phoneAutoEpoch&&state?.user?.id===uid;
  let credentials=null;
  const task=(async()=>{
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.7");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.8");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
-   if(!result?.configured||!result.credentials){phoneAutoStatus="not-configured";return false}
+   if(!result?.configured||!result.credentials){phoneAutoStatus=["missing-config","invalid-config","not-linked"].includes(result?.reason)?result.reason:"unavailable";return false}
    phoneAutoStatus="configured";credentials=result.credentials;
    const controller=await ensurePhone();
    if(!current())return false;
    await controller.connect(credentials);
    if(!current()){await controller.disconnect();return false}
    setPhoneAutoPaused(false,uid);return true
-  }catch{if(current()&&phoneAutoStatus!=="configured")phoneAutoStatus="unavailable";return false}
+  }catch(err){
+   if(current())phoneAutoStatus=phoneAutoStatus==="configured"?"registration-failed":err?.code==="PHONE_MEMBERSHIP_DENIED"?"membership-denied":["PHONE_AUTH_DENIED","PHONE_AUTH_REQUIRED"].includes(err?.code)?"auth-denied":"unavailable";
+   return false
+  }
   finally{credentials=null}
  })();
  phoneAutoTask=task;refreshPhoneUI();
@@ -700,6 +716,7 @@ function phoneStatusBlock(){
  const connected=snap.phase==="registered";
  let status="";
  if(snap.message&&!connected)status+='<div class="dial-handoff-note" role="status">'+ic("info")+esc(snap.message)+'</div>';
+ if(!connected&&["disconnected","error"].includes(snap.phase)&&phoneAutoNotice())status+='<div class="dial-auto-notice" role="status">'+esc(phoneAutoNotice())+'</div>';
  if(c){
   const title=c.state==="incoming"?"Incoming call":c.state==="active"?"Call connected":c.state==="ringing"?"Ringing…":c.state==="ending"?"Ending call…":c.state==="ended"?"Call ended":"Calling…";
   status+='<div class="browser-call-card"><div class="browser-call-head"><div><strong>'+esc(title)+'</strong><small>'+esc(c.contact||c.number||(c.direction==="Inbound"?"Incoming caller":"Unknown number"))+'</small></div><span class="browser-call-clock" id="browser-call-timer">'+esc(callClock(c.duration))+'</span></div>'+
@@ -714,7 +731,7 @@ function crazytelIntegrationContents(){
  const connected=phase==="registered", connecting=phase==="connecting", reconnecting=phase==="reconnecting", failed=phase==="error";
  const label=phonePhaseLabel(phase);
  const color=connected?"green":connecting||reconnecting?"gold":failed?"red":"gray";
- const automatic=phoneAutoStatus==="configured"?"Automatic sign-in connection configured.":phoneAutoStatus==="paused"?"Automatic sign-in connection paused on this browser.":phoneAutoStatus==="not-configured"?"Automatic sign-in not configured. Use the Cloudflare encrypted connection setup.":phoneAutoStatus==="unavailable"?"Saved connection unavailable; manual connection is available.":"";
+ const automatic=phoneAutoNotice();
  const description=connected?"Crazytel WebRTC registered. "+(phoneAutoStatus==="configured"?"Automatically connects after CRM sign-in.":"Automatically reconnects while this CRM tab is open. "+automatic):connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again.")+(automatic?" "+automatic:""):"Connect your Hybrid SIP trunk using its WebRTC credentials."+(automatic?" "+automatic:"");
  return ic("settings")+'<div class="record-main"><strong>Crazytel / VoIP</strong><small aria-live="polite">'+esc(description)+'</small></div><span role="status" class="pill '+color+'">'+esc(label)+'</span>'+button(connected||reconnecting?"Disconnect":connecting?"Connecting…":failed?"Retry":"Connect","phone-setup","phone","small",connecting||snap.active?"disabled":"");
 }
@@ -747,22 +764,21 @@ function phoneSetup(){
  if(!state||busy)return;const snap=phoneSnapshot();if(snap.active){toast("Finish your current call before changing connection settings.",true);return}
  if(snap.phase==="registered"||snap.phase==="reconnecting"){if(confirm("Disconnect the browser phone and pause automatic sign-in connection on this browser?")){setPhoneAutoPaused(true);phoneAutoStatus="paused";phoneController.disconnect().catch(()=>toast("Unable to disconnect. Refresh the page.",true))}return}
  if(snap.phase==="connecting"){toast("Crazytel connection is in progress.");return}
- if(phoneAutoStatus==="configured"||phoneAutoStatus==="paused"||phoneAutoPaused()){
-  const uid=state.user.id,epoch=phoneAutoEpoch;
-  void restorePhoneConnection(true).then(ok=>{if(!ok&&state?.user.id===uid&&epoch===phoneAutoEpoch&&!busy)showPhoneSetupForm()});return
- }
- showPhoneSetupForm()
+ // Always check the saved connection again when the user clicks Connect;
+ // a new Pages deployment may have made it available since startup.
+ const uid=state.user.id,epoch=phoneAutoEpoch;
+ void restorePhoneConnection(true).then(ok=>{if(!ok&&state?.user.id===uid&&epoch===phoneAutoEpoch&&!busy)showPhoneSetupForm()});
 }
 function showPhoneSetupForm(){
  if(!state||busy)return;
- const fields='<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><div class="section-note">Manual credentials are kept only in tab memory. To connect automatically after a restart, configure the encrypted Cloudflare secret CRAZYTEL_WEBRTC_CONFIG for this CRM user. <span class="hint">Your Firebase UID: <code>'+esc(state.user.id)+'</code></span> Confirm private caller ID before calling.</div>';
+ const fields=(phoneAutoNotice()&&phoneAutoStatus!=="configured"?'<div class="section-note" role="status">'+esc(phoneAutoNotice())+'</div>':"")+'<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><div class="section-note">Manual credentials are kept only in tab memory. To connect automatically after a restart, configure the encrypted Cloudflare secret CRAZYTEL_WEBRTC_CONFIG for this CRM user. <span class="hint">Your Firebase UID: <code>'+esc(state.user.id)+'</code></span> Confirm private caller ID before calling.</div>';
  openOverlay("Connect Crazytel","Browser-based business calling",fields,cancel()+submit("Connect phone"),true,true,"phone");
  const setupForm=$("#dialog-form");setupForm.setAttribute("autocomplete","off");$$("input[type=password]",setupForm).forEach(input=>input.setAttribute("autocomplete","new-password"));
  $("#dialog-form").addEventListener("submit",async e=>{
   e.preventDefault();if(busy)return;const form=e.target,account=state?.user.id;let credentials=formObject(form);setBusy(true);
   try{const controller=await ensurePhone();if(state?.user.id!==account)throw Error("Your CRM session changed. Sign in again.");
    await controller.connect(credentials);form.reset();credentials=null;if(state?.user.id!==account){await controller.disconnect();return}
-   setPhoneAutoPaused(false,account);closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast("Crazytel registered. Browser calling is ready.")
+   setPhoneAutoPaused(false,account);closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast(phoneAutoStatus==="configured"?"Crazytel registered. Browser calling is ready.":"Crazytel connected for this tab. "+(phoneAutoNotice()||"Automatic restart requires saved credentials."))
   }catch(err){if(state?.user.id===account){errorMessage(err.message);setBusy(false)}}
   finally{credentials=null}
  });
@@ -818,12 +834,15 @@ function syncDialer(){
  if(!state||solicitorPortal&&!portalAllowed()){clearTimeout(dialClosingTimer);dialClosingTimer=null;dialPanel.innerHTML="";return}
  if(!dialPanelOpen){if(dialClosingTimer===null)dialPanel.innerHTML="";return}
  const previous=$(".floating-dialer",dialPanel),entering=!previous||dialClosingTimer!==null;
+ const focused=previous?.contains(document.activeElement)&&document.activeElement?.classList.contains("dial-contact-input")?document.activeElement:null;
+ const caret=focused?[focused.selectionStart,focused.selectionEnd]:null;
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  const snap=phoneSnapshot(),label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
  const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
  dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
  positionFloatingDialer();
- if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
+ if(caret&&!snap.active&&!dialMinimized){const input=$(".dial-contact-input",dialPanel);if(input){input.focus({preventScroll:true});input.setSelectionRange(...caret)}}
+ if(snap.active)$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
 }
 function toggleGlobalDialer(){
  if(!state||busy)return;
@@ -842,6 +861,70 @@ function dialer(name,number){
  if(name!==undefined&&!phoneSnapshot().active){dialContact=name;dialValue=number||"";dialLaunched=false}
  dialPanelOpen=true;dialMinimized=false;syncDialer();syncDialInputs();
  $(".dial-number-input",dialPanel)?.focus({preventScroll:true});
+}
+function dialSearchText(value){return String(value||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")}
+function dialSearchDigits(value){return String(value||"").replace(/\D/g,"")}
+function dialNumberVariants(value){
+ const p=dialSearchDigits(value);if(!p)return [];
+ return [p,...(p.startsWith("61")?["0"+p.slice(2)]:p.startsWith("0")?["61"+p.slice(1)]:[])]
+}
+function dialContactMatches(query=""){
+ const q=dialSearchText(query),digits=/^[+\d\s().-]+$/.test(q)?dialSearchDigits(q):"";
+ const candidates=new Map();
+ for(const [kind,label] of [["contacts","Contact"],["leads","Lead"]]){
+  for(const record of d(kind)){
+   const name=String(record.name||"").trim();if(!name)continue;
+   const phone=String(record.phone||"").trim(),email=String(record.email||"").trim();
+   const key=dialSearchText(name)+"|"+(dialNumberVariants(phone).sort()[0]||"");
+   if(!candidates.has(key))candidates.set(key,{name,phone,email,label});
+  }
+ }
+ const values=[...candidates.values()],withPhone=new Set(values.filter(c=>c.phone).map(c=>dialSearchText(c.name)));
+ const all=values.filter(c=>c.phone||!withPhone.has(dialSearchText(c.name)));
+ return all.map(c=>{const n=dialSearchText(c.name),email=dialSearchText(c.email),numbers=dialNumberVariants(c.phone);
+ const rank=!q?1:n===q?6:n.startsWith(q)?5:digits&&numbers.some(v=>v.startsWith(digits))?4:n.includes(q)?3:digits&&numbers.some(v=>v.includes(digits))?2:email.includes(q)?1:0;
+ return {...c,rank}
+ }).filter(c=>c.rank>0).sort((a,b)=>b.rank-a.rank||Number(Boolean(b.phone))-Number(Boolean(a.phone))||a.name.localeCompare(b.name)).slice(0,8)
+}
+function closeDialContactResults(root){
+ const field=root?.classList?.contains("dial-contact-field")?root:root?.closest?.(".dial-contact-field");if(!field)return;
+ const input=$(".dial-contact-input",field),list=$(".dial-contact-results",field);
+ if(list){list.hidden=true;list.innerHTML=""}
+ if(input){input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant")}
+}
+function showDialContactResults(input){
+ if(!state||!input||input.disabled||phoneSnapshot().active)return;
+ const field=input.closest(".dial-contact-field"),list=field&&$(".dial-contact-results",field);if(!list)return;
+ $$(".dial-contact-field").forEach(other=>{if(other!==field)closeDialContactResults(other)});
+ const matches=dialContactMatches(input.value);
+ list.innerHTML=matches.length?matches.map((c,i)=>'<button type="button" tabindex="-1" role="option" aria-selected="false" id="'+esc(list.id+"-"+i)+'" class="dial-contact-option" data-action="dial-contact-select" data-contact-name="'+esc(c.name)+'" data-contact-phone="'+esc(c.phone)+'"><span class="dial-contact-avatar">'+esc(initials(c.name))+'</span><span class="dial-contact-result-text"><strong>'+esc(c.name)+'</strong><small>'+esc(c.phone||c.email||"No phone recorded")+'</small></span><span class="dial-contact-kind">'+esc(c.label)+'</span></button>').join(""):'<div class="dial-contact-empty">No matching contacts</div>';
+ list.hidden=false;input.setAttribute("aria-expanded","true");input.removeAttribute("aria-activedescendant")
+}
+function selectDialContact(option){
+ if(!state||phoneSnapshot().active)return;
+ const name=option.dataset.contactName,phone=option.dataset.contactPhone||"";if(!name)return;
+ const root=dialRoot(option);
+ dialContact=name;dialValue=phone;dialLaunched=false;syncDialInputs();
+ $$(".dial-contact-field").forEach(closeDialContactResults);
+ if(root)$(".dial-number-input",root)?.focus({preventScroll:true});
+}
+function dialContactKeydown(e){
+ const input=e.target;if(!input?.classList?.contains("dial-contact-input"))return false;
+ const field=input.closest(".dial-contact-field"),list=field&&$(".dial-contact-results",field);if(!list)return false;
+ if(e.key==="Escape"&&!list.hidden){e.preventDefault();closeDialContactResults(field);return true}
+ if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+  e.preventDefault();if(list.hidden)showDialContactResults(input);
+  const rows=$$(".dial-contact-option",list);if(!rows.length)return true;
+  let i=rows.findIndex(row=>row.getAttribute("aria-selected")==="true");
+  i=i<0?(e.key==="ArrowDown"?0:rows.length-1):(i+(e.key==="ArrowDown"?1:-1)+rows.length)%rows.length;
+  rows.forEach((row,j)=>row.setAttribute("aria-selected",String(i===j)));
+  input.setAttribute("aria-activedescendant",rows[i].id);rows[i].scrollIntoView({block:"nearest"});return true
+ }
+ if(e.key==="Enter"&&!list.hidden){
+  const selected=$('[aria-selected="true"]',list)||$(".dial-contact-option",list);
+  if(selected){e.preventDefault();selectDialContact(selected);return true}
+ }
+ return false
 }
 function dialRoot(el){return el?.closest(".dial-controls")||$(".dial-controls",dialPanel)||$(".dial-controls",app)}
 function dialInput(el){const root=dialRoot(el);return root?$(".dial-number-input",root):null}
@@ -863,6 +946,7 @@ function exportCSV(kind){
 }
 function newUser(){const firebase=state.authProvider==="firebase";const fields=[F("name","Full name","text",true),F("email","Email address","email",true),F("role","Role","select",true,["Owner","Solicitor","Staff"]),firebase?F("firebase_uid","Firebase user UID","text",true):F("password","Temporary password (14+ characters)","password",true)];openOverlay("Add team member","Only invite authorised staff.",'<div class="form-grid">'+fields.map(f=>field(f,f.key==="role"?"Staff":"")).join("")+'</div><div class="section-note">'+(firebase?"Create the user in Firebase Authentication first, then paste the exact UID and email. ":"")+'All active team members can access CRM records. Owners also manage users and settings.</div>',cancel()+submit("Add user"),true,true);$("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("users","POST",formObject(e.target));await refresh();closeOverlay();render();fetchOwnerData();directoryReady=false;toast("Team member created")}catch(e){errorMessage(e.message);setBusy(false)}})}
 document.addEventListener("click",async e=>{
+ if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults);
  handleDialerOutsideClick(e);
  const el=e.target.closest("[data-action]");if(!el){if(e.target.dataset.backdrop==="true")dismissOverlay();return}
  const {action,kind,id}=el.dataset;
@@ -914,6 +998,7 @@ document.addEventListener("click",async e=>{
  case "dialer":dialer();break;
  case "dial-minimize":dialMinimized=!dialMinimized;syncDialer();break;
  case "dial-close":closeFloatingDialer();break;
+ case "dial-contact-select":selectDialContact(el);break;
  case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
  case "phone-setup":phoneSetup();break;
  case "phone-answer":await phoneController?.answer();break;
@@ -939,9 +1024,11 @@ document.addEventListener("click",async e=>{
  }
  }catch(err){errorMessage(err.message)}
 });
-document.addEventListener("input",e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;const p=person(dialContact);if(p.phone)dialValue=p.phone;else if(old!==dialContact&&person(old).phone===dialValue)dialValue="";dialLaunched=false;syncDialInputs(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("input",e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("change",async e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay();else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
+document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
+document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
+document.addEventListener("keydown",e=>{if(dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay();else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
 document.addEventListener("dragstart",e=>{const c=e.target.closest(".lead-card");if(c){dragId=c.dataset.id;e.dataTransfer.setData("text/plain",dragId);e.dataTransfer.effectAllowed="move"}});
 document.addEventListener("dragover",e=>{const stage=e.target.closest(".stage");if(stage&&dragId){e.preventDefault();stage.classList.add("dragover")}});
 document.addEventListener("dragleave",e=>{const stage=e.target.closest(".stage");if(stage&&!stage.contains(e.relatedTarget))stage.classList.remove("dragover")});

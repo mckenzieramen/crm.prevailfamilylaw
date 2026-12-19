@@ -73,38 +73,43 @@ function jwtClaims(token){
  }catch{return null}
 }
 function phoneConfig(raw){
- if(typeof raw!=="string"||!raw)return null;
+ if(typeof raw!=="string"||!raw.trim())return {reason:"missing-config"};
  try{
   const x=JSON.parse(raw);
-  if(!x||!idPattern.test(x.uid||"")||typeof x.username!=="string"||!/^[A-Za-z0-9_.-]{1,80}$/.test(x.username)||typeof x.password!=="string"||!x.password||x.password.length>512)return null;
+  const uid=typeof x?.uid==="string"?x.uid.trim():"";
+  const username=typeof x?.username==="string"?x.username.trim().replace(/^sip:/i,"").replace(/@hybrid\.sip\.crazytel\.net\.au$/i,""):"";
+  const password=x?.password;
+  if(!idPattern.test(uid)||!username||!/^[A-Za-z0-9_.-]{1,80}$/.test(username)||typeof password!=="string"||!password||password.length>512||
+   /^(REPLACE_WITH_YOUR_FIREBASE_UID|ILAGAY_ANG_FIREBASE_UID|FIREBASE_USER_UID|FIREBASE_UID)$/i.test(uid)||
+   /^(REPLACE_WITH_YOUR_WEBRTC_PASSWORD|ILAGAY_ANG_WEBRTC_PASSWORD|WEBRTC_PASSWORD)$/i.test(password))return {reason:"invalid-config"};
   const tu=x.turnUsername??"",tp=x.turnPassword??"";
-  if(typeof tu!=="string"||typeof tp!=="string"||tu.length>512||tp.length>512||Boolean(tu)!==Boolean(tp))return null;
-  return {uid:x.uid,username:x.username,password:x.password,turnUsername:tu,turnPassword:tp}
- }catch{return null}
+  if(typeof tu!=="string"||typeof tp!=="string"||tu.length>512||tp.length>512||Boolean(tu)!==Boolean(tp))return {reason:"invalid-config"};
+  return {uid,username,password,turnUsername:tu,turnPassword:tp}
+ }catch{return {reason:"invalid-config"}}
 }
+const phoneDenied=(code,status)=>phoneReply({configured:false,error:{status:code}},status);
 async function phoneCredentials(request,url,env){
  const authorization=request.headers.get("Authorization")||"";
- if(!/^Bearer [A-Za-z0-9_.-]{20,16000}$/.test(authorization))return phoneReply({configured:false},401);
- // Claims are untrusted until Firebase has validated the exact token.
+ if(!/^Bearer [A-Za-z0-9_.-]{20,16000}$/.test(authorization))return phoneDenied("PHONE_AUTH_REQUIRED",401);
  const token=authorization.slice(7),claims=jwtClaims(token),now=Math.floor(Date.now()/1000);
- if(!claims||claims.aud!==firebaseConfig.projectId||claims.iss!=="https://securetoken.google.com/"+firebaseConfig.projectId||!idPattern.test(claims.sub||"")||!Number.isFinite(claims.exp)||claims.exp<=now||!Number.isFinite(claims.auth_time)||claims.auth_time>now+60)return phoneReply({configured:false},403);
- const config=phoneConfig(env?.CRAZYTEL_WEBRTC_CONFIG);
- // Fail closed. Absence of a binding never causes a credential prompt at boot.
- if(!config||config.uid!==claims.sub)return phoneReply({configured:false});
+ if(!claims||claims.aud!==firebaseConfig.projectId||claims.iss!=="https://securetoken.google.com/"+firebaseConfig.projectId||!idPattern.test(claims.sub||"")||!Number.isFinite(claims.exp)||claims.exp<=now||!Number.isFinite(claims.auth_time)||claims.auth_time>now+60)return phoneDenied("PHONE_AUTH_REQUIRED",403);
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
   const outgoing={Accept:"application/json",Referer:url.origin+"/","Cache-Control":"no-store, no-cache",Pragma:"no-cache"};
   const lookup=await upstreamFetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+publicKey,"POST",{...outgoing,"Content-Type":"application/json"},JSON.stringify({idToken:token}),controller.signal);
-  if(!lookup.ok)return phoneReply({configured:false},lookup.status>=500?502:403);
+  if(!lookup.ok)return phoneDenied(lookup.status>=500?"PHONE_AUTH_UNAVAILABLE":"PHONE_AUTH_DENIED",lookup.status>=500?502:403);
   const account=(await lookup.json())?.users?.[0];
-  if(!account||account.disabled===true||account.localId!==config.uid||account.localId!==claims.sub||!account.email||account.email!==claims.email||(account.validSince&&Number(account.validSince)>claims.auth_time))return phoneReply({configured:false},403);
-  // Use the same verified ID token to check the live CRM membership document.
+  if(!account||account.disabled===true||account.localId!==claims.sub||!account.email||account.email!==claims.email||(account.validSince&&Number(account.validSince)>claims.auth_time))return phoneDenied("PHONE_AUTH_DENIED",403);
   const profile=await upstreamFetch(firestoreRoot+"/users/"+encodeURIComponent(account.localId),"GET",{...outgoing,Authorization:authorization},undefined,controller.signal);
-  if(!profile.ok)return phoneReply({configured:false},profile.status>=500?502:403);
+  if(!profile.ok)return phoneDenied(profile.status>=500?"PHONE_AUTH_UNAVAILABLE":"PHONE_MEMBERSHIP_DENIED",profile.status>=500?502:403);
   const fields=(await profile.json())?.fields;
-  if(fields?.Active?.booleanValue!==true||(fields.Email&&fields.Email.stringValue!==account.email))return phoneReply({configured:false},403);
+  if(fields?.Active?.booleanValue!==true||(fields.Email&&fields.Email.stringValue!==account.email))return phoneDenied("PHONE_MEMBERSHIP_DENIED",403);
+  // Disclose only non-secret configuration diagnostics to verified active CRM members.
+  const config=phoneConfig(env?.CRAZYTEL_WEBRTC_CONFIG);
+  if(config.reason)return phoneReply({configured:false,reason:config.reason});
+  if(config.uid!==account.localId)return phoneReply({configured:false,reason:"not-linked"});
   return phoneReply({configured:true,credentials:{username:config.username,password:config.password,turnUsername:config.turnUsername,turnPassword:config.turnPassword}})
- }catch{return phoneReply({configured:false},502)}
+ }catch{return phoneDenied("PHONE_AUTH_UNAVAILABLE",502)}
  finally{clearTimeout(timer)}
 }
 export async function onRequest({request,env}){
