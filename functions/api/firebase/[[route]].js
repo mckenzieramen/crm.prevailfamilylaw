@@ -62,12 +62,58 @@ function route(url,method){
  }
  return null
 }
-export async function onRequest({request}){
+// Return account-specific WebRTC credentials only to the explicitly configured,
+// active Firebase user. The Cloudflare encrypted secret is never logged or sent
+// to any other account. No client-supplied UID is accepted.
+const phoneReply=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{...headers,"Vary":"Authorization"}});
+function jwtClaims(token){
+ try{const parts=token.split(".");if(parts.length!==3)return null;
+  const b64=parts[1].replace(/-/g,"+").replace(/_/g,"/");
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64),c=>c.charCodeAt(0))))
+ }catch{return null}
+}
+function phoneConfig(raw){
+ if(typeof raw!=="string"||!raw)return null;
+ try{
+  const x=JSON.parse(raw);
+  if(!x||!idPattern.test(x.uid||"")||typeof x.username!=="string"||!/^[A-Za-z0-9_.-]{1,80}$/.test(x.username)||typeof x.password!=="string"||!x.password||x.password.length>512)return null;
+  const tu=x.turnUsername??"",tp=x.turnPassword??"";
+  if(typeof tu!=="string"||typeof tp!=="string"||tu.length>512||tp.length>512||Boolean(tu)!==Boolean(tp))return null;
+  return {uid:x.uid,username:x.username,password:x.password,turnUsername:tu,turnPassword:tp}
+ }catch{return null}
+}
+async function phoneCredentials(request,url,env){
+ const authorization=request.headers.get("Authorization")||"";
+ if(!/^Bearer [A-Za-z0-9_.-]{20,16000}$/.test(authorization))return phoneReply({configured:false},401);
+ // Claims are untrusted until Firebase has validated the exact token.
+ const token=authorization.slice(7),claims=jwtClaims(token),now=Math.floor(Date.now()/1000);
+ if(!claims||claims.aud!==firebaseConfig.projectId||claims.iss!=="https://securetoken.google.com/"+firebaseConfig.projectId||!idPattern.test(claims.sub||"")||!Number.isFinite(claims.exp)||claims.exp<=now||!Number.isFinite(claims.auth_time)||claims.auth_time>now+60)return phoneReply({configured:false},403);
+ const config=phoneConfig(env?.CRAZYTEL_WEBRTC_CONFIG);
+ // Fail closed. Absence of a binding never causes a credential prompt at boot.
+ if(!config||config.uid!==claims.sub)return phoneReply({configured:false});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ try{
+  const outgoing={Accept:"application/json",Referer:url.origin+"/","Cache-Control":"no-store, no-cache",Pragma:"no-cache"};
+  const lookup=await upstreamFetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+publicKey,"POST",{...outgoing,"Content-Type":"application/json"},JSON.stringify({idToken:token}),controller.signal);
+  if(!lookup.ok)return phoneReply({configured:false},lookup.status>=500?502:403);
+  const account=(await lookup.json())?.users?.[0];
+  if(!account||account.disabled===true||account.localId!==config.uid||account.localId!==claims.sub||!account.email||account.email!==claims.email||(account.validSince&&Number(account.validSince)>claims.auth_time))return phoneReply({configured:false},403);
+  // Use the same verified ID token to check the live CRM membership document.
+  const profile=await upstreamFetch(firestoreRoot+"/users/"+encodeURIComponent(account.localId),"GET",{...outgoing,Authorization:authorization},undefined,controller.signal);
+  if(!profile.ok)return phoneReply({configured:false},profile.status>=500?502:403);
+  const fields=(await profile.json())?.fields;
+  if(fields?.Active?.booleanValue!==true||(fields.Email&&fields.Email.stringValue!==account.email))return phoneReply({configured:false},403);
+  return phoneReply({configured:true,credentials:{username:config.username,password:config.password,turnUsername:config.turnUsername,turnPassword:config.turnPassword}})
+ }catch{return phoneReply({configured:false},502)}
+ finally{clearTimeout(timer)}
+}
+export async function onRequest({request,env}){
  const url=new URL(request.url),method=request.method;
  // Browser clients must use their own Pages origin; no CORS surface is exposed.
  const origin=request.headers.get("Origin");
  if((origin&&origin!==url.origin)||request.headers.get("Sec-Fetch-Site")==="cross-site")return reply("Origin denied.",403);
  if(url.pathname===originPath+"health"&&method==="GET")return health(url);
+ if(url.pathname===originPath+"phone-credentials"&&method==="GET")return phoneCredentials(request,url,env);
  const target=route(url,method);if(!target)return reply("Restricted route.",404);
  const outgoing={Accept:"application/json",Referer:url.origin+"/","Cache-Control":"no-store, no-cache",Pragma:"no-cache"};
  if(target.auth){

@@ -78,3 +78,23 @@ Fixed Crazytel WSS endpoint: wss://hybrid.sip.crazytel.net.au:8443. ICE relay ho
 ## Version 5.3.1 — Separate solicitor workspace
 
 The main CRM sidebar no longer contains a Solicitor Desk item. The dedicated `/solicitor/` route opens an Overview with lead and task totals and recent records. Use Leads or Tasks to review submissions, and Add lead or Assign task to open the focused entry form. Existing Firebase permissions, records, and Crazytel calling features are unchanged. Owner and Solicitor accounts retain access to the separate portal.
+
+## Version 5.4.7 — Automatic Crazytel registration after CRM sign-in
+
+Manual SIP credentials still live only in the current browser tab. To enable automatic registration after a reload or browser restart for one firm-approved CRM account, an administrator must provision an encrypted Cloudflare Pages secret:
+
+1. Find the intended user's exact Firebase UID in the CRM Connect Crazytel dialog or Firebase Authentication.
+2. In Cloudflare Workers & Pages → the CRM Pages project → Settings → Variables and Secrets → Add, select the Production environment and the **Secret / encrypted** type.
+3. Name the secret `CRAZYTEL_WEBRTC_CONFIG`. Enter the following JSON, replacing all placeholders locally in Cloudflare (never send the real password in chat or commit it):
+
+    ```json
+    {"uid":"FIREBASE_USER_UID","username":"HybridTrunkUsername","password":"WEBRTC_PASSWORD"}
+    ```
+
+   Use the separate WebRTC password from Crazytel. Optional `turnUsername` and `turnPassword` are a matched pair only if Crazytel provides them. Save and redeploy the Pages project. Use a dedicated authorized SIP trunk and one browser client at a time; no automatic outbound call is placed.
+
+4. Refresh the CRM and sign in if required. The server verifies Firebase's ID token using Identity Toolkit and checks current Active membership in Firestore; only the exact configured UID receives the SIP credentials over HTTPS with no-store cache headers. The browser holds them in memory to register directly with Crazytel. This is not an always-on server-side SIP gateway; the phone cannot receive calls through a closed browser.
+
+Manual disconnect pauses auto-registration on this browser (only a non-secret preference is stored in localStorage); clicking Connect again resumes. Logout terminates the current SIP client and the next authorized sign-in can auto-register. Remove the encrypted secret or rotate the WebRTC password in Crazytel to revoke the saved configuration. If missing, invalid or denied, manual connection remains available. No changes to existing Firestore Security Rules are required.
+
+The encrypted secret is not in the repository, and configuration must be completed in Cloudflare before this feature can register an actual account. The endpoint never logs credentials, and never returns them to an unconfigured or inactive membership. Like any browser-based SIP client, the active authorized browser must receive the WebRTC password in memory; it is not a backend media proxy.

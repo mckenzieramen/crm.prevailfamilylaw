@@ -3,7 +3,7 @@
 import {SCHEMA,CFG} from "./schema.js?v=5.4.0";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.4.0";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession} from "./firebase-rest.js";
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials} from "./firebase-rest.js";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
@@ -162,6 +162,7 @@ export async function request(path,method="GET",p=null){
   if(path==="login"&&method==="POST"){cachedUser=null;dataCache=null;await signIn(p.email,p.password);return {ok:true}}
   if(path==="logout"&&method==="POST"){logout();cachedUser=null;dataCache=null;return {ok:true}}
   if(path==="state")return await state();
+  if(path==="phone-credentials"&&method==="GET")return await savedPhoneCredentials();
   if(path==="owner-state")return await ownerState();
   if(path==="team-directory")return await teamDirectory();
   const u=await current();

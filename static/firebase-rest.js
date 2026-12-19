@@ -39,6 +39,7 @@ function validateSession(s){
 // When hosted online, use the same-origin, allowlisted Firebase relay.
 // Local tests can still exercise the official REST endpoint directly.
 export function relayURL(url){
+ if(url==="phone-credentials")return "/api/firebase/phone-credentials";
  const hosted=typeof location!=="undefined"&&location.protocol==="https:"&&!["localhost","127.0.0.1"].includes(location.hostname);
  if(!hosted)return url;
  if(url.startsWith(AUTH_URL)){
@@ -98,6 +99,10 @@ export async function authUser(){
  readSession();if(!session?.refreshToken)fail("Please sign in.",{status:401,stage:"auth"});
  if(!session.idToken||session.expiresAt-Date.now()<90000)await refresh();
  return {uid:session.uid,email:session.email}
+}
+export async function savedPhoneCredentials(){
+ await authUser();
+ return http("phone-credentials",{headers:{Authorization:"Bearer "+session.idToken},stage:"phone setup",signalTimeout:20000});
 }
 async function firestore(path,opts={}){
  await authUser();

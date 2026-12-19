@@ -68,6 +68,7 @@ let state=null,page="dashboard",filters={},pages={},leadView="table",calendarVie
 let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
+let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown";
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
@@ -81,7 +82,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.0");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.7");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -596,7 +597,7 @@ function landingPage(){
 }
 function startWorkspace(){
  if(!solicitorPortal&&portalAllowed()&&(state.user.role==="Solicitor"||location.hash==="#solicitor-desk")){location.replace("/solicitor/");return}
- page=landingPage();if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData()
+ page=landingPage();if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData();void restorePhoneConnection()
 }
 function navActive(){
  $$(".nav [data-page]").forEach(el=>{el.classList.toggle("active",el.dataset.page===page);if(el.dataset.page===page)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")});
@@ -649,7 +650,48 @@ function renderLogin(demoFlag=false,setup="",hasSession=false){
 }
 function notifications(){let tasks=d("tasks").filter(t=>!doneTask(t)&&t.date<=today()).sort((a,b)=>a.date.localeCompare(b.date)),calls=d("calls").filter(c=>c.next_followup&&c.next_followup<=today());openOverlay("Notifications","Due today or overdue · Sydney timezone",'<h3>Outstanding tasks</h3>'+rowList("tasks",tasks,t=>t.title,t=>t.contact+" · "+fmtDate(t.date),"priority")+'<h3 style="margin-top:26px">Callback reminders</h3>'+rowList("calls",calls,c=>c.contact,c=>fmtDate(c.next_followup),"status"),button("Close","close"),false,true)}
 function globalSearch(){openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).flatMap(k=>d(k).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))).map(r=>({k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
-function phoneSnapshot(){return phoneController?.snapshot()||{phase:"disconnected",message:"",call:null,active:false}}
+function phoneSnapshot(){
+ const snap=phoneController?.snapshot()||{phase:"disconnected",message:"",call:null,active:false};
+ return phoneAutoTask&&snap.phase==="disconnected"?{...snap,phase:"connecting",message:"Checking saved Crazytel connection…"}:snap
+}
+function phoneAutoPaused(uid=state?.user?.id){
+ try{return !!uid&&localStorage.getItem("prevail-phone-auto-paused:"+uid)==="1"}catch{return false}
+}
+function setPhoneAutoPaused(value,uid=state?.user?.id){
+ if(!uid)return;try{if(value)localStorage.setItem("prevail-phone-auto-paused:"+uid,"1");else localStorage.removeItem("prevail-phone-auto-paused:"+uid)}catch{}
+}
+function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown"}
+async function restorePhoneConnection(manual=false){
+ const uid=state?.user?.id;
+ if(!uid||state.demo||solicitorPortal&&!portalAllowed())return false;
+ if(!manual&&phoneAutoPaused(uid)){phoneAutoStatus="paused";refreshPhoneUI();return false}
+ if(phoneAutoTask)return phoneAutoTask;
+ const phase=phoneController?.snapshot()?.phase;
+ if(phase==="registered"||phase==="reconnecting")return true;
+ if(phase==="connecting")return false;
+ const epoch=phoneAutoEpoch;
+ const current=()=>epoch===phoneAutoEpoch&&state?.user?.id===uid;
+ let credentials=null;
+ const task=(async()=>{
+  try{
+   // Fetch only during authenticated startup, using the current Firebase ID token.
+   // The server verifies the account and returns credentials solely to that UID.
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.7");
+   const result=await (await firebaseModule).request("phone-credentials","GET");
+   if(!current())return false;
+   if(!result?.configured||!result.credentials){phoneAutoStatus="not-configured";return false}
+   phoneAutoStatus="configured";credentials=result.credentials;
+   const controller=await ensurePhone();
+   if(!current())return false;
+   await controller.connect(credentials);
+   if(!current()){await controller.disconnect();return false}
+   setPhoneAutoPaused(false,uid);return true
+  }catch{if(current()&&phoneAutoStatus!=="configured")phoneAutoStatus="unavailable";return false}
+  finally{credentials=null}
+ })();
+ phoneAutoTask=task;refreshPhoneUI();
+ try{return await task}finally{if(phoneAutoTask===task){phoneAutoTask=null;if(current())refreshPhoneUI()}}
+}
 function phonePhaseLabel(phase){return ({registered:"Connected",connecting:"Connecting…",reconnecting:"Reconnecting…",error:"Connection failed",disconnected:"Not connected"})[phase]||"Not connected"}
 function dialCaption(phase){return phase==="registered"?"Call in browser":phase==="reconnecting"?"Crazytel reconnecting automatically…":phase==="connecting"?"Connecting to Crazytel…":"Connect Crazytel first"}
 function callClock(seconds){const n=Math.max(0,Number(seconds)||0);return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
@@ -672,7 +714,8 @@ function crazytelIntegrationContents(){
  const connected=phase==="registered", connecting=phase==="connecting", reconnecting=phase==="reconnecting", failed=phase==="error";
  const label=phonePhaseLabel(phase);
  const color=connected?"green":connecting||reconnecting?"gold":failed?"red":"gray";
- const description=connected?"Crazytel WebRTC registered. Automatically reconnects while this CRM tab is open.":connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again."):"Connect your Hybrid SIP trunk using its WebRTC credentials. Caller ID privacy is configured at Crazytel.";
+ const automatic=phoneAutoStatus==="configured"?"Automatic sign-in connection configured.":phoneAutoStatus==="paused"?"Automatic sign-in connection paused on this browser.":phoneAutoStatus==="not-configured"?"Automatic sign-in not configured. Use the Cloudflare encrypted connection setup.":phoneAutoStatus==="unavailable"?"Saved connection unavailable; manual connection is available.":"";
+ const description=connected?"Crazytel WebRTC registered. "+(phoneAutoStatus==="configured"?"Automatically connects after CRM sign-in.":"Automatically reconnects while this CRM tab is open. "+automatic):connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again.")+(automatic?" "+automatic:""):"Connect your Hybrid SIP trunk using its WebRTC credentials."+(automatic?" "+automatic:"");
  return ic("settings")+'<div class="record-main"><strong>Crazytel / VoIP</strong><small aria-live="polite">'+esc(description)+'</small></div><span role="status" class="pill '+color+'">'+esc(label)+'</span>'+button(connected||reconnecting?"Disconnect":connecting?"Connecting…":failed?"Retry":"Connect","phone-setup","phone","small",connecting||snap.active?"disabled":"");
 }
 function refreshPhoneUI(){
@@ -692,29 +735,40 @@ function refreshPhoneUI(){
 async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
+ const epoch=phoneAutoEpoch;
  if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.4.5"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
- try{phoneController=await phoneLoading;if(!phoneTimer)phoneTimer=setInterval(()=>{const el=$("#browser-call-timer");if(el)el.textContent=callClock(phoneSnapshot().call?.duration)},1000);return phoneController}finally{phoneLoading=null}
+ const loading=phoneLoading;
+ try{const controller=await loading;if(epoch!==phoneAutoEpoch)throw Error("Your CRM session changed. Sign in again.");phoneController=controller;if(!phoneTimer)phoneTimer=setInterval(()=>{const el=$("#browser-call-timer");if(el)el.textContent=callClock(phoneSnapshot().call?.duration)},1000);return phoneController}finally{if(phoneLoading===loading)phoneLoading=null}
 }
 function phoneSetup(){
  if(!state||busy)return;const snap=phoneSnapshot();if(snap.active){toast("Finish your current call before changing connection settings.",true);return}
- if(snap.phase==="registered"||snap.phase==="reconnecting"){if(confirm("Disconnect the browser phone and stop automatic reconnection?"))phoneController.disconnect().catch(()=>toast("Unable to disconnect. Refresh the page.",true));return}
+ if(snap.phase==="registered"||snap.phase==="reconnecting"){if(confirm("Disconnect the browser phone and pause automatic sign-in connection on this browser?")){setPhoneAutoPaused(true);phoneAutoStatus="paused";phoneController.disconnect().catch(()=>toast("Unable to disconnect. Refresh the page.",true))}return}
  if(snap.phase==="connecting"){toast("Crazytel connection is in progress.");return}
- const fields='<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><div class="section-note">Automatic reconnection keeps your phone connected while this CRM tab stays open. Credentials are kept only in tab memory, not Firebase or GitHub. Refreshing or closing the tab requires signing in to Crazytel again. Confirm private caller ID before calling.</div>';
+ if(phoneAutoStatus==="configured"||phoneAutoStatus==="paused"||phoneAutoPaused()){
+  const uid=state.user.id,epoch=phoneAutoEpoch;
+  void restorePhoneConnection(true).then(ok=>{if(!ok&&state?.user.id===uid&&epoch===phoneAutoEpoch&&!busy)showPhoneSetupForm()});return
+ }
+ showPhoneSetupForm()
+}
+function showPhoneSetupForm(){
+ if(!state||busy)return;
+ const fields='<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><div class="section-note">Manual credentials are kept only in tab memory. To connect automatically after a restart, configure the encrypted Cloudflare secret CRAZYTEL_WEBRTC_CONFIG for this CRM user. <span class="hint">Your Firebase UID: <code>'+esc(state.user.id)+'</code></span> Confirm private caller ID before calling.</div>';
  openOverlay("Connect Crazytel","Browser-based business calling",fields,cancel()+submit("Connect phone"),true,true,"phone");
  const setupForm=$("#dialog-form");setupForm.setAttribute("autocomplete","off");$$("input[type=password]",setupForm).forEach(input=>input.setAttribute("autocomplete","new-password"));
  $("#dialog-form").addEventListener("submit",async e=>{
   e.preventDefault();if(busy)return;const form=e.target,account=state?.user.id;let credentials=formObject(form);setBusy(true);
   try{const controller=await ensurePhone();if(state?.user.id!==account)throw Error("Your CRM session changed. Sign in again.");
    await controller.connect(credentials);form.reset();credentials=null;if(state?.user.id!==account){await controller.disconnect();return}
-   closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast("Crazytel registered. Browser calling is ready.")
+   setPhoneAutoPaused(false,account);closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast("Crazytel registered. Browser calling is ready.")
   }catch(err){if(state?.user.id===account){errorMessage(err.message);setBusy(false)}}
   finally{credentials=null}
  });
 }
 function resetDialer(){
+ cancelPhoneRestore();phoneLoading=null;
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  dialPanelOpen=false;dialMinimized=false;dialLaunched=false;dialContact="";dialValue="";
  if(phoneTimer){clearInterval(phoneTimer);phoneTimer=null}
@@ -878,7 +932,7 @@ document.addEventListener("click",async e=>{
  case "send-email":{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
- case "logout":if(busy||!discardDesk())break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;await phoneController?.disconnect();await api("logout","POST",{});directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
+ case "logout":if(busy||!discardDesk())break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;cancelPhoneRestore();await phoneController?.disconnect();await api("logout","POST",{});directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
  case "retry-workspace":{el.disabled=true;el.textContent="Loading workspace…";try{await refresh();startWorkspace()}catch(e){const error=$("#login-error");if(error){error.textContent=e.message;error.classList.add("show")}el.disabled=false;el.textContent="Reload authenticated workspace"}break}
  case "show-password":{const p=$("#login-password");p.type=p.type==="password"?"text":"password";break}
  case "fill-demo":$("#login-email").value="owner@prevail.demo";$("#login-password").value="PrevailDemo!2026";break;
@@ -898,7 +952,7 @@ document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");
 window.addEventListener("focus",()=>{if(["my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 
-window.addEventListener("online",()=>phoneController?.networkChanged());
+window.addEventListener("online",()=>{phoneController?.networkChanged();if(state&&!phoneAutoPaused()&&phoneAutoStatus==="unavailable")void restorePhoneConnection()});
 window.addEventListener("offline",()=>phoneController?.networkChanged());
 window.addEventListener("resize",positionFloatingDialer,{passive:true});
 window.addEventListener("scroll",positionFloatingDialer,{passive:true});
