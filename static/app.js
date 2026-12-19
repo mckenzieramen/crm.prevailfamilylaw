@@ -68,7 +68,9 @@ let state=null,page="dashboard",filters={},pages={},leadView="table",calendarVie
 let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
-let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown";
+let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.0"));
+
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
@@ -82,7 +84,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.9");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.0");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -661,13 +663,17 @@ function phoneAutoPaused(uid=state?.user?.id){
 function setPhoneAutoPaused(value,uid=state?.user?.id){
  if(!uid)return;try{if(value)localStorage.setItem("prevail-phone-auto-paused:"+uid,"1");else localStorage.removeItem("prevail-phone-auto-paused:"+uid)}catch{}
 }
-function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown"}
+function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false}
 function phoneAutoNotice(){
  return ({
   paused:"Automatic connection is paused. Click Connect to resume.",
-  "missing-config":"Saved connection not available in this deployment. Cloudflare secret and redeployment are required.",
-  "invalid-config":"Saved Cloudflare secret contains invalid values or placeholders. Update its UID and WebRTC password.",
-  "not-linked":"Saved Crazytel connection is not linked to this CRM user. Check the Firebase UID in the encrypted secret.",
+  "missing-config":"Connect once and select Remember this device to reconnect after a refresh.",
+  "invalid-config":"Connect once and select Remember this device. The optional Cloudflare configuration is invalid.",
+  "not-linked":"Connect once and select Remember this device. No cloud connection is linked to this account.",
+  "device-saved":"Remembered on this device. Automatically reconnects when the CRM opens.",
+  "device-unavailable":"Could not read the saved connection on this device. Connect again to replace it.",
+  "device-save-failed":"Connected for this tab only. Your browser could not save the connection. Try again on your trusted browser.",
+  "device-forgotten":"Remembered connection removed from this device.",
   "auth-denied":"Saved connection could not verify your CRM account. Sign in again or connect manually.",
   "membership-denied":"Saved connection is not available for this CRM membership.",
   "registration-failed":"Saved connection could not register with Crazytel. Check its WebRTC password.",
@@ -691,18 +697,25 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.4.9");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.0");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
-   if(!result?.configured||!result.credentials){phoneAutoStatus=["missing-config","invalid-config","not-linked"].includes(result?.reason)?result.reason:"unavailable";return false}
-   phoneAutoStatus="configured";credentials=result.credentials;
+   // Only a successful authenticated server response permits local credential access.
+   if(result?.configured!==true&&result?.configured!==false){phoneAutoStatus="unavailable";return false}
+   let deviceError=false;
+   try{credentials=await (await phoneDeviceVault()).readRememberedPhone(uid)}catch{deviceError=true}
+   if(!current())return false;
+   phoneDeviceSaved=Boolean(credentials);
+   if(credentials)phoneAutoStatus="device-saved";
+   else if(result.configured&&result.credentials){phoneAutoStatus="configured";credentials=result.credentials}
+   else{phoneAutoStatus=deviceError?"device-unavailable":["missing-config","invalid-config","not-linked"].includes(result?.reason)?result.reason:"unavailable";return false}
    const controller=await ensurePhone();
    if(!current())return false;
    await controller.connect(credentials);
    if(!current()){await controller.disconnect();return false}
    setPhoneAutoPaused(false,uid);return true
   }catch(err){
-   if(current())phoneAutoStatus=phoneAutoStatus==="configured"?"registration-failed":err?.code==="PHONE_MEMBERSHIP_DENIED"?"membership-denied":["PHONE_AUTH_DENIED","PHONE_AUTH_REQUIRED"].includes(err?.code)?"auth-denied":"unavailable";
+   if(current())phoneAutoStatus=["configured","device-saved"].includes(phoneAutoStatus)?"registration-failed":err?.code==="PHONE_MEMBERSHIP_DENIED"?"membership-denied":["PHONE_AUTH_DENIED","PHONE_AUTH_REQUIRED"].includes(err?.code)?"auth-denied":"unavailable";
    return false
   }
   finally{credentials=null}
@@ -734,8 +747,8 @@ function crazytelIntegrationContents(){
  const label=phonePhaseLabel(phase);
  const color=connected?"green":connecting||reconnecting?"gold":failed?"red":"gray";
  const automatic=phoneAutoNotice();
- const description=connected?"Crazytel WebRTC registered. "+(phoneAutoStatus==="configured"?"Automatically connects after CRM sign-in.":"Automatically reconnects while this CRM tab is open. "+automatic):connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again.")+(automatic?" "+automatic:""):"Connect your Hybrid SIP trunk using its WebRTC credentials."+(automatic?" "+automatic:"");
- return ic("settings")+'<div class="record-main"><strong>Crazytel / VoIP</strong><small aria-live="polite">'+esc(description)+'</small></div><span role="status" class="pill '+color+'">'+esc(label)+'</span>'+button(connected||reconnecting?"Disconnect":connecting?"Connecting…":failed?"Retry":"Connect","phone-setup","phone","small",connecting||snap.active?"disabled":"");
+ const description=connected?"Crazytel WebRTC registered. "+(phoneAutoStatus==="configured"?"Automatically connects after CRM sign-in.":phoneDeviceSaved?"Remembered on this device. Automatically reconnects after refresh or browser restart.":"Connected for this tab. "+automatic):connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again.")+(automatic?" "+automatic:""):"Connect your Hybrid SIP trunk using its WebRTC credentials."+(automatic?" "+automatic:"");
+ return ic("settings")+'<div class="record-main"><strong>Crazytel / VoIP</strong><small aria-live="polite">'+esc(description)+'</small></div><span role="status" class="pill '+color+'">'+esc(label)+'</span>'+button(connected||reconnecting?"Disconnect":connecting?"Connecting…":failed?"Retry":"Connect","phone-setup","phone","small",connecting||snap.active?"disabled":"")+(phoneDeviceSaved||phoneAutoStatus==="device-unavailable"?button("Forget this device","phone-forget","trash","small",connecting||snap.active?"disabled":""):"");
 }
 function refreshPhoneUI(){
  if(!state)return;
@@ -773,17 +786,25 @@ function phoneSetup(){
 }
 function showPhoneSetupForm(){
  if(!state||busy)return;
- const fields=(phoneAutoNotice()&&phoneAutoStatus!=="configured"?'<div class="section-note" role="status">'+esc(phoneAutoNotice())+'</div>':"")+'<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><div class="section-note">Manual credentials are kept only in tab memory. To connect automatically after a restart, configure the encrypted Cloudflare secret CRAZYTEL_WEBRTC_CONFIG for this CRM user. <span class="hint">Your Firebase UID: <code>'+esc(state.user.id)+'</code></span> Confirm private caller ID before calling.</div>';
+ const fields=(phoneAutoNotice()&&phoneAutoStatus!=="configured"?'<div class="section-note" role="status">'+esc(phoneAutoNotice())+'</div>':"")+'<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><label class="phone-remember-option"><input type="checkbox" name="rememberDevice" value="yes"><span><strong>Remember this device</strong><small>Connect automatically after refresh or browser restart. Only select on your private, trusted work computer.</small></span></label><p class="hint">Stored encrypted in your browser profile, not in Firebase or GitHub. A compromised browser or device can still access it. Signing out, Forget this device, or clearing site data removes it. Confirm private caller ID before calling.</p>';
  openOverlay("Connect Crazytel","Browser-based business calling",fields,cancel()+submit("Connect phone"),true,true,"phone");
  const setupForm=$("#dialog-form");setupForm.setAttribute("autocomplete","off");$$("input[type=password]",setupForm).forEach(input=>input.setAttribute("autocomplete","new-password"));
  $("#dialog-form").addEventListener("submit",async e=>{
-  e.preventDefault();if(busy)return;const form=e.target,account=state?.user.id;let credentials=formObject(form);setBusy(true);
+  e.preventDefault();if(busy)return;const form=e.target,account=state?.user.id,epoch=phoneAutoEpoch,remember=form.elements.rememberDevice.checked;let credentials=formObject(form);delete credentials.rememberDevice;setBusy(true);
   try{const controller=await ensurePhone();if(state?.user.id!==account)throw Error("Your CRM session changed. Sign in again.");
-   await controller.connect(credentials);form.reset();credentials=null;if(state?.user.id!==account){await controller.disconnect();return}
-   setPhoneAutoPaused(false,account);closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast(phoneAutoStatus==="configured"?"Crazytel registered. Browser calling is ready.":"Crazytel connected for this tab. "+(phoneAutoNotice()||"Automatic restart requires saved credentials."))
+   await controller.connect(credentials);if(state?.user.id!==account||epoch!==phoneAutoEpoch){await controller.disconnect();return}
+   let saveFailed=false;
+   try{if(remember){await (await phoneDeviceVault()).rememberPhone(account,credentials);phoneDeviceSaved=true;phoneAutoStatus="device-saved"}else if(phoneDeviceSaved||phoneAutoStatus==="device-unavailable"){await (await phoneDeviceVault()).forgetPhone(account);phoneDeviceSaved=false;phoneAutoStatus="device-forgotten"}}catch{saveFailed=true;phoneAutoStatus="device-save-failed"}
+   if(state?.user.id!==account||epoch!==phoneAutoEpoch){if(remember)try{await (await phoneDeviceVault()).forgetPhone(account)}catch{};await controller.disconnect();return}
+   form.reset();credentials=null;setPhoneAutoPaused(false,account);closeOverlay();dialPanelOpen=true;dialMinimized=false;refreshPhoneUI();toast(saveFailed?"Crazytel connected, but device storage failed. Reconnect and try again.":phoneDeviceSaved?"Crazytel connected and remembered on this device.":phoneAutoStatus==="configured"?"Crazytel connected.":"Crazytel connected for this tab only. Select Remember this device next time.",saveFailed)
   }catch(err){if(state?.user.id===account){errorMessage(err.message);setBusy(false)}}
   finally{credentials=null}
  });
+}
+async function forgetPhoneDevice(){
+ if(!state||busy||phoneSnapshot().active)return;
+ if(!confirm("Remove the saved Crazytel connection from this browser? You will need to enter the credentials again unless cloud setup is configured."))return;
+ const uid=state.user.id;try{await (await phoneDeviceVault()).forgetPhone(uid);if(state?.user.id!==uid)return;phoneDeviceSaved=false;if(phoneAutoStatus!=="configured")phoneAutoStatus="device-forgotten";refreshPhoneUI();toast("Saved connection removed from this device.")}catch{toast("Could not remove the saved connection. Clear this site’s browser data.",true)}
 }
 function resetDialer(){
  cancelPhoneRestore();phoneLoading=null;
@@ -796,7 +817,7 @@ function resetDialer(){
 function updateThreadDialerButtons(){
  $$('[data-action="thread-dialer-toggle"],[data-action="global-dialer-toggle"]').forEach(el=>{
   const expanded=el.dataset.action==="global-dialer-toggle"?dialPanelOpen&&!dialMinimized:threadDialerExpanded(el.dataset.name||""),title=expanded?"Close floating dialer":"Open floating dialer";
-  el.classList.toggle("is-open",expanded);el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
+  el.classList.toggle("is-open",expanded);el.classList.toggle("phone-connected",phoneSnapshot().phase==="registered");el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
  })
 }
 function dialerPlacement(anchorRect,barRect,viewportWidth,panelWidth){
@@ -1003,6 +1024,7 @@ document.addEventListener("click",async e=>{
  case "dial-contact-select":selectDialContact(el);break;
  case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
  case "phone-setup":phoneSetup();break;
+ case "phone-forget":await forgetPhoneDevice();break;
  case "phone-answer":await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;
  case "phone-mute":phoneController?.toggleMute();break;
@@ -1019,7 +1041,7 @@ document.addEventListener("click",async e=>{
  case "send-email":{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
- case "logout":if(busy||!discardDesk())break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;cancelPhoneRestore();await phoneController?.disconnect();await api("logout","POST",{});directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
+ case "logout":if(busy||!discardDesk())break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;{const uid=state.user.id;cancelPhoneRestore();await phoneController?.disconnect();try{await (await phoneDeviceVault()).forgetPhone(uid)}catch{toast("Could not clear saved phone data. Clear this site’s browser data on shared devices.",true)}await api("logout","POST",{});}directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
  case "retry-workspace":{el.disabled=true;el.textContent="Loading workspace…";try{await refresh();startWorkspace()}catch(e){const error=$("#login-error");if(error){error.textContent=e.message;error.classList.add("show")}el.disabled=false;el.textContent="Reload authenticated workspace"}break}
  case "show-password":{const p=$("#login-password");p.type=p.type==="password"?"text":"password";break}
  case "fill-demo":$("#login-email").value="owner@prevail.demo";$("#login-password").value="PrevailDemo!2026";break;

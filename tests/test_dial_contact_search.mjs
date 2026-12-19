@@ -37,9 +37,10 @@ input.value="zzzz";run("showDialContactResults(input)");assert.match(list.innerH
 console.log("PASS: contact/lead autocomplete, number variants, duplicates, accent/email search, keyboard selection, phone autofill, no-match state, single AU label");
 
 const prefs=new Map();c.localStorage={getItem:k=>prefs.get(k),setItem:(k,v)=>prefs.set(k,v),removeItem:k=>prefs.delete(k)};
-c.response={configured:false,reason:"missing-config"};c.calls=[];
+c.response={configured:false,reason:"missing-config"};c.calls=[];c.localPhone=null;c.vaultReads=0;
+run('phoneDeviceModule=Promise.resolve({readRememberedPhone:async uid=>{vaultReads++;assert.equal(uid,"test");return localPhone}})');
 run('refreshPhoneUI=()=>{};firebaseModule=Promise.resolve({request:async()=>{calls.push("fetch");return response}});phoneController=null;ensurePhone=async()=>{phoneController={snapshot:()=>({phase:"registered",active:false}),connect:async x=>{calls.push("register");assert.equal(x.password,"test-password")},disconnect:async()=>{}};return phoneController}');
-assert.equal(await run("restorePhoneConnection()"),false);assert.equal(run("phoneAutoStatus"),"missing-config");assert.match(run("phoneAutoNotice()"),/redeployment/);
+assert.equal(await run("restorePhoneConnection()"),false);assert.equal(run("phoneAutoStatus"),"missing-config");assert.match(run("phoneAutoNotice()"),/Remember this device/);
 c.response={configured:true,credentials:{username:"HybridTest",password:"test-password"}};
 assert.equal(await run("restorePhoneConnection(true)"),true);assert.deepEqual(c.calls,["fetch","fetch","register"]);
 run("phoneController=null;setPhoneAutoPaused(true)");assert.equal(await run("restorePhoneConnection()"),false);assert.equal(run("phoneAutoStatus"),"paused");assert.equal(c.calls.length,3);
@@ -52,3 +53,9 @@ for(const p of ["leads","conversations","call-history","integrations"])assert.eq
 assert.equal(run('workspacePage("pipeline")'),"leads");assert.equal(run('workspacePage("calls")'),"call-history");
 assert.equal(run('workspacePage("conversations")'),"conversations");assert.match(run('callHistoryPage()'),/Open dialer/);
 console.log("PASS: redundant navigation removed; legacy URLs redirect and Call History dialer remains accessible");
+
+c.response={configured:false,reason:"invalid-config"};c.localPhone={username:"HybridTest",password:"test-password"};
+run("phoneController=null;phoneAutoStatus='unknown';phoneDeviceSaved=false");assert.equal(await run("restorePhoneConnection()"),true);assert.equal(run("phoneAutoStatus"),"device-saved");assert.equal(run("phoneDeviceSaved"),true);assert.match(run("crazytelIntegrationContents()"),/Remembered on this device/);
+const reads=c.vaultReads;run('phoneController=null;firebaseModule=Promise.resolve({request:async()=>{throw Object.assign(Error("denied"),{code:"PHONE_MEMBERSHIP_DENIED"})}})');
+assert.equal(await run("restorePhoneConnection()"),false);assert.equal(c.vaultReads,reads);assert.equal(run("phoneAutoStatus"),"membership-denied");
+console.log("PASS: remembered device restores with invalid cloud config only after authenticated response; denied membership never reads local credentials");
