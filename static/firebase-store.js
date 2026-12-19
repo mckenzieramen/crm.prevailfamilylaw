@@ -120,7 +120,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
    linkedContact={name:p.name,email:p.email,phone:p.phone,type:"Prospective client",status:"Open",service:p.service,tags:p.tags||"",notes:""};
  }
  const contactId=linkedContact?newId():null;
- await retryConcurrent(async()=>{
+ const committed=await retryConcurrent(async()=>{
   const writes=[];
   if(kind==="appointments"&&activeBooking(p)){
    const day=await getDoc("calendarDays",p.date,"booking calendar");
@@ -132,7 +132,8 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   if(followup)writes.push(put("crmRecords",taskId,{kind:"tasks",data:followup},{prior:null,timestamps:["created","updated"]}));
   writes.push(audit(u,followup?"Created lead & assigned follow-up":handoffOptions?(kind==="leads"?"Assigned lead":"Delegated task"):"Created",kind+" #"+id+(taskId?" · tasks #"+taskId:"")));return writes
  });
- return {id,...(taskId?{taskId}:{})}
+ const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
+ return {id,...(taskId?{taskId}:{}),...(stamp?{record:{...p,kind,id,created:stamp,updated:stamp}}:{})}
 }
 // This workspace's existing history references contact names. A rename must
 // update only the association fields in a single version-checked commit.
@@ -164,7 +165,8 @@ export function profileRenameLinks(list,kind,id,oldName,newName){
 async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
  if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
  const cfg=await config();
- await retryConcurrent(async()=>{
+ let confirmedRecord=null;
+ const committed=await retryConcurrent(async()=>{
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
   if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
@@ -186,9 +188,11 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
   }
   if(remove)writes.push(del("crmRecords",id,old));
   else writes.push(put("crmRecords",id,{kind,data:next},{prior:old,rawFields:{created:old.fields.created},timestamps:["updated"]}));
+  confirmedRecord=next?{...next,kind,id,created:old.data.created||""}:null;
   writes.push(audit(u,remove?"Deleted":"Updated",kind+" #"+id));return writes
  });
- return {id,ok:true}
+ const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
+ return {id,ok:true,...(confirmedRecord&&stamp?{record:{...confirmedRecord,updated:stamp}}:{})}
 }
 export async function request(path,method="GET",p=null){
  try{

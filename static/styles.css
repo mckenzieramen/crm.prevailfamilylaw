@@ -1132,3 +1132,44 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 
 /* Brand monogram from the supplied Prevail logo. */
 .workspace-brand-icon,.workspace-footer-mark{overflow:hidden;background:#fcf5e3;border:1px solid #e1c77d}.workspace-brand-icon img,.workspace-footer-mark img{display:block;width:100%;height:100%;object-fit:contain}
+
+/* Refined conversation controls: restrained Prevail palette, searchable team picker. */
+.thread-assignee-control{height:34px;padding:4px 7px;gap:7px;background:#fff;border:1px solid #dce3e9;box-shadow:0 1px 2px #182b3c08;cursor:pointer;font:inherit;text-align:left;color:#253346;justify-content:flex-start}
+.thread-assignee-header{width:152px;max-width:170px}
+.thread-assignee-profile{width:100%;height:36px}
+.assignee-avatar{display:grid;place-items:center;width:23px;height:23px;flex:0 0 23px;border-radius:50%;font-size:9px;font-weight:750;box-shadow:inset 0 0 0 1px #1525360c}
+.assignee-avatar.assignee-empty{background:#edf1f5;color:#768596;border:1px solid #e0e6ec}
+.assignee-avatar.assignee-empty .icon,.assignee-avatar.assignee-empty svg{width:13px;height:13px}
+.assignee-button-name{min-width:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:11px;font-weight:650}
+.assignee-button-end{display:grid;place-items:center;flex:none;color:#84909d;width:13px;height:16px}
+.assignee-button-end .icon,.assignee-button-end svg{width:12px;height:12px}
+.thread-assignee-control[aria-expanded="true"]{border-color:#d1b269;box-shadow:0 0 0 2px #e9c87935;background:#fffaf0}
+.thread-assignee-control[aria-expanded="true"] .assignee-button-end{transform:rotate(180deg)}
+.thread-assignee-control:disabled{cursor:wait;opacity:.85}
+.assignee-saving-spinner{width:12px;height:12px;border-radius:50%;border:2px solid #e0d8c4;border-top-color:#a27b24;animation:assignment-spin .68s linear infinite}
+@keyframes assignment-spin{to{transform:rotate(360deg)}}
+.assignment-menu{position:fixed;z-index:88;display:flex;flex-direction:column;min-width:0;overflow:hidden;background:#fff;color:#233246;border:1px solid #e0e5ec;border-radius:13px;box-shadow:0 16px 42px #14233526,0 3px 12px #15253b12;animation:workflow-menu-in .14s cubic-bezier(.22,.8,.24,1)}
+.assignment-menu-title{padding:13px 13px 9px;font-size:12px;font-weight:750;color:#263548}
+.assignment-menu-search{margin:0 10px 7px;display:flex;align-items:center;gap:7px;padding:0 8px;background:#f8fafc;border:1px solid #e1e6ec;border-radius:8px;min-height:34px;flex-shrink:0;color:#7b899a}
+.assignment-menu-search .icon,.assignment-menu-search svg{width:15px;height:15px;flex:none}
+.assignment-menu-search input{min-width:0;width:100%;outline:0;border:0;background:transparent;font:inherit;font-size:12px;color:#243346;padding:8px 0;box-shadow:none}
+.assignment-menu-search:focus-within{border-color:#d4b56d;box-shadow:0 0 0 2px #e9c87928}
+.assignment-menu-list{padding:4px 5px 6px;overflow:auto;min-height:0;scrollbar-width:thin}
+.assignment-menu-option{border:1px solid transparent;background:#fff;display:flex;align-items:center;gap:9px;min-height:45px;text-align:left;width:100%;padding:6px 8px;border-radius:8px;cursor:pointer;color:#29384b;font:inherit}
+.assignment-menu-option:hover,.assignment-menu-option.is-active{background:#f4f7fa;border-color:#e6ebf1}
+.assignment-menu-option[aria-selected=true]{background:#fff5da;border-color:#eddaa8}
+.assignment-menu-option:disabled{cursor:default;opacity:.72}
+.assignment-menu-option .assignee-avatar{width:30px;height:30px;flex-basis:30px;font-size:11px}
+.assignment-option-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.assignment-option-copy strong{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assignment-option-copy small{font-size:10px;color:#778494}
+.assignment-option-check{display:grid;place-items:center;color:#9b7524;flex:none}.assignment-option-check svg,.assignment-option-check .icon{width:15px;height:15px}
+.assignment-menu-empty{padding:18px 10px;font-size:11px;text-align:center;color:#798596}
+.contact-workflow-control{transition:background .14s,border-color .14s,box-shadow .14s}
+.contact-workflow-control:hover{box-shadow:0 1px 4px #1c304015}
+.contact-workflow-control.is-saving .contact-workflow-chevron{opacity:.45}
+.inline-profile select.profile-inline-control,.compose-channel-label{border-radius:8px;transition:border-color .15s,box-shadow .15s}
+.inline-profile select.profile-inline-control:focus,.compose-channel-label:focus-within{outline:0;border-color:#d2b269;box-shadow:0 0 0 2px #eac87d30}
+.unified-compose .compose-row textarea:focus{border-color:#cead62;box-shadow:0 0 0 2px #e8c67a26}
+@container(max-width:520px){.thread-assignee-header{width:115px}.thread-assignee-control{gap:5px;padding-inline:5px}.thread-assignee-header .assignee-avatar{width:20px;height:20px;flex-basis:20px;font-size:8px}}
+@media(prefers-reduced-motion:reduce){.assignment-menu,.assignee-saving-spinner{animation:none}}

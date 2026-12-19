@@ -12,3 +12,16 @@ c.e={target:trigger,key:"ArrowDown",preventDefault(){}};assert.equal(run("contac
 run("openContactWorkflowMenu(trigger)");c.e.key="Escape";assert.equal(run("contactWorkflowKeydown(e)"),true);assert.equal(menu,null);
 trigger.getBoundingClientRect=()=>({left:1150,top:740,bottom:769,width:48,height:29});run("openContactWorkflowMenu(trigger)");assert.equal(menu.dataset.placement,"above");assert.equal(menu.style.left,"977px");run('selectWorkflowOption("Solved")');assert.equal(c.saved.at(-1),"Solved");assert.equal(menu,null);
 console.log("PASS: custom status popover, checked selection, keyboard navigation, Escape, viewport-aware positioning and chosen status");
+
+const aAttrs={},inputAttrs={};let popover=null,selection=null;
+const aTrigger={dataset:{threadAssignee:"contacts",recordId:"a"},value:"",disabled:false,isConnected:true,getBoundingClientRect:()=>({left:1110,right:1190,top:740,bottom:774,width:80,height:34}),setAttribute(k,v){aAttrs[k]=v},removeAttribute(k){delete aAttrs[k]},focus(){},closest(){return this}};
+const search={value:"",setAttribute(k,v){inputAttrs[k]=v},removeAttribute(k){delete inputAttrs[k]},focus(){},closest(){return null},addEventListener(k,v){this[k]=v}};
+const list={innerHTML:""};
+const pNode={id:"",style:{},dataset:{},innerHTML:"",setAttribute(){},addEventListener(k,v){this[k]=v},querySelector(s){return s==="input"?search:s==="#assignment-menu-list"?list:null},querySelectorAll(){return [...list.innerHTML.matchAll(/id="(assignment-option-\d+)"[^>]*data-assignment-option="([^"]*)"[^>]*>/g)].filter(x=>!x[0].includes(" disabled")).map(x=>({id:x[1],dataset:{assignmentOption:x[2]},classList:{toggle(){}},scrollIntoView(){}}))},getBoundingClientRect(){return {height:Math.min(280,parseFloat(this.style.maxHeight)||280)}},remove(){popover=null}};
+c.document.createElement=()=>pNode;c.document.body.appendChild=n=>{popover=n};c.aTrigger=aTrigger;c.search=search;c.selection=[];
+run('state.user={id:"self",name:"Current User",role:"Staff"};state.users=[{id:"staff",name:"Active Staff",active:true,role:"Solicitor"}];changeThreadAssignment=async el=>selection.push(el.value)');
+run('openThreadAssignmentMenu(aTrigger)');assert.ok(popover);assert.equal(aAttrs["aria-expanded"],"true");assert.match(list.innerHTML,/Active Staff/);assert.match(list.innerHTML,/Unassigned/);assert.ok(parseFloat(popover.style.left)+parseFloat(popover.style.width)<=1200);assert.ok(parseFloat(popover.style.top)<740);
+search.value="active";search.input();assert.match(list.innerHTML,/Active Staff/);assert.doesNotMatch(list.innerHTML,/Unassigned/);
+c.assignKey={target:search,key:"Enter",preventDefault(){}};assert.equal(run("threadAssignmentKeydown(assignKey)"),true);assert.equal(c.selection[0],"staff");assert.equal(popover,null);assert.equal(aAttrs["aria-expanded"],"false");
+search.value="";run("openThreadAssignmentMenu(aTrigger)");c.assignKey.key="Escape";assert.equal(run("threadAssignmentKeydown(assignKey)"),true);assert.equal(popover,null);
+console.log("PASS: searchable assignment popover placement, filtering, keyboard selection and Escape dismissal");

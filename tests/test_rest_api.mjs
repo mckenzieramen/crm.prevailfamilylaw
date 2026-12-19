@@ -61,13 +61,13 @@ let records={
  payments:{contact:"Example Lead",description:"Consultation",amount:99,date:"2027-01-04",status:"Paid",method:"Bank transfer"},
  matters:{title:"Example matter",contact:"Example Lead",service:"Family law advice",status:"Open"}
 };
-const ids={};for(const [kind,p] of Object.entries(records))ids[kind]=(await request("records/"+kind,"POST",p)).id;
+const ids={};for(const [kind,p] of Object.entries(records)){const result=await request("records/"+kind,"POST",p);ids[kind]=result.id;assert.equal(result.record.id,result.id);assert.equal(result.record.kind,kind);assert.ok(result.record.created&&result.record.updated);}
 state=await request("state");assert.ok(state.contacts.some(x=>x.email==="lead@example.test"));
 for(const [kind,id] of Object.entries(ids))assert.ok(state[kind].some(r=>r.id===id));
 await assert.rejects(()=>request("records/appointments","POST",{...records.appointments,time:"10:15"}),/overlaps/);
 const second=(await request("records/appointments","POST",{...records.appointments,time:"11:00"})).id;
 await assert.rejects(()=>request("records/appointments/"+second,"PUT",{...records.appointments,time:"10:10"}),/overlaps/);
-await request("records/leads/"+ids.leads,"PUT",{...records.leads,status:"Contacted"});
+const updateAck=await request("records/leads/"+ids.leads,"PUT",{...records.leads,status:"Contacted"});assert.equal(updateAck.record.status,"Contacted");assert.equal(updateAck.record.id,ids.leads);assert.ok(updateAck.record.created&&updateAck.record.updated);
 let changed=(await request("state")).leads.find(r=>r.id===ids.leads);assert.equal(changed.status,"Contacted");
 assert.ok(map.get(prefix+"crmRecords/"+ids.leads).fields.created.timestampValue);
 await request("settings","PUT",{consultation_fee:110});assert.equal((await request("state")).settings.consultation_fee,110);
