@@ -156,7 +156,7 @@ assert.match(profile,/data-action="dial-from"/);
 assert.match(profile,/data-action="related" data-kind="calls" data-name="Jordan Taylor"/);
 assert.match(profile,/data-action="related" data-kind="tasks" data-name="Jordan Taylor"/);
 assert.match(profile,/data-action="related" data-kind="appointments"/);
-assert.match(profile,/data-action="related" data-kind="intakes"/);
+assert.match(profile,/data-action="intake-open"/);
 assert.match(profile,/name="tags" aria-label="Tags/);
 assert.doesNotMatch(profile,/Answered|Finished|Overdue|Confirmed|Scheduled/);
 assert.equal((profile.match(/id="contact-workflow-summary"/g)||[]).length,1);
@@ -233,3 +233,25 @@ splitLeft.listeners.pointerdown(down(300,3));splitLeft.listeners.pointerup({poin
 splitLeft.listeners.pointerdown(down(320,4));splitLeft.listeners.pointermove({pointerId:4,clientX:340});splitLeft.listeners.keydown({key:"Escape",preventDefault(){},stopPropagation(){}});assert.equal(gridStyles["--inbox-width"],"355px");
 run("cleanupConversationResizers()");assert.equal(resizeListeners.resize,undefined);document.querySelector=oldSelector;
 console.log("PASS: real pointer-drag handlers, cancel, keyboard adjustment, double-click reset, viewport clamp and saved restoration");
+
+ // Intake workspace opens the matching client's saved intake without a modal.
+run('state.contacts[0].type="Client";state.contacts[0].service="Divorce & separation";state.settings={intake_url:"https://example.test/intake"};state.intakes=[{id:"intake-a",contact:"Jordan Taylor",service:"Divorce & separation",status:"Sent",sent_date:"2026-12-18",completed_date:"",notes:"Intake details <private>"},{id:"intake-b",contact:"Different Client",service:"Property settlement",status:"Completed",notes:"Unrelated details"}];intakeWorkspace={contact:"Jordan Taylor",id:"intake-a",draft:{},dirty:false,saving:false,composer:null};selectedThread="Jordan Taylor";page="conversations";busy=false');
+const intakeMarkup=run('intakeWorkspaceMarkup({name:"Jordan Taylor",p:person("Jordan Taylor")})');
+for(const part of ["Intake form","Client details","Jordan Taylor","jordan@example.test","Intake information","Client intake details / notes","2026-12-18","Intake details &lt;private&gt;","Open external form","External responses are not automatically imported","Save changes"])assert.ok(intakeMarkup.includes(part),part);
+assert.doesNotMatch(intakeMarkup,/Unrelated details|Different Client/);
+assert.equal(run('intakeRecordFor("Jordan Taylor","intake-b")'),undefined);
+assert.equal(run('intakeSafeLink("javascript:alert(1)")'),"");
+assert.equal(run('intakeSafeLink("https://example.test/intake")'),"https://example.test/intake");
+const intakeProfile=run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:null})');assert.match(intakeProfile,/profile-fixed-identity/);assert.match(intakeProfile,/id="profile-detail-scroll"/);assert.ok(intakeProfile.indexOf("profile-fixed-identity")<intakeProfile.indexOf("profile-detail-scroll"));assert.match(intakeProfile,/data-action="intake-open"[^>]*data-id="intake-a"[^>]*aria-expanded="true"/);
+const intakeThread=run('threadPanel({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:null,messages:[],calls:[]})');assert.match(intakeThread,/id="thread-conversation-pane"[^>]*hidden/);assert.match(intakeThread,/id="thread-intake-pane"/);assert.match(intakeThread,/id="thread-compose"/);assert.match(intakeThread,/id="inline-intake-form"/);
+c.painted=[];run('paintIntakeWorkspace=()=>painted.push(intakeWorkspace?.id||"closed");refreshInlineProfile=()=>{};captureIntakeComposer=()=>({message:"Unsent note",channel:"Note"});restoreIntakeComposer=saved=>painted.push(saved?.message||"")');
+c.confirm=()=>true;run("intakeWorkspace=null;openIntakeWorkspace('Jordan Taylor','intake-a')");assert.equal(run("intakeWorkspace.id"),"intake-a");assert.equal(run("intakeWorkspace.composer.message"),"Unsent note");
+run('openIntakeWorkspace("Jordan Taylor","intake-b")');assert.equal(run("intakeWorkspace.id"),"intake-a");
+c.intakeField={name:"notes",value:"Edited intake details",closest:()=>({dataset:{contact:"Jordan Taylor"}})};assert.equal(run("updateIntakeDraft(intakeField)"),true);assert.equal(run("intakeWorkspace.draft.notes"),"Edited intake details");assert.equal(run("intakeWorkspace.dirty"),true);
+c.confirm=()=>false;run("backFromIntakeWorkspace()");assert.equal(run("intakeWorkspace.id"),"intake-a");
+c.intakeForm={dataset:{contact:"Jordan Taylor",id:"intake-a"},elements:[]};c.intakeValues={service:"Divorce & separation",status:"Completed",sent_date:"2026-12-18",completed_date:"2026-12-19",notes:"Edited intake details",contact:"Different Client"};
+run('formObject=()=>intakeValues;api=async(path,method,p)=>{saved.push({path,method,p});return {id:"intake-a"}};refresh=async()=>{};busy=false');
+const beforeIntake=c.saved.length;await run("saveInlineIntake(intakeForm)");assert.equal(c.saved.length,beforeIntake+1);assert.equal(c.saved.at(-1).path,"records/intakes/intake-a");assert.equal(c.saved.at(-1).method,"PUT");assert.equal(c.saved.at(-1).p.contact,"Jordan Taylor");assert.equal(c.saved.at(-1).p.notes,"Edited intake details");assert.equal(run("intakeWorkspace.dirty"),false);
+run("backFromIntakeWorkspace()");assert.equal(run("intakeWorkspace"),null);assert.equal(c.painted.at(-1),"Unsent note");
+run('openIntakeWorkspace("Jordan Taylor","",true)');assert.equal(run("intakeWorkspace.id"),"");c.intakeForm.dataset.id="";run('api=async(path,method,p)=>{saved.push({path,method,p});return {id:"new-intake"}}');await run("saveInlineIntake(intakeForm)");assert.equal(c.saved.at(-1).method,"POST");assert.equal(c.saved.at(-1).path,"records/intakes");assert.equal(run("intakeWorkspace.id"),"new-intake");
+console.log("PASS: fixed profile markup, contact-scoped intake workspace, safe links, conversation retained, draft protection, create and update intake");
