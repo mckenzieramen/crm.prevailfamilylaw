@@ -1286,3 +1286,15 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .timeline-row.outbound.timeline-note .timeline-body{margin-top:2px}
 .timeline-row.outbound.timeline-note{padding-bottom:16px}
 .timeline-row.outbound.timeline-note .timeline-meta{position:absolute;right:0;top:100%;margin-top:2px;white-space:nowrap}
+
+/* Internal activity header above the message, right aligned. */
+.timeline-row.outbound.timeline-note .note-event,.timeline-row.outbound.timeline-call .call-event{margin-top:34px;background:#fff4cf;border-color:#eedca3;overflow:visible}
+.timeline-row.outbound.timeline-note .timeline-card-head,.timeline-row.outbound.timeline-call .timeline-card-head{position:absolute;bottom:calc(100% + 5px);right:0;width:max-content;max-width:100%;padding:0;min-height:25px}
+.timeline-row.outbound .timeline-author-identity{flex-direction:row-reverse;gap:5px}
+.timeline-row.outbound .timeline-author-avatar{position:relative;right:auto;top:auto;width:25px;height:25px;flex-basis:25px}
+.timeline-row.outbound .timeline-author-copy{flex-direction:row;align-items:center;gap:5px}
+.timeline-row.outbound.timeline-note .timeline-author-copy::after,.timeline-row.outbound.timeline-call .timeline-author-copy::after{content:"Internal";background:#a47c22;color:white;font-size:9px;padding:2px 4px;border-radius:3px;white-space:nowrap}
+.timeline-row.outbound.timeline-note .note-event,.timeline-row.outbound.timeline-call .call-event{margin-right:0;max-width:90%}
+.timeline-row.outbound.timeline-note .note-event::after{display:none}
+.timeline-row.outbound.timeline-note .timeline-card-head{max-width:none}
+.timeline-row.outbound.timeline-call .timeline-author-copy small{display:none}
