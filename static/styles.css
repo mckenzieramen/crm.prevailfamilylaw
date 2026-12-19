@@ -1268,3 +1268,13 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .note-event .timeline-card-head{padding-bottom:4px}
 .note-event .timeline-activity-icon{border-color:#fff7dc}
 @media(max-width:720px){.timeline-author-avatar,.timeline-person-avatar{width:30px;height:30px}.timeline-author-avatar{flex-basis:30px}.timeline-card-head .timeline-author-identity{gap:7px}}
+
+/* Conversation timeline: agent avatar outside outgoing bubble, on the right. */
+.timeline-row.outbound .timeline-card{position:relative;margin-right:43px;max-width:calc(100% - 43px)}
+.timeline-row.outbound .timeline-author-avatar{position:absolute;right:-43px;top:0;margin:0}
+.timeline-row.outbound .timeline-author-copy{text-align:right}
+.timeline-row.outbound .timeline-card-head{justify-content:flex-end}
+.timeline-row.outbound .timeline-author-identity{justify-content:flex-end}
+.timeline-row.outbound .timeline-meta{justify-content:flex-end}
+.timeline-row.outbound.timeline-note .timeline-card{max-width:min(82%,calc(100% - 43px))}
+@media(max-width:720px){.timeline-row.outbound .timeline-card{margin-right:37px;max-width:calc(100% - 37px)}.timeline-row.outbound .timeline-author-avatar{right:-37px}.timeline-row.outbound.timeline-note .timeline-card{max-width:calc(100% - 37px)}}
