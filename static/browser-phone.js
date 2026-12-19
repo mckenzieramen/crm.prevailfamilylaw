@@ -16,7 +16,7 @@ export function connectionOptions({username,password,turnUsername="",turnPasswor
  if(turnUsername&&turnPassword)iceServers.push({urls:["turn:"+TURN_HOST+":3478?transport=udp","turns:"+TURN_HOST+":5349?transport=tcp"],username:turnUsername,credential:turnPassword});
  return {aor:"sip:"+name+"@"+SIP_HOST,delegate,reconnectionAttempts:0,
   media:{constraints:{audio:true,video:false},remote:{audio}},
-  userAgentOptions:{authorizationUsername:name,authorizationPassword:password,logBuiltinEnabled:false,logLevel:"error",transportOptions:{traceSip:false},sessionDescriptionHandlerFactoryOptions:{peerConnectionConfiguration:{iceServers}}}};
+  userAgentOptions:{authorizationUsername:name,authorizationPassword:password,logBuiltinEnabled:false,logLevel:"error",transportOptions:{server:SIP_WSS,traceSip:false},sessionDescriptionHandlerFactoryOptions:{peerConnectionConfiguration:{iceServers}}}};
 }
 export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
