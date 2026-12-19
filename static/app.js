@@ -543,7 +543,7 @@ function syncContactWorkflowControls(id,repaint=true){
  });
  const display=contactWorkflowPending.get(String(id))??r.status??"";
  $$("[data-inbox-status-id]").forEach(el=>{if(el.dataset.inboxStatusId===String(id))syncInboxChip(el,display,"Status",statusColor(display),["green","gold","red","purple","blue","gray"],"No status")});
- if(page==="contacts"&&repaint)renderResults("contacts");
+ if(page==="contacts"&&repaint)renderResults("contacts");if(page==="conversations"&&repaint)refreshThreadInbox();
 }
 async function changeContactWorkflow(el){
  const id=String(el.dataset.contactWorkflow||""),r=state&&record("contacts",id),next=String(el.value||"");
@@ -990,6 +990,14 @@ function groupedByContact(rows,key){
  for(const r of rows){const name=key(r);if(!name)continue;if(!groups.has(name))groups.set(name,[]);groups.get(name).push(r)}
  return groups
 }
+let inboxStatus="Open",inboxRailCollapsed=true;
+try{inboxRailCollapsed=localStorage.getItem("prevail-inbox-rail")!=="expanded"}catch{}
+function inboxThreadStatus(t){const v=String(t.contact?.status||"").toLowerCase();return CONTACT_WORKFLOW_STATUSES.find(x=>x.toLowerCase()===v)||"Open"}
+function inboxVisibleThreads(threads){return threadQuery.trim()?threads:threads.filter(t=>inboxThreadStatus(t)===inboxStatus)}
+function inboxStatusRail(threads){
+ const icons=["●","◷","Ⅱ","✓","□"];
+ return '<nav aria-label="Conversation status" style="flex:none;width:'+(inboxRailCollapsed?'42':'118')+'px;display:flex;flex-direction:column;gap:5px;padding:6px 3px;border-right:1px solid #deded8;overflow:hidden"><button type="button" class="btn small" data-action="inbox-rail-toggle" title="Toggle status navigation" aria-expanded="'+!inboxRailCollapsed+'">'+(inboxRailCollapsed?'»':'«')+'</button>'+CONTACT_WORKFLOW_STATUSES.map((v,i)=>{const count=threads.filter(t=>inboxThreadStatus(t)===v).length,label=v==="On hold"?"On Hold":v;return '<button type="button" class="btn small '+(v===inboxStatus?'primary':'')+'" data-action="inbox-status" data-status="'+esc(v)+'" aria-pressed="'+(v===inboxStatus)+'" title="'+esc(label+' · '+count)+'" style="display:flex;align-items:center;justify-content:'+(inboxRailCollapsed?'center':'space-between')+';gap:4px;padding:7px 3px;min-width:0"><span aria-hidden="true">'+icons[i]+'</span>'+(inboxRailCollapsed?'':'<span>'+label+'</span><small>'+count+'</small>')+'</button>'}).join("")+'</nav>'
+}
 function threadPeople(){
  const contacts=groupedByContact(d("contacts"),r=>r.name),leads=groupedByContact(d("leads"),r=>r.name),messagesBy=groupedByContact(d("conversations"),r=>r.contact),callsBy=groupedByContact(d("calls"),r=>r.contact),draftsBy=groupedByContact(allBrowserDrafts(),r=>String(r.contact||"").trim()),tasksBy=threadChannel==="Follow-up"?groupedByContact(d("tasks"),r=>r.contact):new Map();
  const names=new Set([...contacts.keys(),...leads.keys(),...messagesBy.keys(),...callsBy.keys(),...draftsBy.keys()]),query=threadQuery.toLowerCase(),result=[];
@@ -1041,7 +1049,7 @@ function resetInboxScroll(){
 }
 function refreshThreadInbox(reset=false){
  if(!reset)rememberInboxScroll();else inboxScrollPosition=0;
- const threads=threadPeople(),items=$("#thread-list-items"),count=$(".thread-filter-row span");
+ const all=threadPeople(),threads=inboxVisibleThreads(all),items=$("#thread-list-items"),count=$(".thread-filter-row span");const rail=$("#inbox-status-rail");if(rail)rail.innerHTML=inboxStatusRail(all);
  if(items){items.innerHTML=threadList(threads);restoreInboxScroll()}if(count)count.textContent=threads.length+" contacts";
 }
 function applyAcknowledgedRecord(kind,result){
@@ -1654,10 +1662,10 @@ function bindConversationResizers(){
  fit()
 }
 function conversationsPage(){
- const threads=threadPeople(),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
+ const all=threadPeople(),threads=inboxVisibleThreads(all),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
- return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list" id="conversation-inbox"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList(threads)+'</div></section>'+conversationSplitter("left")+threadPanel(t)+conversationSplitter("right")+threadDetails(t)+'</div></div>'
+ return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list" id="conversation-inbox" style="display:flex;flex-direction:row;min-width:0"><div id="inbox-status-rail" style="display:flex;flex:none">'+inboxStatusRail(all)+</div><div style="display:flex;flex-direction:column;flex:1;min-width:0;min-height:0"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList(threads)+'</div></div></section>'+conversationSplitter("left")+threadPanel(t)+conversationSplitter("right")+threadDetails(t)+'</div></div>'
 }
 // Sydney office time. Browser's locale or current location must not change this clock.
 const dialSydneyTimeFormat=new Intl.DateTimeFormat("en-AU",{timeZone:"Australia/Sydney",hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true,timeZoneName:"short"});
@@ -2384,6 +2392,8 @@ document.addEventListener("click",async e=>{
  case "stage-overview":filters.leads={query:"",status:"",quick:el.dataset.stage};pages.leads=0;navigate("leads");break;
  case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;renderView();break;
  case "thread-back":if(!discardIntakeWorkspace())break;threadMobileOpen=false;renderView();break;
+ case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();break;
+ case "inbox-status":inboxStatus=el.dataset.status;refreshThreadInbox(true);break;
  case "thread-channel":if(!discardIntakeWorkspace())break;threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tags":editThreadTags(kind,id);break;
  case "intake-open":openIntakeWorkspace(el.dataset.name||selectedThread,id||"");break;
