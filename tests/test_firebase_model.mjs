@@ -46,3 +46,8 @@ assert.throws(()=>profileRenameLinks([currentContact,doc("bad","leads",{name:"Jo
 assert.throws(()=>profileRenameLinks([currentContact,...Array.from({length:99},(_,i)=>doc("x"+i,"calls",{contact:"Jordan Taylor"}))],"contacts","c","Jordan Taylor","New Name"),/too many linked records/);
 assert.equal(profileRenameLinks(docs,"contacts","c","Jordan Taylor","Jordan Taylor").length,0);
 console.log("PASS: safe profile renaming links, duplicate/collision and batch-size guards");
+
+for(const status of ["","Open","Pending","On hold","Closed"])assert.equal(clean("contacts",{name:"Example",status}).status,status);
+assert.equal(clean("contacts",{name:"Legacy record"}).status,"");
+assert.throws(()=>clean("contacts",{name:"Example",status:"Unknown"}),/Invalid status/);
+assert.equal(clean("contacts",{name:"Example",status:"Pending",notes:"Call back"}).notes,"Call back");

@@ -56,7 +56,7 @@ const cap=v=>v.replaceAll("_"," ").replace(/^./,a=>a.toUpperCase());
 const F=(key,label,type="text",required=false,options=[],extra={})=>({key,label,type,required,options,...extra});
 const definitions={
  leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","select",true,SERVICES),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("notes","Enquiry and follow-up notes","textarea")]},
- contacts:{title:"Contacts",singular:"Contact",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","email","phone","type","service"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("type","Contact type","select",true,["Prospective client","Client","Referral partner","Other"]),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
+ contacts:{title:"Contacts",singular:"Contact",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","phone","email","status","last_activity","notes"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("status","Status","select",false,["Open","Pending","On hold","Closed"]),F("type","Contact type","select",true,["Prospective client","Client","Referral partner","Other"]),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
  conversations:{title:"Conversations",singular:"Conversation",icon:"message",description:"Record emails, messages and communication history in one place.",columns:["contact","channel","subject","direction","status","date"],fields:[F("contact","Contact","contact",true),F("channel","Channel","select",true,["Email","SMS","WhatsApp","Other"]),F("direction","Direction","select",true,["Outbound","Inbound"]),F("recipient","Recipient email","email"),F("subject","Subject"),F("message","Message or communication notes","textarea",true),F("date","Date","date"),F("status","Status","select",true,["Logged","Draft","Received"])]},
  calls:{title:"Phone System",singular:"Call log",icon:"phone",description:"Capture call outcomes, notes and scheduled callbacks.",columns:["contact","phone","direction","status","followup_status","date","time","duration","next_followup"],fields:[F("contact","Contact","contact",true),F("phone","Phone number","tel"),F("direction","Direction","select",true,["Outbound","Inbound"]),F("status","Call outcome","select",true,[...CALL_OUTCOMES,"Voicemail"]),F("followup_status","Follow-up decision","select",false,CALL_FOLLOWUP),F("date","Date","date"),F("time","Time","time"),F("duration","Duration (minutes)","number"),F("next_followup","Callback date","date"),F("notes","Call notes","textarea")]},
  intakes:{title:"Intake Forms",singular:"Intake record",icon:"clipboard",description:"Track intake invitations, completions and reviews.",columns:["contact","service","status","sent_date","completed_date"],fields:[F("contact","Contact","contact",true),F("service","Area of law","select",true,SERVICES),F("status","Intake status","select",true,["Not sent","Sent","Completed","Needs review"]),F("sent_date","Date sent","date"),F("completed_date","Date completed","date"),F("notes","Internal notes","textarea")]},
@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.1"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.2"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.1");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.2");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -140,7 +140,7 @@ function field(f,v){
 }
 function defaults(kind){const s=state.settings;return {
  leads:{status:"New enquiry",priority:"Normal",source:"Website",assigned:state.user.name},
- contacts:{type:"Prospective client"},
+ contacts:{type:"Prospective client",status:"Open"},
  conversations:{channel:"Email",direction:"Outbound",status:"Logged",date:today()},
  calls:{direction:"Outbound",status:"No answer",duration:0,date:today(),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Australia/Sydney",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date())},
  intakes:{status:"Not sent"},appointments:{date:today(),time:s.office_start,duration:s.consultation_duration,fee:s.consultation_fee,status:"Scheduled",location:"Online"},
@@ -153,7 +153,7 @@ function record(kind,id){return d(kind).find(r=>String(r.id)===String(id))}
 function recordFields(kind,rec){
  const groups={
   leads:[["Contact details",["name","email","phone"]],["Enquiry details",["source","service","status"]],["Follow-up & assignment",["priority","assigned","next_followup","tags","notes"]]],
-  contacts:[["Contact details",["name","phone","email"]],["Client information",["type","service","tags","notes"]]],
+  contacts:[["Contact details",["name","phone","email","status"]],["Client information",["type","service","tags"]],["Notes",["notes"]]],
   tasks:[["Task details",["title","contact","notes"]],["Assignment & deadline",["assigned","date","priority","status"]]],
   appointments:[["Consultation details",["contact","service","location"]],["Date, time & fee",["date","time","duration","fee","status"]],["Notes",["notes"]]],
   calls:[["Call details",["contact","phone","direction","status"]],["Timing & follow-up",["date","time","duration","followup_status","next_followup","notes"]]],
@@ -166,6 +166,7 @@ function recordFields(kind,rec){
 }
 function editor(kind,id=null,pre={},options={}){
  const def=definitions[kind],existing=id?record(kind,id):null, rec={...defaults(kind),...existing,...pre};
+ if(kind==="contacts"&&existing&&!Object.hasOwn(existing,"status"))rec.status="";
  if(existing?.status==="Sent"&&kind==="conversations"){detail(kind,id);return}
  let body=recordFields(kind,rec);
  if(kind==="conversations")body+='<div class="section-note">Saving logs a communication in the CRM. It does not deliver an email, SMS or WhatsApp message. '+(state.smtp&&!state.demo?"Use Send email to deliver through the configured SMTP service.":"")+'</div>';
@@ -175,6 +176,7 @@ function editor(kind,id=null,pre={},options={}){
  $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);if(kind==="calls"&&["Finished","Not to proceed"].includes(payload.followup_status))payload.next_followup="";await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(page==="conversations"&&(kind==="conversations"||kind==="contacts"&&!existing)){selectedThread=String(kind==="contacts"?payload.name:payload.contact).trim();threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
 }
 function detail(kind,id){
+ if(kind==="contacts"){openContactDirectoryProfile(id);return}
  const r=record(kind,id);if(!r)return;const def=definitions[kind];const name=r.name||r.contact||r.title||def.singular;let body='<div class="quick-profile">'+(r.status?pill(r.status):"")+(r.priority?pill(r.priority):"")+'</div><div class="form-grid">'+def.fields.map(f=>'<div class="field '+(f.type==="textarea"?"full":"")+'"><label>'+esc(kind==="calls"&&f.key==="duration"?"Call duration":f.label)+'</label><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:23px">'+esc(kind==="calls"&&f.key==="duration"?timelineCallDuration(r):displayPlain(f.key,r[f.key]))+'</div></div>').join("")+'</div>';
  if(["leads","contacts"].includes(kind)){
   const fn=r.name;
@@ -196,7 +198,64 @@ function toolbar(kind,more=""){
  const f=currentFilter(kind),def=definitions[kind],options=def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
  return '<div class="toolbar"><div class="toolbar-left"><label class="filterbox">'+ic("search")+'<input aria-label="Search '+esc(def.title)+'" data-filter="'+kind+'" value="'+esc(f.query)+'" placeholder="Search records..."></label>'+(options.length?'<label class="filterbox">'+ic("filter")+'<select aria-label="Filter status" data-filter-status="'+kind+'"><option value="">All statuses</option>'+options.map(s=>'<option '+(f.status===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select></label>':"")+'</div><div class="toolbar-right">'+more+button("Export CSV","export","download","small",'data-kind="'+kind+'"')+'</div></div>'
 }
+
+function contactDirectoryActivity(name){
+ const activities=workspaceActivity(name);
+ for(const kind of ["payments","matters"]){
+  for(const r of matching(kind,name))activities.push({kind,r,icon:definitions[kind].icon,title:kind==="payments"?"Payment · "+r.status:"Matter · "+r.title,sub:r.description||r.status||""});
+ }
+ return activities.map(a=>{
+  const r=a.r;
+  let entry=timelineEntry(a.kind,r,["calls","conversations"].includes(a.kind)?null:a);
+  // A scheduled date is not a completed activity; use when it was actually recorded.
+  if(!["calls","conversations"].includes(a.kind)){
+   const actual=[r.created,r.updated].filter(Boolean).sort().at(-1);
+   if(actual)entry=timelineEntry(a.kind,{...r,created:actual},a);
+  }
+  return {...a,entry,label:a.title.endsWith(" · "+name)?a.title.slice(0,-name.length-3):a.title};
+ }).sort((a,b)=>b.entry.key.localeCompare(a.entry.key)||String(b.r.created||"").localeCompare(String(a.r.created||"")));
+}
+function directoryActivityDate(a){return a?.entry?.day?fmtDate(a.entry.day):"Date not recorded"}
+function directoryStatus(r){return pill(r.status||"Not set")}
+function contactDirectoryTable(){
+ const rows=filtered("contacts"),count=rows.length,pg=Math.max(0,Math.min(pages.contacts||0,Math.ceil(count/10)-1));pages.contacts=pg;
+ const headers=["Name","Phone number","Email","Status","Last activity","Notes"];
+ const contents=rows.slice(pg*10,pg*10+10).map(r=>{
+  const activity=contactDirectoryActivity(r.name)[0],notes=String(r.notes||"").trim();
+  const attr='data-action="contact-directory-open" data-kind="contacts" data-id="'+esc(r.id)+'"';
+  const note=notes?'<span class="directory-note" title="'+esc(notes)+'">'+esc(notes)+'</span>':'<span class="directory-muted">—</span>';
+  return '<tr class="contact-directory-row" '+attr+'><td><button type="button" class="directory-name" '+attr+' aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(r.type||"Contact")+'</small></span></button></td><td class="directory-phone">'+esc(r.phone||"—")+'</td><td><span class="directory-email">'+esc(r.email||"—")+'</span></td><td>'+directoryStatus(r)+'</td><td>'+(activity?'<div class="directory-activity"><span class="directory-activity-icon">'+ic(activity.icon)+'</span><span><strong>'+esc(activity.label)+'</strong><small>'+esc(directoryActivityDate(activity))+'</small></span></div>':'<span class="directory-muted">No activity yet</span>')+'</td><td><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
+ }).join("");
+ return '<div class="table-wrap directory-table-wrap">'+(count?'<table class="contact-directory-table"><thead><tr>'+headers.map(x=>'<th scope="col">'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+contents+'</tbody></table>':empty("No matching contacts","Add a contact or change your filters."))+'</div><div class="table-footer"><span>'+(count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" contacts"):"0 contacts")+'</span><div class="pager"><button data-action="pager" data-kind="contacts" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="contacts" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
+}
+function contactDirectoryProfileBody(r){
+ const attrs='data-name="'+esc(r.name)+'"',service='data-service="'+esc(r.service||"")+'"',activity=contactDirectoryActivity(r.name);
+ const actions=button("Conversation","contact-directory-conversation","message","primary",'data-id="'+esc(r.id)+'"')+(r.phone?button("Call","dial-from","phone","",attrs+' data-phone="'+esc(r.phone)+'"'):"")+(r.email?button("Copy email","copy-contact-email","copy","",'data-email="'+esc(r.email)+'"'):"");
+ const lead=sortRecent(d("leads").filter(l=>l.name===r.name))[0];
+ const context=lead?'<div class="directory-profile-context"><div><small>Lead stage</small>'+pill(lead.status)+'</div><div><small>Assigned to</small><strong>'+esc(lead.assigned||"Unassigned")+'</strong></div><div><small>Lead source</small><strong>'+esc(lead.source||"Not recorded")+'</strong></div></div>':"";
+ const related=button("Log call","related","phone","small",'data-kind="calls" '+attrs+' data-phone="'+esc(r.phone||"")+'"')+button("Book consultation","related","calendar","small",'data-kind="appointments" '+attrs+' '+service)+button("Track intake","related","clipboard","small",'data-kind="intakes" '+attrs+' '+service)+button("Add follow-up","related","tasks","small",'data-kind="tasks" '+attrs);
+ return '<div class="directory-profile-hero">'+avatar(r.name)+'<div><h3>'+esc(r.name)+'</h3><small>'+esc(r.type||"Contact")+'</small></div>'+directoryStatus(r)+'</div><div class="directory-profile-actions">'+actions+'</div>'+recordFields("contacts",{...r,status:r.status||""})+context+'<section class="dialog-form-section"><h3>Client actions</h3><div class="btn-group">'+related+'</div></section><section class="dialog-form-section"><h3>Activity history <span class="directory-history-count">'+activity.length+'</span></h3>'+(activity.length?'<div class="directory-history">'+activity.map(a=>'<button type="button" class="activity-row" data-action="detail" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'"><span class="activity-icon activity-'+esc(a.kind)+'">'+ic(a.icon)+'</span><div><strong>'+esc(a.label)+'</strong><small>'+esc(a.sub||"")+'</small></div><time>'+esc(directoryActivityDate(a))+'</time>'+ic("chevron")+'</button>').join("")+'</div>':empty("No activity yet","Calls, messages and follow-ups will appear here."))+'</section>';
+}
+function openContactDirectoryProfile(id){
+ const r=record("contacts",id);if(!r||busy)return;
+ openOverlay("Contact details","",contactDirectoryProfileBody(r),(state.user.role==="Owner"?button("Delete","delete","trash","danger",'data-kind="contacts" data-id="'+esc(id)+'"'):"")+cancel()+submit("Save changes"),true,false,"users");
+ $(".drawer",overlay)?.classList.add("contact-directory-drawer");
+ const form=$("#dialog-form",overlay);
+ form.addEventListener("submit",async e=>{
+  e.preventDefault();if(busy)return;const payload=formObject(form);payload.name=String(payload.name||"").trim();
+  if(!payload.name){errorMessage("Enter the full name.");return}
+  if(payload.name!==r.name&&(contactBrowserDrafts(r.name).length||phoneSnapshot().active&&phoneSnapshot().call?.contact===r.name)){errorMessage("Save the current call outcome before changing this contact’s name.");return}
+  setBusy(true);
+  try{
+   await api("records/contacts/"+id,"PUT",payload);
+   if(payload.name!==r.name){if(selectedThread===r.name)selectedThread=payload.name;if(dialContact===r.name&&!phoneSnapshot().active)dialContact=payload.name;}
+   await refresh();closeOverlay();render();toast("Contact updated");
+  }catch(err){errorMessage(err.message);setBusy(false)}
+ });
+}
+
 function table(kind){
+ if(kind==="contacts")return contactDirectoryTable();
  let rows=filtered(kind),count=rows.length,pg=Math.max(0,Math.min(pages[kind]||0,Math.ceil(count/10)-1));pages[kind]=pg;const def=definitions[kind];
  return '<div class="table-wrap">'+(count?'<table><thead><tr>'+def.columns.map(k=>'<th>'+esc(labels[k]||cap(k))+'</th>').join("")+'<th class="text-right">Actions</th></tr></thead><tbody>'+rows.slice(pg*10,pg*10+10).map(r=>'<tr>'+def.columns.map(k=>'<td>'+cell(kind,k,r)+'</td>').join("")+'<td class="text-right"><div class="table-action-group">'+(["leads","contacts"].includes(kind)&&r.phone?button("","dial-from","phone","icon-only",'title="Dial '+esc(r.name)+'" aria-label="Dial '+esc(r.name)+'" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+'<button class="icon-btn" title="View record" data-action="detail" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'+ic("more")+'</button></div></td></tr>').join("")+'</tbody></table>':empty("No matching records","Add a record or change your filters."))+'</div><div class="table-footer"><span>'+ (count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" records"):"0 records")+'</span><div class="pager"><button data-action="pager" data-kind="'+kind+'" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="'+kind+'" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
 }
@@ -1027,7 +1086,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.1");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.2");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1196,7 +1255,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.1"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.2"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -1404,9 +1463,9 @@ function syncDialInputs(source=null){
  });
 }
 function exportCSV(kind){
- const def=definitions[kind],rows=filtered(kind),fields=[...def.fields.map(f=>f.key),"created","updated"];
+ const def=definitions[kind],rows=filtered(kind),fields=[...def.fields.map(f=>f.key),...(kind==="contacts"?["last_activity"]:[]),"created","updated"];
  const safe=v=>{let s=String(v??"");if(/^[\t\r\n ]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
- const csv=[fields.map(safe).join(","),...rows.map(r=>fields.map(k=>safe(r[k])).join(","))].join("\r\n");
+ const csv=[fields.map(safe).join(","),...rows.map(r=>fields.map(k=>safe(k==="last_activity"&&kind==="contacts"?(contactDirectoryActivity(r.name)[0]?.entry?.day||""):r[k])).join(","))].join("\r\n");
  const url=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="Prevail-"+kind+"-"+today()+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast("CSV export ready");
 }
 function newUser(){const firebase=state.authProvider==="firebase";const fields=[F("name","Full name","text",true),F("email","Email address","email",true),F("role","Role","select",true,["Owner","Solicitor","Staff"]),firebase?F("firebase_uid","Firebase user UID","text",true):F("password","Temporary password (14+ characters)","password",true)];openOverlay("Add team member","Only invite authorised staff.",'<div class="form-grid">'+fields.map(f=>field(f,f.key==="role"?"Staff":"")).join("")+'</div><div class="section-note">'+(firebase?"Create the user in Firebase Authentication first, then paste the exact UID and email. ":"")+'All active team members can access CRM records. Owners also manage users and settings.</div>',cancel()+submit("Add user"),true,true);$("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("users","POST",formObject(e.target));await refresh();closeOverlay();render();fetchOwnerData();directoryReady=false;toast("Team member created")}catch(e){errorMessage(e.message);setBusy(false)}})}
@@ -1415,6 +1474,10 @@ document.addEventListener("click",async e=>{
  handleDialerOutsideClick(e);
  const el=e.target.closest("[data-action]");if(!el){if(e.target.dataset.backdrop==="true")dismissOverlay();return}
  const {action,kind,id}=el.dataset;
+ if(el.closest(".contact-directory-drawer")&&["detail","related","dial-from","contact-directory-conversation","delete"].includes(action)){
+  e.preventDefault();if(busy)return;const f=$("#dialog-form",overlay);if(f?.dataset.dirty==="true"&&!confirm("Discard your unsaved contact changes?"))return;
+  if(action==="dial-from")closeOverlay();
+ }
  try{
  switch(action){
  case "nav":navigate(el.dataset.page);break;
@@ -1444,6 +1507,8 @@ document.addEventListener("click",async e=>{
  case "close":dismissOverlay();break;
  case "new":editor(kind,null,{...(el.dataset.status?{status:el.dataset.status}:{}),...(el.dataset.date?{date:el.dataset.date}:{}),...(el.dataset.time?{time:el.dataset.time}:{})});break;
  case "edit":editor(kind,id);break;
+ case "contact-directory-open":openContactDirectoryProfile(id);break;
+ case "contact-directory-conversation":{const r=record("contacts",id);if(!r)break;closeOverlay();selectedThread=r.name;threadQuery="";threadChannel="All";threadComposeMode="Note";navigate("conversations");threadMobileOpen=true;renderView();break}
  case "detail":detail(kind,id);break;
  case "delete":{
  const ok=confirm("Delete this record permanently? This cannot be undone.");if(!ok)return;

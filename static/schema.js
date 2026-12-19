@@ -31,6 +31,7 @@ export const SCHEMA={
     "name": "required",
     "email": "email",
     "phone": "text",
+    "status": ["", "Open", "Pending", "On hold", "Closed"],
     "type": [
       "Prospective client",
       "Client",
