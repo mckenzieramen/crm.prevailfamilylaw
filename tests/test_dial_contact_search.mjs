@@ -146,3 +146,20 @@ const feedbackClasses=new Set(),feedbackAttrs={};c.copyControl={isConnected:true
 assert.equal(await run('copyContactEmail("fallback@example.test",copyControl)'),true);assert.ok(feedbackClasses.has("is-copied"));assert.equal(feedbackAttrs["aria-label"],"Email copied");clearTimeout(c.copyControl.copyResetTimer);
 document.execCommand=()=>false;assert.equal(await run('copyContactEmail("fallback@example.test")'),false);assert.equal(c.messages.at(-1).error,true);
 console.log("PASS: restricted Clipboard API fallback, visible success check and unsupported-copy error");
+
+// Redesigned panel preserves all working controls and does not invent activity.
+run('activeBrowserDraft=null;pendingBrowserCalls=[];state.calls=[];state.tasks=[];state.appointments=[];state.intakes=[];state.leads=[]');
+profile=run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:null})');
+for(const label of ["premium-contact-profile","profile-identity-card","profile-body","profile-latest-call","profile-next-action","profile-progress-list","profile-secondary-list","No calls recorded","No pending follow-up","No tags yet","Not recorded"])assert.ok(profile.includes(label),label);
+assert.match(profile,/data-action="copy-contact-email"/);
+assert.match(profile,/data-action="dial-from"/);
+assert.match(profile,/data-action="related" data-kind="calls" data-name="Jordan Taylor"/);
+assert.match(profile,/data-action="related" data-kind="tasks" data-name="Jordan Taylor"/);
+assert.match(profile,/data-action="related" data-kind="appointments"/);
+assert.match(profile,/data-action="related" data-kind="intakes"/);
+assert.match(profile,/data-action="thread-tags"/);
+assert.doesNotMatch(profile,/Answered|Finished|Overdue|Confirmed|Scheduled/);
+assert.equal((profile.match(/id="contact-workflow-summary"/g)||[]).length,1);
+assert.ok(profile.indexOf("profile-identity-card")<profile.indexOf("profile-latest-call"));
+assert.ok(profile.indexOf("profile-latest-call")<profile.indexOf("profile-progress-list"));
+console.log("PASS: redesigned identity, empty workflow and contact actions; no manufactured history or status");

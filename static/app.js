@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.6"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.7"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.6");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.7");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -444,11 +444,11 @@ function contactWorkflowSummary(name,lead){
   if(last)callContent+='<div class="profile-previous-call"><span>Last saved</span>'+pill(last.status)+'</div>';
  }else if(last){
   callContent='<div class="profile-status-line"><strong>'+esc(last.direction||"Phone")+' call</strong>'+pill(last.status)+'</div><div class="profile-call-meta">'+esc([last.date?fmtDate(last.date):"",last.time?fmtTime(last.time):"",timelineCallDuration(last)].filter(Boolean).join(" · "))+'</div>'+(last.followup_status?'<div class="profile-status-chips">'+pill(last.followup_status)+'</div>':"")+'<div class="profile-call-bottom"><span></span>'+editBtn("calls",last.id,"Edit outcome")+'</div>';
- }else callContent='<span class="muted profile-empty">No calls recorded</span>';
+ }else callContent='<div class="profile-empty-row"><span class="profile-empty">No calls recorded</span>'+button("Log call","related","plus","small profile-mini-action",'data-kind="calls" data-name="'+esc(name)+'" data-phone="'+esc(person(name).phone||"")+'"')+'</div>';
  const actions=contactNextActions(name,lead,last),next=actions[0],add=button("Add task","related","plus","small profile-mini-action",'data-kind="tasks" data-name="'+esc(name)+'"');
  const actionContent=next?'<div class="profile-status-line"><strong>'+esc(next.label)+'</strong>'+(next.date?'<span class="pill '+(next.date<today()?"red":next.date===today()?"gold":"blue")+'">'+(next.date<today()?"Overdue":next.date===today()?"Due today":"Scheduled")+'</span>':'<span class="pill gold">No date</span>')+'</div><div class="profile-call-meta">'+esc(next.date?fmtDate(next.date):"Set a callback date")+'</div><div class="profile-call-bottom">'+'<span></span>'+editBtn(next.kind,next.r.id,next.date?"Edit":"Schedule")+'</div>':'<span class="muted profile-empty">No pending follow-up</span>';
  const extra=actions.length>1?'<details class="profile-more-actions" id="profile-more-actions"><summary>'+ic("down")+' Other pending actions ('+(actions.length-1)+')</summary><div>'+actions.slice(1).map(a=>'<div class="profile-extra-action"><div><strong>'+esc(a.label)+'</strong><small>'+esc(a.date?fmtDate(a.date):"No date scheduled")+'</small></div>'+editBtn(a.kind,a.r.id,a.date?"Edit":"Schedule")+'</div>').join("")+'</div></details>':"";
- return '<div class="profile-workflow"><section class="profile-insight'+(draft?" is-draft":"")+'"><div class="profile-insight-heading">'+ic("phone")+'<h3>Latest call</h3></div>'+callContent+'</section><section class="profile-insight"><div class="profile-insight-heading">'+ic("calendar")+'<h3>Next action</h3>'+add+'</div>'+actionContent+extra+'</section></div>' 
+ return '<div class="profile-workflow"><section class="profile-insight profile-latest-call'+(draft?" is-draft":"")+'"><div class="profile-insight-heading"><span class="profile-section-icon call-accent">'+ic("phone")+'</span><h3>Latest call</h3></div><div class="profile-insight-content">'+callContent+'</div></section><section class="profile-insight profile-next-action"><div class="profile-insight-heading"><span class="profile-section-icon task-accent">'+ic("calendar")+'</span><h3>Next action</h3>'+add+'</div><div class="profile-insight-content">'+actionContent+extra+'</div></section></div>' 
 }
 function fallbackCopyText(value){
  // Some browser policies restrict Clipboard API access. Try the browser's
@@ -478,11 +478,15 @@ function threadDetails(t){
  const edit=p.id?button("","edit","edit","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" title="Edit contact information" aria-label="Edit contact information"'):button("Add contact","related","userAdd","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
  const tagButton=p.id?button("","thread-tags","plus","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" aria-label="Edit contact tags" title="Edit contact tags"'):"";
  const tags=contactTagList(p,lead);
- const info=(label,icon,value,action="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div><label>'+esc(label)+'</label><strong>'+esc(value||"Not recorded")+'</strong></div>'+action+'</div>';
- const sel=(r,kind,values,key)=>r?'<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change '+esc(kind)+' status">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>':'<span class="muted">Not recorded</span>';
+ const info=(label,icon,value,action="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div class="profile-field-value"><span class="profile-field-label">'+esc(label)+'</span><strong class="'+(!value?"profile-value-empty":"")+'">'+esc(value||"Not recorded")+'</strong></div>'+action+'</div>';
+ const sel=(r,kind,values,key)=>r?'<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change '+esc(kind)+' status">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>':'<span class="profile-empty-status">Not recorded</span>';
  const leadEdit=lead?.id?button("","edit","edit","icon-only",'data-kind="leads" data-id="'+esc(lead.id)+'" title="Edit lead assignment" aria-label="Edit lead assignment"'):"";
- const appointmentMarkup=appt?'<button class="profile-appointment" type="button" data-action="detail" data-kind="appointments" data-id="'+esc(appt.id)+'">'+pill(appt.status)+'<span>'+esc([appt.date?fmtDate(appt.date):"",appt.time?fmtTime(appt.time):""].filter(Boolean).join(" · "))+'</span>'+ic("chevron")+'</button>':button("Book","related","calendar","small",'data-kind="appointments" '+attr+' '+service);
- return '<aside class="thread-aside"><section class="card contact-card contact-profile improved-contact-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div><div class="contact-identity">'+avatar(t.name)+'<div><strong>'+esc(t.name)+'</strong><span>'+esc(p.type||(lead?"Lead":"Contact"))+'</span></div></div><div class="profile-contact-methods">'+info("Email address","inbox",p.email||lead?.email,(p.email||lead?.email)?button("","copy-contact-email","copy","icon-only profile-copy-action",'title="Copy email address" aria-label="Copy email address" data-email="'+esc(p.email||lead?.email)+'"'):"")+info("Phone number","phone",p.phone||lead?.phone,(p.phone||lead?.phone)?button("","dial-from","phone","icon-only profile-call-action",'title="Dial contact" aria-label="Dial contact" '+attr+' data-phone="'+esc(p.phone||lead?.phone)+'"'):"")+'</div><div class="contact-tags"><div class="contact-section-heading"><strong>Tags</strong>'+tagButton+'</div><div class="contact-tag-list">'+(tags.length?tags.map(tag=>'<span class="contact-tag">'+ic("tag")+esc(tag)+'</span>').join(""):'<span class="muted">No tags yet</span>')+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><div class="contact-fields profile-progress"><div class="contact-section-heading"><strong>Client progress</strong></div><div><label>Lead status</label>'+sel(lead,"leads",STAGES,"status")+'</div><div><label>Intake form</label>'+(intake?sel(intake,"intakes",["Not sent","Sent","Completed","Needs review"],"status"):button("Track intake","related","clipboard","small",'data-kind="intakes" '+attr+' '+service))+'</div><div class="profile-consultation-row"><label>Consultation</label>'+appointmentMarkup+'</div></div><div class="contact-info profile-secondary"><div class="contact-section-heading"><strong>Client information</strong></div>'+info("Area of law","briefcase",p.service||lead?.service)+info("Lead source","link",lead?.source||p.source)+info("Assigned to","users",lead?.assigned||"Unassigned",leadEdit)+'</div></section></aside>'
+ const appointmentMarkup=appt?'<button class="profile-appointment" type="button" data-action="detail" data-kind="appointments" data-id="'+esc(appt.id)+'">'+pill(appt.status)+'<span>'+esc([appt.date?fmtDate(appt.date):"",appt.time?fmtTime(appt.time):""].filter(Boolean).join(" · "))+'</span>'+ic("chevron")+'</button>':button("Book","related","calendar","small profile-progress-action",'data-kind="appointments" '+attr+' '+service);
+ const stage=(label,icon,content)=>'<div class="profile-progress-row"><span class="profile-progress-icon">'+ic(icon)+'</span><span class="profile-progress-label">'+esc(label)+'</span><div class="profile-progress-value">'+content+'</div></div>';
+ const email=p.email||lead?.email||"",phone=p.phone||lead?.phone||"",type=p.type||(lead?"Lead":"Contact");
+ const contactMethods=info("Email address","inbox",email,email?button("","copy-contact-email","copy","icon-only profile-copy-action",'title="Copy email address" aria-label="Copy email address" data-email="'+esc(email)+'"'):"")+info("Phone number","phone",phone,phone?button("","dial-from","phone","icon-only profile-call-action",'title="Dial contact" aria-label="Dial contact" '+attr+' data-phone="'+esc(phone)+'"'):"");
+ const tagContent=tags.length?tags.map(tag=>'<span class="contact-tag">'+ic("tag")+esc(tag)+'</span>').join(""):'<span class="profile-no-tags">No tags yet</span>';
+ return '<aside class="thread-aside"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div><div class="profile-body"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(type)+'</span></div></div><div class="profile-contact-methods">'+contactMethods+'</div></div><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3>'+tagButton+'</div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",intake?sel(intake,"intakes",["Not sent","Sent","Completed","Needs review"],"status"):button("Track intake","related","clipboard","small profile-progress-action",'data-kind="intakes" '+attr+' '+service))+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service)+info("Lead source","link",lead?.source||p.source)+info("Assigned to","users",lead?.assigned||"Unassigned",leadEdit)+'</div></section></div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -754,7 +758,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.6");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.7");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -923,7 +927,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.6"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.7"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
