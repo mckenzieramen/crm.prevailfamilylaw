@@ -634,3 +634,19 @@ tbody tr:hover{background:#f7f9fc}
 
 /* Explicit, per-browser opt-in. Green phone icon means registered, not merely open. */
 .phone-remember-option{display:flex;align-items:flex-start;gap:10px;border:1px solid #d6e6dc;background:#f4faf6;padding:12px;border-radius:9px;margin:12px 0 8px;cursor:pointer;color:#20392b}.phone-remember-option input[type=checkbox]{appearance:auto;accent-color:#2d7750;width:17px;height:17px;min-width:17px;margin:2px 0 0;padding:0;flex:0 0 17px;cursor:pointer}.phone-remember-option span{display:grid;gap:4px}.phone-remember-option strong{font-size:12px}.phone-remember-option small{font-size:11px;line-height:1.4;color:#526b5d}.topbar .top-call.is-open:not(.phone-connected){background:#2b3744;box-shadow:0 0 0 2px #718092}.topbar .top-call.phone-connected{background:#367454;color:white}.topbar .top-call.phone-connected:hover{background:#2c6146}.topbar .top-call.phone-connected.is-open{box-shadow:0 0 0 2px #a2c7b0}
+
+/* The top-bar phone grows to the left during a real call. The timer uses the
+   provider's answered timestamp, never a simulated duration or a ring timer. */
+.topbar .top-call{--call-button-size:36px;width:var(--call-button-size);min-width:var(--call-button-size);height:var(--call-button-size);border-radius:999px;flex:0 0 auto;overflow:hidden;padding:0;gap:0;transition:width .22s cubic-bezier(.2,.8,.2,1),background .18s,box-shadow .18s;white-space:nowrap}
+.topbar .top-call>.icon{width:18px;height:18px;flex:0 0 18px}
+.topbar .top-call .top-call-readout{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:0;overflow:hidden;opacity:0;white-space:nowrap;font-size:11px;font-weight:600;transition:max-width .22s,opacity .16s}
+.topbar .top-call .top-call-clock{font-variant-numeric:tabular-nums;font-feature-settings:"tnum";font-size:12px;font-weight:750;letter-spacing:.2px}
+.topbar .top-call:not(.call-timed) .top-call-clock{display:none}
+.topbar .top-call.has-live-call{width:116px;gap:7px;background:#367454;color:white;box-shadow:0 0 0 1px #8dc7a347}
+.topbar .top-call.has-live-call .top-call-readout{max-width:90px;opacity:1}
+.topbar .top-call.has-live-call.call-incoming{background:#c3903b;color:#111b26;box-shadow:0 0 0 1px #edd9a878}
+.topbar .top-call.has-live-call.call-pending{background:#367454;color:white}
+.topbar .top-call.has-live-call:hover{filter:brightness(1.08)}
+.topbar .top-call.has-live-call.is-open{box-shadow:0 0 0 2px #8fc1a4}
+@media(max-width:640px){.topbar .top-call{--call-button-size:32px}.topbar .top-call.has-live-call{width:94px;gap:5px}.topbar .top-call.has-live-call.call-timed{width:76px}.topbar .top-call.call-timed .top-call-state{display:none}.topbar .top-call .top-call-readout{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.topbar .top-call,.topbar .top-call .top-call-readout{transition:none}}

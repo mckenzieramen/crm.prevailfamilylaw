@@ -69,7 +69,7 @@ let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.0"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.1"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -84,7 +84,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.0");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.1");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -613,7 +613,7 @@ function render(){
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:d("contacts").length,leads:d("leads").length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
  const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon">'+ic("scales")+'</span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark">'+ic("scales")+'</span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false">'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark">'+ic("scales")+'</span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();
 }
 function renderView(){
@@ -697,7 +697,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.0");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.1");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -725,7 +725,18 @@ async function restorePhoneConnection(manual=false){
 }
 function phonePhaseLabel(phase){return ({registered:"Connected",connecting:"Connecting…",reconnecting:"Reconnecting…",error:"Connection failed",disconnected:"Not connected"})[phase]||"Not connected"}
 function dialCaption(phase){return phase==="registered"?"Call in browser":phase==="reconnecting"?"Crazytel reconnecting automatically…":phase==="connecting"?"Connecting to Crazytel…":"Connect Crazytel first"}
-function callClock(seconds){const n=Math.max(0,Number(seconds)||0);return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
+function callClock(seconds){const n=Math.max(0,Math.floor(Number(seconds)||0));return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
+function phoneToolbarState(snap){
+ const c=snap?.call;if(!snap?.active||!c||c.state==="ended")return {active:false,label:"",clock:"",timed:false,kind:"idle"};
+ const timed=c.state==="active"||c.state==="ending"&&c.answeredAt!=null;
+ const label=c.state==="incoming"?"Incoming":c.state==="ringing"?"Ringing":c.state==="ending"?"Ending":c.state==="active"?"On call":c.direction==="Inbound"?"Answering":"Calling";
+ return {active:true,label,clock:timed?callClock(c.duration):"",timed,kind:c.state==="active"?"active":c.state==="incoming"?"incoming":"pending"}
+}
+function updatePhoneTimers(){
+ const snap=phoneSnapshot(),display=phoneToolbarState(snap),clock=callClock(snap.call?.duration);
+ $$("#browser-call-timer").forEach(el=>{el.textContent=clock});
+ $$("[data-phone-call-clock]").forEach(el=>{el.textContent=display.clock});
+}
 function phoneStatusBlock(){
  const snap=phoneSnapshot(),c=snap.call;
  const connected=snap.phase==="registered";
@@ -773,7 +784,7 @@ async function ensurePhone(){
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
  const loading=phoneLoading;
- try{const controller=await loading;if(epoch!==phoneAutoEpoch)throw Error("Your CRM session changed. Sign in again.");phoneController=controller;if(!phoneTimer)phoneTimer=setInterval(()=>{const el=$("#browser-call-timer");if(el)el.textContent=callClock(phoneSnapshot().call?.duration)},1000);return phoneController}finally{if(phoneLoading===loading)phoneLoading=null}
+ try{const controller=await loading;if(epoch!==phoneAutoEpoch)throw Error("Your CRM session changed. Sign in again.");phoneController=controller;if(!phoneTimer)phoneTimer=setInterval(updatePhoneTimers,1000);return phoneController}finally{if(phoneLoading===loading)phoneLoading=null}
 }
 function phoneSetup(){
  if(!state||busy)return;const snap=phoneSnapshot();if(snap.active){toast("Finish your current call before changing connection settings.",true);return}
@@ -815,9 +826,18 @@ function resetDialer(){
  if(dialPanel)dialPanel.innerHTML="";
 }
 function updateThreadDialerButtons(){
+ const snap=phoneSnapshot(),display=phoneToolbarState(snap);
  $$('[data-action="thread-dialer-toggle"],[data-action="global-dialer-toggle"]').forEach(el=>{
-  const expanded=el.dataset.action==="global-dialer-toggle"?dialPanelOpen&&!dialMinimized:threadDialerExpanded(el.dataset.name||""),title=expanded?"Close floating dialer":"Open floating dialer";
-  el.classList.toggle("is-open",expanded);el.classList.toggle("phone-connected",phoneSnapshot().phase==="registered");el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
+  const global=el.dataset.action==="global-dialer-toggle",expanded=global?dialPanelOpen&&!dialMinimized:threadDialerExpanded(el.dataset.name||"");
+  let title=expanded?"Close floating dialer":"Open floating dialer";
+  el.classList.toggle("is-open",expanded);el.classList.toggle("phone-connected",snap.phase==="registered");
+  if(global){
+   const status=$(".top-call-state",el),clock=$(".top-call-clock",el);
+   el.classList.toggle("has-live-call",display.active);el.classList.toggle("call-timed",display.timed);el.classList.toggle("call-incoming",display.kind==="incoming");el.classList.toggle("call-pending",display.kind==="pending");
+   if(status)status.textContent=display.label;if(clock)clock.textContent=display.clock;
+   if(display.active)title=display.label+" · "+(expanded?"Minimize call controls":"Open call controls");
+  }
+  el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
  })
 }
 function dialerPlacement(anchorRect,barRect,viewportWidth,panelWidth){

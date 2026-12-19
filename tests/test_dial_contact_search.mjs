@@ -59,3 +59,15 @@ run("phoneController=null;phoneAutoStatus='unknown';phoneDeviceSaved=false");ass
 const reads=c.vaultReads;run('phoneController=null;firebaseModule=Promise.resolve({request:async()=>{throw Object.assign(Error("denied"),{code:"PHONE_MEMBERSHIP_DENIED"})}})');
 assert.equal(await run("restorePhoneConnection()"),false);assert.equal(c.vaultReads,reads);assert.equal(run("phoneAutoStatus"),"membership-denied");
 console.log("PASS: remembered device restores with invalid cloud config only after authenticated response; denied membership never reads local credentials");
+
+const callClasses=new Set(),callAttrs={},readout={textContent:""},clockNode={textContent:""},callClockNode={textContent:""};
+const topCall={dataset:{action:"global-dialer-toggle"},classList:{toggle:(name,on)=>on?callClasses.add(name):callClasses.delete(name)},setAttribute:(k,v)=>callAttrs[k]=v,querySelector:s=>s===".top-call-state"?readout:clockNode};
+const oldQuery=document.querySelectorAll;document.querySelectorAll=s=>s.includes("global-dialer-toggle")?[topCall]:s==="[data-phone-call-clock]"?[clockNode]:s==="#browser-call-timer"?[callClockNode]:oldQuery(s);
+c.snap={phase:"registered",active:false,call:null};run("phoneController={snapshot:()=>snap};dialPanelOpen=false;dialMinimized=false;updateThreadDialerButtons()");assert.ok(!callClasses.has("has-live-call"));assert.ok(callClasses.has("phone-connected"));assert.equal(readout.textContent,"");
+c.snap={phase:"registered",active:true,call:{state:"incoming",direction:"Inbound",duration:0}};run("updateThreadDialerButtons()");assert.ok(callClasses.has("has-live-call"));assert.ok(callClasses.has("call-incoming"));assert.equal(readout.textContent,"Incoming");assert.equal(clockNode.textContent,"");
+c.snap.call={state:"ringing",direction:"Outbound",duration:0};run("updateThreadDialerButtons()");assert.equal(readout.textContent,"Ringing");assert.ok(!callClasses.has("call-timed"));
+c.snap.call={state:"active",direction:"Outbound",answeredAt:1,duration:14};run("updateThreadDialerButtons()");assert.equal(readout.textContent,"On call");assert.equal(clockNode.textContent,"00:14");assert.ok(callClasses.has("call-timed"));
+c.snap.call.duration=65;run("updatePhoneTimers()");assert.equal(clockNode.textContent,"01:05");assert.equal(callClockNode.textContent,"01:05");
+run("dialPanelOpen=true;dialMinimized=true;updateThreadDialerButtons()");assert.ok(callClasses.has("has-live-call"));assert.match(callAttrs["aria-label"],/Open call controls/);
+c.snap.active=false;c.snap.call.state="ended";run("updateThreadDialerButtons()");assert.ok(!callClasses.has("has-live-call"));assert.ok(!callClasses.has("call-timed"));assert.equal(clockNode.textContent,"");assert.equal(readout.textContent,"");
+console.log("PASS: incoming/ringing call pill, answered timer, minimized call ticker, ended call collapses to icon");
