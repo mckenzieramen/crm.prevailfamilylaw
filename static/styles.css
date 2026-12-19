@@ -448,7 +448,7 @@ tbody tr:hover{background:#f7f9fc}
 .timeline-date:before,.timeline-date:after{content:"";flex:1;height:1px;background:#e5e7eb}
 .timeline-date span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border:1px solid #e1e5ea;background:#fff;padding:5px 9px;font-size:10px;color:#657184}
 .timeline-date .icon{width:13px;height:13px}
-.timeline-row{display:flex;align-items:flex-start;gap:8px;margin:0 auto 16px;max-width:760px;min-width:0}
+.timeline-row{display:flex;align-items:flex-start;gap:8px;margin:0 0 16px;width:100%;max-width:none;min-width:0}
 .timeline-row.outbound{justify-content:flex-end}
 .timeline-row .firm-avatar,.timeline-row .avatar{width:30px;height:30px;font-size:10px;margin-top:4px;flex:0 0 30px}
 .timeline-row .firm-avatar .icon{width:16px;height:16px}
@@ -1294,7 +1294,7 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .timeline-row.outbound .timeline-author-avatar{position:relative;right:auto;top:auto;width:25px;height:25px;flex-basis:25px}
 .timeline-row.outbound .timeline-author-copy{flex-direction:row;align-items:center;gap:5px}
 .timeline-row.outbound.timeline-note .timeline-author-copy::after,.timeline-row.outbound.timeline-call .timeline-author-copy::after{content:"Internal";background:#a47c22;color:white;font-size:9px;padding:2px 4px;border-radius:3px;white-space:nowrap}
-.timeline-row.outbound.timeline-note .note-event,.timeline-row.outbound.timeline-call .call-event{margin-right:0;max-width:90%}
+.timeline-row.outbound.timeline-note .note-event,.timeline-row.outbound.timeline-call .call-event{margin-right:0;max-width:min(90%,760px)}
 .timeline-row.outbound.timeline-note .note-event::after{display:none}
 .timeline-row.outbound.timeline-note .timeline-card-head{max-width:none}
 .timeline-row.outbound.timeline-call .timeline-author-copy small{display:none}
