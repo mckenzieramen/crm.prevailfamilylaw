@@ -261,3 +261,22 @@ c.inbox.clientHeight=480;run('restoreInboxScroll()');assert.equal(c.inbox.scroll
 run('refreshThreadInbox()');assert.equal(c.inbox.scrollTop,316);
 run('refreshThreadInbox(true)');assert.equal(c.inbox.scrollTop,0);
 console.log("PASS: Inbox priority and status chips, linked lead priority, optimistic state, Contacts table and drawer, and scroll restoration after replacement and hidden mobile view");
+
+run('state.contacts=[{id:"empty",name:"A Empty"},{id:"old",name:"Z Old"},{id:"new",name:"Y New"}];state.leads=[];state.conversations=[{id:"m-old",contact:"Z Old",channel:"Other",subject:NOTE_SUBJECT,message:"Previous note",created:"2026-12-19T03:00:00Z"},{id:"m-new",contact:"Y New",channel:"Other",direction:"Outbound",subject:NOTE_SUBJECT,message:"Recent note",created:"2026-12-20T03:00:00Z",author_name:"Test Staff",author_uid:"staff"}];state.calls=[];threadQuery="";threadChannel="All";threadSort="Newest"');
+assert.deepEqual(Array.from(run('threadPeople().map(t=>t.name)')),["Y New","Z Old","A Empty"]);
+run('threadSort="Oldest"');assert.deepEqual(Array.from(run('threadPeople().map(t=>t.name)')),["Z Old","Y New","A Empty"]);
+run('threadSort="Newest";applyAcknowledgedRecord("conversations",{id:"now",record:{id:"now",kind:"conversations",contact:"A Empty",channel:"Other",subject:NOTE_SUBJECT,message:"Just posted",created:"2026-12-20T04:00:00Z",updated:"2026-12-20T04:00:00Z"}})');
+assert.equal(run('threadPeople()[0].name'),"A Empty");
+const authorCard=run('timelineCard({name:"Y New"},timelineEntry("conversations",record("conversations","m-new")))');
+assert.match(authorCard,/timeline-author-name">Test Staff/);
+assert.match(authorCard,/timeline-person-avatar/);
+assert.match(authorCard,/timeline-activity-icon note-event-icon/);
+assert.doesNotMatch(authorCard,/Internal note|Private workspace annotation|firm-avatar/);
+const legacyCard=run('timelineCard({name:"Z Old"},timelineEntry("conversations",record("conversations","m-old")))');
+assert.match(legacyCard,/Author not recorded/);
+run('state.audit=[{action:"Updated",detail:"conversations #m-old",actorUid:"incorrect",actor:"wrong@example.test"},{action:"Created",detail:"conversations #m-old",actorUid:"original",actor:"correct@example.test"}];state.users=[{id:"original",name:"Original Author",email:"correct@example.test"}]');
+assert.match(run('timelineCard({name:"Z Old"},timelineEntry("conversations",record("conversations","m-old")))'),/timeline-author-name">Original Author/);
+assert.match(run('timelineCard({name:"Client"},timelineEntry("calls",{id:"c",direction:"Inbound",phone:"0400000000",status:"Answered",author_name:"Test Staff"}))'),/timeline-activity-icon call-event-icon/);
+const mailCard=run('timelineCard({name:"Client"},timelineEntry("conversations",{id:"e",channel:"Email",direction:"Outbound",subject:"Follow-up",message:"Hello",status:"Logged",author_name:"Other Staff"}))');
+assert.match(mailCard,/timeline-author-name">Other Staff/);assert.match(mailCard,/timeline-activity-icon email-event-icon/);assert.match(mailCard,/timeline-email-subject">Follow-up/);
+console.log("PASS: newest active conversations first, empty contacts last, explicit oldest, recent post promotion, author initials/action icons, honest legacy fallback and audit recovery");

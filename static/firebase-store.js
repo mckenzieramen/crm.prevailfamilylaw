@@ -108,8 +108,15 @@ async function handoff(p,u){
  if(lead)return await makeRecord("leads",lead,u,{assignment,task});
  return await makeRecord("tasks",task,u,{assignment})
 }
+// Poster metadata is derived from the authenticated membership, not the form.
+// Preserve the original author when any team member edits the record later.
+function communicationAuthor(kind,p,u,previous=null){
+ if(!["calls","conversations"].includes(kind))return p;
+ if(previous)return {...p,...(typeof previous.author_name==="string"&&previous.author_name?{author_name:previous.author_name}:{}),...(typeof previous.author_uid==="string"&&previous.author_uid?{author_uid:previous.author_uid}:{})};
+ return {...p,author_name:String(u.name||u.email||"").slice(0,254),author_uid:u.id}
+}
 async function makeRecord(kind,p,u,handoffOptions=null){
- p=assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment);validateRecord(kind,p,await config());const id=newId();
+ p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=newId();
  const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
  const taskId=followup?newId():null;
  let linkedContact=null;
@@ -170,7 +177,7 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
   if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
-  const previous=old.data.data,writes=[],next=remove?null:assignmentFields(kind,clean(kind,{...previous,...p}),u,previous,trustedAssignment);if(next)validateRecord(kind,next,cfg);
+  const previous=old.data.data,writes=[],next=remove?null:communicationAuthor(kind,assignmentFields(kind,clean(kind,{...previous,...p}),u,previous,trustedAssignment),u,previous);if(next)validateRecord(kind,next,cfg);
   if(kind==="appointments"){
    const dates=[...new Set([...(activeBooking(previous)?[previous.date]:[]),...(activeBooking(next)?[next.date]:[])])];
    const docs=await Promise.all(dates.map(date=>getDoc("calendarDays",date,"booking calendar")));

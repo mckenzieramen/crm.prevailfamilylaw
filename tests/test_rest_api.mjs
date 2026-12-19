@@ -63,6 +63,12 @@ let records={
 };
 const ids={};for(const [kind,p] of Object.entries(records)){const result=await request("records/"+kind,"POST",p);ids[kind]=result.id;assert.equal(result.record.id,result.id);assert.equal(result.record.kind,kind);assert.ok(result.record.created&&result.record.updated);}
 state=await request("state");assert.ok(state.contacts.some(x=>x.email==="lead@example.test"));
+for(const kind of ["conversations","calls"]){const created=state[kind].find(r=>r.id===ids[kind]);assert.equal(created.author_name,"Test Owner");assert.equal(created.author_uid,owner.uid)}
+const spoofed=await request("records/conversations","POST",{...records.conversations,author_name:"Wrong name",author_uid:"wrong"});
+assert.equal(spoofed.record.author_name,"Test Owner");assert.equal(spoofed.record.author_uid,owner.uid);
+const original=await request("records/conversations/"+spoofed.id,"PUT",{message:"Edited",author_name:"Imposter",author_uid:"wrong"});
+assert.equal(original.record.author_name,"Test Owner");assert.equal(original.record.author_uid,owner.uid);
+
 for(const [kind,id] of Object.entries(ids))assert.ok(state[kind].some(r=>r.id===id));
 await assert.rejects(()=>request("records/appointments","POST",{...records.appointments,time:"10:15"}),/overlaps/);
 const second=(await request("records/appointments","POST",{...records.appointments,time:"11:00"})).id;
@@ -117,12 +123,15 @@ await request("login","POST",{email:staff.email,password:staff.password});assert
 await assert.rejects(()=>request("settings","PUT",{consultation_fee:1}),/Owner access required/);
 await assert.rejects(()=>request("team-directory"),/Owner access required/);
 await assert.rejects(()=>request("handoff","POST",handoffPayload),/Solicitor or owner access required/);
+const editedAuthor=await request("records/conversations/"+ids.conversations,"PUT",{message:"Staff edited this",author_name:"Wrong",author_uid:staff.uid});assert.equal(editedAuthor.record.author_uid,owner.uid);assert.equal(editedAuthor.record.author_name,"Test Owner");
+const staffNote=await request("records/conversations","POST",{...records.conversations,channel:"Other",subject:"Annotation / Note",author_uid:owner.uid,author_name:"Owner"});assert.equal(staffNote.record.author_name,"Test Staff");assert.equal(staffNote.record.author_uid,staff.uid);
 await request("records/tasks/"+handed.taskId,"PUT",{status:"Completed"});
 state=await request("state");
 const completedHandoff=state.tasks.find(r=>r.id===handed.taskId);
 assert.equal(completedHandoff.status,"Completed");assert.equal(completedHandoff.assigned_uid,staff.uid);assert.equal(completedHandoff.assigned_by_uid,owner.uid);assert.equal(completedHandoff.notes,"Confirm intake and schedule consultation");
 await assert.rejects(()=>request("records/leads/"+ids.leads,"DELETE"),/Owner access required/);
 await request("logout","POST",{});await request("login","POST",{email:owner.email,password:owner.password});await request("state");
+await request("records/conversations/"+spoofed.id,"DELETE");await request("records/conversations/"+staffNote.id,"DELETE");
 for(const [kind,id] of Object.entries(ids))await request("records/"+kind+"/"+id,"DELETE");
 await request("records/leads/"+handed.id,"DELETE");
 await request("records/leads/"+onlyLead.id,"DELETE");
