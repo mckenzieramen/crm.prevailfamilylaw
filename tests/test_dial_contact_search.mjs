@@ -255,3 +255,19 @@ const beforeIntake=c.saved.length;await run("saveInlineIntake(intakeForm)");asse
 run("backFromIntakeWorkspace()");assert.equal(run("intakeWorkspace"),null);assert.equal(c.painted.at(-1),"Unsent note");
 run('openIntakeWorkspace("Jordan Taylor","",true)');assert.equal(run("intakeWorkspace.id"),"");c.intakeForm.dataset.id="";run('api=async(path,method,p)=>{saved.push({path,method,p});return {id:"new-intake"}}');await run("saveInlineIntake(intakeForm)");assert.equal(c.saved.at(-1).method,"POST");assert.equal(c.saved.at(-1).path,"records/intakes");assert.equal(run("intakeWorkspace.id"),"new-intake");
 console.log("PASS: fixed profile markup, contact-scoped intake workspace, safe links, conversation retained, draft protection, create and update intake");
+
+const summer=run('dialAustralianTime(Date.parse("2026-12-19T13:00:15Z"))');
+assert.equal(summer.clock,"12:00:15 AM");assert.match(summer.date,/20 Dec/);assert.equal(summer.zone,"AEDT");
+const winter=run('dialAustralianTime(Date.parse("2026-07-01T00:30:05Z"))');
+assert.equal(winter.clock,"10:30:05 AM");assert.equal(winter.zone,"AEST");
+const clockMarkup=run("dialAustralianClock()");
+assert.match(clockMarkup,/Sydney, AU/);assert.match(clockMarkup,/data-dial-au-clock/);assert.match(clockMarkup,/data-dial-au-zone/);assert.match(clockMarkup,/data-dial-au-date/);
+assert.match(run('dialControls("Test","+61400000000",false)'),/dial-au-time/);
+assert.doesNotMatch(run('dialControls("Test","+61400000000",true)'),/dial-au-time/); // floating parent supplies one shared clock
+const clockEl={textContent:"",dateTime:""},dateEl={textContent:""},zoneEl={textContent:""};
+const clockRoot={querySelector:s=>s==="[data-dial-au-clock]"?clockEl:s==="[data-dial-au-date]"?dateEl:zoneEl};
+const oldQueryAll=c.document.querySelectorAll;c.document.querySelectorAll=s=>s===".dial-au-time"?[clockRoot]:oldQueryAll(s);
+run('dialPanelOpen=true;refreshDialAustralianClocks()');
+assert.match(clockEl.textContent,/\d{1,2}:\d{2}:\d{2} [AP]M/);assert.ok(clockEl.dateTime);assert.match(zoneEl.textContent,/AEST|AEDT/);
+c.document.querySelectorAll=oldQueryAll;
+console.log("PASS: live Sydney Australian clock, midnight date rollover, AEST/AEDT, and no duplicate dialer clock");
