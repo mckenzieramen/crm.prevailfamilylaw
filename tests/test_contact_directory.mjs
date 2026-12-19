@@ -106,3 +106,38 @@ assert.match(table,/data-label="Created"/);assert.match(table,/data-last-activit
 assert.match(css,/\.view-contacts #results\{display:flex;flex-direction:column;min-height:0;flex:1 1 auto\}/);
 assert.match(css,/\.view-contacts \.table-footer\{margin-top:auto/);
 console.log("PASS: 26 deterministic alphabetical colors, Created timestamp, Sydney relative activity through 24-hour threshold, daylight saving, and full-height directory footer");
+
+run('directoryAutosave=null;filters.contacts={query:"",status:""};state.conversations.push({id:"note-1",contact:"Legacy Client",channel:"Other",subject:NOTE_SUBJECT,message:"Follow up after <consultation>",status:"Logged",date:"2026-12-20",time:"10:30",created:"2026-12-20T00:00:00Z"})');
+const noteTable=run('contactDirectoryTable()');
+assert.match(noteTable,/Follow up after &lt;consultation&gt;/);
+assert.doesNotMatch(noteTable,/Annotation added|<consultation>/);
+assert.match(noteTable,/data-action="edit" data-kind="conversations" data-id="note-1"/);
+assert.match(noteTable,/data-last-activity-day="2026-12-20"/);
+assert.equal(run('directoryActivityDescription(contactDirectoryActivity("Legacy Client")[0])'),"Follow up after <consultation>");
+const noteDrawer=run('contactDirectoryProfileBody(record("contacts","b"))');
+assert.match(noteDrawer,/Follow up after &lt;consultation&gt;/);
+assert.doesNotMatch(noteDrawer,/Annotation added/);
+assert.equal((noteTable.match(/data-directory-resize=/g)||[]).length,6);
+assert.equal((noteTable.match(/data-directory-col=/g)||[]).length,7);
+assert.deepEqual(Array.from(run('resizeDirectoryWidths([20,14,20,11,12,14,9],4,40,1000)')),[20,14,20,11,16,10,9]);
+const clamped=Array.from(run('resizeDirectoryWidths([20,14,20,11,12,14,9],4,999,1000)'));
+assert.equal(clamped.reduce((sum,v)=>sum+v,0),100);
+assert.ok(clamped[5]>=9.5);
+assert.deepEqual(Array.from(run('resizeDirectoryWidths([20,14,20,11,12,14,9],4,40,699)')),[20,14,20,11,12,14,9]);
+assert.match(css,/\.directory-activity-text strong\{[^}]*-webkit-line-clamp:2/);
+assert.match(css,/\.directory-column-grip\{[^}]*cursor:col-resize/);
+console.log("PASS: actual annotation descriptions in directory and history, escaped text, inline edit target, relative time and bounded resizable columns");
+
+c.noteSave=null;c.noteWrite=null;c.noteError=null;c.noteInput="Updated internal note";
+c.noteDialog={addEventListener:(name,fn)=>{if(name==="submit")c.noteSave=fn}};
+c.document.querySelector=s=>s==="#dialog-form"?c.noteDialog:panel;
+run('busy=false;page="contacts";openOverlay=(title,sub,body)=>{assert.match(title,/Edit annotation/);assert.match(body,/textarea/);assert.match(body,/Follow up after &lt;consultation&gt;/)};formObject=()=>({message:noteInput});api=async(path,method,patch)=>{noteWrite={path,method,patch};Object.assign(record("conversations","note-1"),patch)};refresh=async()=>{};render=()=>{};closeOverlay=()=>{busy=false};setBusy=v=>{busy=v};errorMessage=m=>{noteError=m};toast=()=>{}');
+run('internalAnnotationEditor(record("conversations","note-1"))');
+assert.equal(typeof c.noteSave,"function");
+c.noteInput=" ";await c.noteSave({preventDefault(){},target:{}});
+assert.match(c.noteError,/Enter a note description/);assert.equal(c.noteWrite,null);
+c.noteInput="Updated internal note";await c.noteSave({preventDefault(){},target:{}});
+assert.equal(c.noteWrite.path,"records/conversations/note-1");assert.equal(c.noteWrite.method,"PUT");assert.deepEqual({...c.noteWrite.patch},{message:"Updated internal note"});
+assert.equal(run('record("conversations","note-1").subject'),"Annotation / Note");
+assert.match(run('contactDirectoryTable()'),/Updated internal note/);
+console.log("PASS: annotation edit validates input, updates only description, preserves original note type, refreshes table");

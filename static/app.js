@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.6"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.7"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -99,7 +99,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.6");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.7");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -203,8 +203,28 @@ function recordFields(kind,rec){
  }[kind]||[["Details",definitions[kind].fields.map(f=>f.key)]];
  return groups.map(([title,keys])=>'<section class="dialog-form-section"><h3>'+esc(title)+'</h3><div class="form-grid">'+keys.map(key=>{const f=definitions[kind].fields.find(x=>x.key===key);return f?field({...f,full:["title","subject","description","location","tags"].includes(key)},rec[key]??""):""}).join("")+'</div></section>').join("")
 }
+
+function internalAnnotationEditor(r){
+ if(!r||!noteRecord(r)||busy)return;
+ const composer=page==="conversations"?captureIntakeComposer():null,thread=selectedThread;
+ const input=field({...F("message","Description","textarea",true),full:true},r.message||"");
+ openOverlay("Edit annotation",r.contact||"",'<div class="annotation-edit-body">'+input+'</div>',cancel()+submit("Save changes"),true,"record","note");
+ $("#dialog-form").addEventListener("submit",async e=>{
+  e.preventDefault();if(busy)return;
+  const message=String(formObject(e.target).message||"").trim();if(!message){errorMessage("Enter a note description.");return}
+  setBusy(true);
+  try{
+   await api("records/conversations/"+r.id,"PUT",{message});
+   await refresh();closeOverlay();render();
+   if(page==="conversations"&&selectedThread===thread&&composer)restoreIntakeComposer(composer);
+   toast("Annotation updated")
+  }catch(err){errorMessage(err.message||"Could not update annotation.");setBusy(false)}
+ });
+}
+
 function editor(kind,id=null,pre={},options={}){
  const def=definitions[kind],existing=id?record(kind,id):null, rec={...defaults(kind),...existing,...pre};
+ if(kind==="conversations"&&existing&&noteRecord(existing)){internalAnnotationEditor(existing);return}
  if(kind==="contacts"&&existing&&!Object.hasOwn(existing,"status"))rec.status="";
  if(existing?.status==="Sent"&&kind==="conversations"){detail(kind,id);return}
  let body=recordFields(kind,rec);
@@ -254,6 +274,27 @@ function contactDirectoryActivity(name){
   return {...a,entry,label:a.title.endsWith(" · "+name)?a.title.slice(0,-name.length-3):a.title};
  }).sort((a,b)=>b.entry.key.localeCompare(a.entry.key)||String(b.r.created||"").localeCompare(String(a.r.created||"")));
 }
+
+function directoryActivityDescription(a){
+ const r=a?.r||{},clean=v=>String(v??"").trim();
+ if(!a)return "";
+ if(a.kind==="conversations"){
+  if(noteRecord(r))return clean(r.message)||"Internal note";
+  return clean(r.subject)||clean(r.message)||a.label;
+ }
+ if(a.kind==="calls"){
+  const notes=clean(r.notes).replace(/^Browser call duration:\s*\d+:\d{2}(?::\d{2})?\.\s*/i,"").trim();
+  return notes||[a.label,clean(r.status)].filter(Boolean).join(" · ");
+ }
+ if(["intakes","appointments","tasks","matters","leads"].includes(a.kind))return clean(r.notes)||clean(r.title)||a.label;
+ if(a.kind==="payments")return clean(r.description)||a.label;
+ return a.label||""
+}
+function directoryActivityPreview(a){
+ const description=directoryActivityDescription(a),isAnnotation=a.kind==="conversations"&&noteRecord(a.r),action=isAnnotation?"edit":"detail";
+ return '<button type="button" class="directory-activity-preview" data-action="'+action+'" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'" title="'+esc(description)+'" aria-label="'+esc((isAnnotation?"Edit annotation: ":"View activity: ")+description)+'"><span class="directory-activity-icon">'+ic(a.icon)+'</span><span class="directory-activity-text"><strong>'+esc(description)+'</strong>'+directoryActivityRelativeMarkup(a)+'</span><span class="directory-activity-edit" aria-hidden="true">'+ic(isAnnotation?"edit":"chevron")+'</span></button>'
+}
+
 function directoryActivityDate(a){return a?.entry?.day?fmtDate(a.entry.day):"Date not recorded"}
 
 const CONTACT_WORKFLOW_STATUSES=["Open","Pending","On hold","Solved","Closed"];
@@ -404,16 +445,86 @@ function directoryCreatedMarkup(r){
  return '<time class="directory-created" datetime="'+esc(value)+'" title="'+esc(fmtDate(day)+" · "+fmtTime(time.slice(0,5))+" Sydney time")+'"><strong>'+esc(fmtDate(day))+'</strong><small>'+esc(fmtTime(time.slice(0,5)))+'</small></time>'
 }
 
+
+const DIRECTORY_COLUMNS=["Name","Phone number","Email","Status","Created","Last activity","Notes"];
+const DIRECTORY_COLUMN_MIN=[90,85,105,78,84,95,64];
+const DIRECTORY_COLUMN_STORAGE="prevail-contacts-columns-v1";
+let directoryColumnPrefs=null,directoryColumnDrag=null;
+function readDirectoryColumnWidths(){
+ if(directoryColumnPrefs)return directoryColumnPrefs;
+ try{
+  const v=JSON.parse(localStorage.getItem(DIRECTORY_COLUMN_STORAGE)||"null");
+  if(Array.isArray(v)&&v.length===DIRECTORY_COLUMNS.length&&v.every(x=>Number.isFinite(x)&&x>=3&&x<=70)&&Math.abs(v.reduce((s,x)=>s+x,0)-100)<0.5)directoryColumnPrefs=v;
+ }catch{}
+ return directoryColumnPrefs
+}
+function storeDirectoryColumnWidths(widths){
+ directoryColumnPrefs=widths;
+ try{if(widths)localStorage.setItem(DIRECTORY_COLUMN_STORAGE,JSON.stringify(widths));else localStorage.removeItem(DIRECTORY_COLUMN_STORAGE)}catch{}
+}
+function directoryColumnMarkup(){
+ const widths=readDirectoryColumnWidths();
+ return '<colgroup>'+DIRECTORY_COLUMNS.map((_,i)=>'<col data-directory-col="'+i+'"'+(widths?' style="width:'+widths[i]+'%"':"")+'>').join("")+'</colgroup>'
+}
+function directoryHeaderMarkup(){
+ const widths=readDirectoryColumnWidths();
+ return DIRECTORY_COLUMNS.map((label,i)=>'<th scope="col"'+(widths?' style="width:'+widths[i]+'%"':"")+'>'+esc(label)+(i<DIRECTORY_COLUMNS.length-1?'<span class="directory-column-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize '+esc(label)+' column" data-directory-resize="'+i+'" title="Drag to resize · Double-click to reset"'+(widths?' aria-valuenow="'+Math.round(widths[i])+'"':"")+'></span>':"")+'</th>').join("")
+}
+function resizeDirectoryWidths(widths,i,deltaPx,tableWidth){
+ if(!Array.isArray(widths)||widths.length!==DIRECTORY_COLUMNS.length||i<0||i>=widths.length-1||!Number.isFinite(deltaPx)||tableWidth<701)return widths;
+ const left=widths[i],right=widths[i+1],minL=Math.min(left,DIRECTORY_COLUMN_MIN[i]/tableWidth*100),minR=Math.min(right,DIRECTORY_COLUMN_MIN[i+1]/tableWidth*100);
+ const delta=Math.max(minL-left,Math.min(right-minR,deltaPx/tableWidth*100)),next=[...widths];
+ next[i]=Number((left+delta).toFixed(4));next[i+1]=Number((left+right-next[i]).toFixed(4));return next
+}
+function measureDirectoryColumns(table){
+ const width=table?.getBoundingClientRect?.().width||0,cols=$$("thead th",table);
+ if(width<701||cols.length!==DIRECTORY_COLUMNS.length)return null;
+ const widths=cols.map(c=>c.getBoundingClientRect().width/width*100);
+ return {width,widths}
+}
+function paintDirectoryColumns(table,widths){
+ if(!table||!widths)return;
+ $$("col[data-directory-col]",table).forEach((col,i)=>{col.style.width=widths[i]+"%"});
+ $$("thead th",table).forEach((th,i)=>{th.style.width=widths[i]+"%";th.querySelector(".directory-column-grip")?.setAttribute("aria-valuenow",String(Math.round(widths[i])))})
+}
+function beginDirectoryColumnResize(e){
+ const grip=e.target.closest?.("[data-directory-resize]");if(!grip||e.button!==0)return;
+ const table=grip.closest("table"),measured=table&&measureDirectoryColumns(table);if(!measured)return;
+ e.preventDefault();closeContactWorkflowMenu();const i=Number(grip.dataset.directoryResize);
+ directoryColumnDrag={grip,table,i,start:e.clientX,width:measured.width,original:measured.widths,current:measured.widths,pointer:e.pointerId};
+ grip.setPointerCapture?.(e.pointerId);table.classList.add("is-column-resizing")
+}
+function moveDirectoryColumnResize(e){
+ const drag=directoryColumnDrag;if(!drag||e.pointerId!==drag.pointer)return;
+ e.preventDefault();drag.current=resizeDirectoryWidths(drag.original,drag.i,e.clientX-drag.start,drag.width);paintDirectoryColumns(drag.table,drag.current)
+}
+function finishDirectoryColumnResize(e,save=true){
+ const drag=directoryColumnDrag;if(!drag||e&&e.pointerId!==drag.pointer)return;
+ directoryColumnDrag=null;drag.table.classList.remove("is-column-resizing");
+ if(save)storeDirectoryColumnWidths(drag.current);else paintDirectoryColumns(drag.table,drag.original);
+ if(drag.grip.hasPointerCapture?.(drag.pointer))drag.grip.releasePointerCapture?.(drag.pointer)
+}
+function directoryColumnKeydown(e){
+ const grip=e.target.closest?.("[data-directory-resize]");if(!grip)return false;
+ const table=grip.closest("table"),m=table&&measureDirectoryColumns(table);if(!m)return false;
+ if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const widths=resizeDirectoryWidths(m.widths,Number(grip.dataset.directoryResize),(e.key==="ArrowLeft"?-1:1)*(e.shiftKey?24:10),m.width);storeDirectoryColumnWidths(widths);paintDirectoryColumns(table,widths);return true}
+ return false
+}
+function resetDirectoryColumns(e){
+ const grip=e.target.closest?.("[data-directory-resize]");if(!grip)return;
+ e.preventDefault();finishDirectoryColumnResize(null,false);storeDirectoryColumnWidths(null);renderResults("contacts")
+}
+
 function contactDirectoryTable(){
  const rows=filtered("contacts"),count=rows.length,pg=Math.max(0,Math.min(pages.contacts||0,Math.ceil(count/10)-1));pages.contacts=pg;
- const headers=["Name","Phone number","Email","Status","Created","Last activity","Notes"];
+ const headers=DIRECTORY_COLUMNS;
  const contents=rows.slice(pg*10,pg*10+10).map(r=>{
   const activity=contactDirectoryActivity(r.name)[0],notes=String(r.notes||"").trim(),selected=directoryDockId()===String(r.id);
   const attr='data-action="contact-directory-open" data-kind="contacts" data-id="'+esc(r.id)+'"';
   const note=notes?'<span class="directory-note" title="'+esc(notes)+'">'+esc(notes)+'</span>':'<span class="directory-muted">—</span>';
-  return '<tr class="contact-directory-row'+(selected?' is-selected':'')+'" '+attr+'><td data-label="Name"><button type="button" class="directory-name" '+attr+' aria-expanded="'+selected+'" aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(r.type||"Contact")+'</small></span></button></td><td class="directory-phone" data-label="Phone number">'+esc(r.phone||"—")+'</td><td data-label="Email"><span class="directory-email">'+esc(r.email||"—")+'</span></td><td data-label="Status">'+contactWorkflowControl(r)+'</td><td data-label="Created">'+directoryCreatedMarkup(r)+'</td><td data-label="Last activity">'+(activity?'<div class="directory-activity"><span class="directory-activity-icon">'+ic(activity.icon)+'</span><span><strong>'+esc(activity.label)+'</strong>'+directoryActivityRelativeMarkup(activity)+'</span></div>':'<span class="directory-muted">No activity yet</span>')+'</td><td data-label="Notes"><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
+  return '<tr class="contact-directory-row'+(selected?' is-selected':'')+'" '+attr+'><td data-label="Name"><button type="button" class="directory-name" '+attr+' aria-expanded="'+selected+'" aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(r.type||"Contact")+'</small></span></button></td><td class="directory-phone" data-label="Phone number">'+esc(r.phone||"—")+'</td><td data-label="Email"><span class="directory-email">'+esc(r.email||"—")+'</span></td><td data-label="Status">'+contactWorkflowControl(r)+'</td><td data-label="Created">'+directoryCreatedMarkup(r)+'</td><td data-label="Last activity">'+(activity?directoryActivityPreview(activity):'<span class="directory-muted">No activity yet</span>')+'</td><td data-label="Notes"><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
  }).join("");
- return '<div class="table-wrap directory-table-wrap">'+(count?'<table class="contact-directory-table"><thead><tr>'+headers.map(x=>'<th scope="col">'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+contents+'</tbody></table>':empty("No matching contacts","Add a contact or change your filters."))+'</div><div class="table-footer"><span>'+(count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" contacts"):"0 contacts")+'</span><div class="pager"><button data-action="pager" data-kind="contacts" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="contacts" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
+ return '<div class="table-wrap directory-table-wrap">'+(count?'<table class="contact-directory-table">'+directoryColumnMarkup()+'<thead><tr>'+directoryHeaderMarkup()+'</tr></thead><tbody>'+contents+'</tbody></table>':empty("No matching contacts","Add a contact or change your filters."))+'</div><div class="table-footer"><span>'+(count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" contacts"):"0 contacts")+'</span><div class="pager"><button data-action="pager" data-kind="contacts" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="contacts" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
 }
 function directoryProfileHero(r){return avatar(r.name)+'<div><h3>'+esc(r.name)+'</h3><small>'+esc(r.type||"Contact")+'</small></div>'+directoryStatus(r)}
 function directoryProfileActions(r){
@@ -426,7 +537,7 @@ function contactDirectoryProfileBody(r){
  const lead=sortRecent(d("leads").filter(l=>l.name===r.name))[0];
  const context=lead?'<div class="directory-profile-context"><div><small>Lead stage</small>'+pill(lead.status)+'</div><div><small>Assigned to</small><strong>'+esc(lead.assigned||"Unassigned")+'</strong></div><div><small>Lead source</small><strong>'+esc(lead.source||"Not recorded")+'</strong></div></div>':"";
  const related=button("Log call","related","phone","small",'data-kind="calls" '+attrs+' data-phone="'+esc(r.phone||"")+'"')+button("Book consultation","related","calendar","small",'data-kind="appointments" '+attrs+' '+service)+button("Track intake","related","clipboard","small",'data-kind="intakes" '+attrs+' '+service)+button("Add follow-up","related","tasks","small",'data-kind="tasks" '+attrs);
- return '<div class="directory-profile-hero">'+directoryProfileHero(r)+'</div><div class="directory-profile-actions">'+actions+'</div>'+recordFields("contacts",{...r,status:r.status||""})+context+'<section class="dialog-form-section"><h3>Client actions</h3><div class="btn-group">'+related+'</div></section><section class="dialog-form-section"><h3>Activity history <span class="directory-history-count">'+activity.length+'</span></h3>'+(activity.length?'<div class="directory-history">'+activity.map(a=>'<button type="button" class="activity-row" data-action="detail" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'"><span class="activity-icon activity-'+esc(a.kind)+'">'+ic(a.icon)+'</span><div><strong>'+esc(a.label)+'</strong><small>'+esc(a.sub||"")+'</small></div><time>'+esc(directoryActivityDate(a))+'</time>'+ic("chevron")+'</button>').join("")+'</div>':empty("No activity yet","Calls, messages and follow-ups will appear here."))+'</section>';
+ return '<div class="directory-profile-hero">'+directoryProfileHero(r)+'</div><div class="directory-profile-actions">'+actions+'</div>'+recordFields("contacts",{...r,status:r.status||""})+context+'<section class="dialog-form-section"><h3>Client actions</h3><div class="btn-group">'+related+'</div></section><section class="dialog-form-section"><h3>Activity history <span class="directory-history-count">'+activity.length+'</span></h3>'+(activity.length?'<div class="directory-history">'+activity.map(a=>'<button type="button" class="activity-row" data-action="'+(a.kind==="conversations"&&noteRecord(a.r)?"edit":"detail")+'" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'"><span class="activity-icon activity-'+esc(a.kind)+'">'+ic(a.icon)+'</span><div><strong>'+esc(directoryActivityDescription(a))+'</strong>'+(a.kind==="conversations"&&noteRecord(a.r)?"":'<small>'+esc(a.sub||"")+'</small>')+'</div><time>'+esc(directoryActivityDate(a))+'</time>'+ic("chevron")+'</button>').join("")+'</div>':empty("No activity yet","Calls, messages and follow-ups will appear here."))+'</section>';
 }
 
 const DIRECTORY_AUTOSAVE_FIELDS=["name","phone","email","status","type","service","tags","notes"];
@@ -1446,7 +1557,7 @@ function render(){
  renderView();syncDialer();
 }
 function renderView(){
- closeContactWorkflowMenu();closeAnnotationCommands();cleanupConversationResizers();
+ finishDirectoryColumnResize(null,true);closeContactWorkflowMenu();closeAnnotationCommands();cleanupConversationResizers();
  const view=$("#view");if(!view)return;
  if(solicitorPortal&&!portalAllowed()){renderPortalDenied();return}
  if(page==="team"&&!(state.user.role==="Owner"))page="settings";
@@ -1458,7 +1569,7 @@ function renderView(){
  if(page==="solicitor-desk")bindDesk();
 }
 function renderResults(kind){
- if(kind==="contacts")closeContactWorkflowMenu();
+ if(kind==="contacts"){finishDirectoryColumnResize(null,true);closeContactWorkflowMenu()}
  const el=$("#results");if(!el)return;
  el.innerHTML=kind==="leads"?(page==="pipeline"?pipeline():'<div class="card table-card">'+table(kind)+'</div>'):table(kind);
 }
@@ -1529,7 +1640,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.6");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.7");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1698,7 +1809,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.6"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.7"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -1938,7 +2049,7 @@ document.addEventListener("click",async e=>{
   if(!discardDirectoryDock())return;
   closeOverlay();
  }
- if(fromDirectory&&["detail","related","dial-from","contact-directory-conversation","delete"].includes(action)){
+ if(fromDirectory&&["detail","edit","related","dial-from","contact-directory-conversation","delete"].includes(action)){
   e.preventDefault();if(busy)return;const f=$("#dialog-form",overlay);if(!autoCtx&&f?.dataset.dirty==="true"&&!confirm("Discard your unsaved contact changes?"))return;
   if(action==="dial-from")closeOverlay();
  }
@@ -2032,7 +2143,12 @@ document.addEventListener("input",e=>{if(e.target.closest?.('[data-autosave="tru
 document.addEventListener("change",async e=>{if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
-document.addEventListener("keydown",e=>{if(contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
+document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
+document.addEventListener("pointerdown",beginDirectoryColumnResize);
+document.addEventListener("pointermove",moveDirectoryColumnResize);
+document.addEventListener("pointerup",e=>finishDirectoryColumnResize(e,true));
+document.addEventListener("pointercancel",e=>finishDirectoryColumnResize(e,false));
+document.addEventListener("dblclick",resetDirectoryColumns);
 document.addEventListener("dragstart",e=>{const c=e.target.closest(".lead-card");if(c){dragId=c.dataset.id;e.dataTransfer.setData("text/plain",dragId);e.dataTransfer.effectAllowed="move"}});
 document.addEventListener("dragover",e=>{const stage=e.target.closest(".stage");if(stage&&dragId){e.preventDefault();stage.classList.add("dragover")}});
 document.addEventListener("dragleave",e=>{const stage=e.target.closest(".stage");if(stage&&!stage.contains(e.relatedTarget))stage.classList.remove("dragover")});

@@ -1090,3 +1090,23 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 }
 @container(max-width:310px){.contact-directory-table .contact-directory-row{grid-template-columns:minmax(0,1fr)}}
 @media(max-height:490px){.content:has(>.view-contacts){height:auto;overflow:visible;min-height:calc(100dvh - var(--contact-dock-top,64px))}.view-contacts .directory-table-wrap{min-height:150px}}
+
+/* Contacts: readable activity descriptions and individually resizable columns. */
+.directory-activity-preview{display:flex;align-items:center;gap:7px;width:100%;min-width:0;color:inherit;text-align:left;font:inherit;background:transparent;border:0;padding:3px 2px;border-radius:6px;cursor:pointer}
+.directory-activity-preview:hover{background:#e9dfc63c}
+.directory-activity-preview:focus-visible{outline:2px solid #ba9035;outline-offset:2px}
+.directory-activity-text{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.directory-activity-text strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;font-size:12px;line-height:1.45;font-weight:650;color:#243345}
+.directory-activity-text small{font-size:10.5px;line-height:1.3;color:#778291;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.directory-activity-edit{display:grid;place-items:center;flex:none;color:#95702b;opacity:0;transition:opacity .15s}
+.directory-activity-edit svg{width:13px;height:13px}
+.directory-activity-preview:hover .directory-activity-edit,.directory-activity-preview:focus-visible .directory-activity-edit{opacity:1}
+.directory-history .activity-row strong{white-space:normal;overflow-wrap:anywhere}
+.annotation-edit-body textarea{min-height:140px;resize:vertical}
+.contact-directory-table thead th{overflow:visible;padding-right:13px;text-overflow:ellipsis}
+.directory-column-grip{position:absolute;right:0;top:0;bottom:0;width:11px;display:block;cursor:col-resize;touch-action:none;z-index:3;outline:none}
+.directory-column-grip::after{content:"";position:absolute;top:9px;bottom:9px;left:5px;width:1px;background:#dce1e7;border-radius:2px;transition:background .12s,width .12s}
+.directory-column-grip:hover::after,.directory-column-grip:focus-visible::after,.is-column-resizing .directory-column-grip::after{background:#c5a45c;width:2px}
+.is-column-resizing,.is-column-resizing *{user-select:none!important;cursor:col-resize!important}
+@container (max-width:700px){.directory-column-grip,.contact-directory-table colgroup{display:none!important}.directory-activity-edit{opacity:1}}
+@media (hover:none){.directory-activity-edit{opacity:1}}
