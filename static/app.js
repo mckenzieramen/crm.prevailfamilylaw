@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.5"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.6"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.5");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.6");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -450,10 +450,26 @@ function contactWorkflowSummary(name,lead){
  const extra=actions.length>1?'<details class="profile-more-actions" id="profile-more-actions"><summary>'+ic("down")+' Other pending actions ('+(actions.length-1)+')</summary><div>'+actions.slice(1).map(a=>'<div class="profile-extra-action"><div><strong>'+esc(a.label)+'</strong><small>'+esc(a.date?fmtDate(a.date):"No date scheduled")+'</small></div>'+editBtn(a.kind,a.r.id,a.date?"Edit":"Schedule")+'</div>').join("")+'</div></details>':"";
  return '<div class="profile-workflow"><section class="profile-insight'+(draft?" is-draft":"")+'"><div class="profile-insight-heading">'+ic("phone")+'<h3>Latest call</h3></div>'+callContent+'</section><section class="profile-insight"><div class="profile-insight-heading">'+ic("calendar")+'<h3>Next action</h3>'+add+'</div>'+actionContent+extra+'</section></div>' 
 }
-async function copyContactEmail(email){
+function fallbackCopyText(value){
+ // Some browser policies restrict Clipboard API access. Try the browser's
+ // selection-based copy command without changing or submitting contact data.
+ if(typeof document.execCommand!=="function"||!document.body?.appendChild||!document.createElement)return false;
+ const previous=document.activeElement,field=document.createElement("textarea");
+ field.value=value;field.readOnly=true;field.setAttribute("aria-label","Email address for copy");field.style.cssText="position:fixed;top:0;left:0;opacity:0;width:1px;height:1px;pointer-events:none";
+ try{document.body.appendChild(field);field.focus({preventScroll:true});field.select();field.setSelectionRange(0,value.length);return document.execCommand("copy")===true}
+ catch{return false}
+ finally{field.remove();previous?.focus?.({preventScroll:true})}
+}
+async function copyContactEmail(email,control){
  const value=String(email||"").trim();if(!value)return false;
- try{await navigator.clipboard.writeText(value);toast("Email copied to clipboard");return true}
- catch(err){toast("Unable to copy email. Select the address and copy it manually.",true);return false}
+ try{await navigator.clipboard.writeText(value)}
+ catch{if(!fallbackCopyText(value)){toast("Unable to copy email. Select the address and copy it manually.",true);return false}}
+ if(control?.isConnected){
+  clearTimeout(control.copyResetTimer);
+  control.innerHTML=ic("check");control.classList.add("is-copied");control.setAttribute("title","Email copied");control.setAttribute("aria-label","Email copied");
+  control.copyResetTimer=setTimeout(()=>{if(!control.isConnected)return;control.innerHTML=ic("copy");control.classList.remove("is-copied");control.setAttribute("title","Copy email address");control.setAttribute("aria-label","Copy email address")},1700)
+ }
+ toast("Email copied to clipboard");return true
 }
 function threadDetails(t){
  if(!t)return '<aside class="thread-aside"><section class="card">'+empty("Contact details","Select a conversation to view a contact.")+'</section></aside>';
@@ -738,7 +754,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.5");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.6");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -907,7 +923,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.5"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.6"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -1143,7 +1159,7 @@ document.addEventListener("click",async e=>{
  case "thread-back":threadMobileOpen=false;renderView();break;
  case "thread-channel":threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tags":editThreadTags(kind,id);break;
- case "copy-contact-email":await copyContactEmail(el.dataset.email);break;
+ case "copy-contact-email":await copyContactEmail(el.dataset.email,el);break;
  case "thread-dialer-toggle":{const name=el.dataset.name||"";toggleThreadDialer(name,el.dataset.phone||person(name).phone||"");break}
  case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
  case "mobile-open":$(".shell").classList.add("mobile-open");break;

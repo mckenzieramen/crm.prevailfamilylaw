@@ -719,3 +719,5 @@ tbody tr:hover{background:#f7f9fc}
 .profile-contact-methods .profile-copy-action:hover{background:#fff7e2;color:#896b28;border-color:#e8d49b}
 .profile-contact-methods .profile-copy-action:focus-visible{outline:2px solid #c49a43;outline-offset:2px}
 .profile-contact-methods .profile-copy-action .icon{width:15px;height:15px}
+
+.profile-contact-methods .profile-copy-action.is-copied{background:#e4f5e9;border-color:#b9e1c7;color:#22733f}

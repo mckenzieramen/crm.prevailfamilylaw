@@ -137,3 +137,12 @@ assert.equal(await run('copyContactEmail("jordan@example.test")'),true);assert.d
 c.navigator.clipboard.writeText=async()=>{throw Error("Permission denied")};assert.equal(await run('copyContactEmail("jordan@example.test")'),false);assert.equal(c.messages.at(-1).error,true);assert.match(c.messages.at(-1).message,/Unable to copy/);
 assert.equal(await run('copyContactEmail("")'),false);
 console.log("PASS: email copy icon, linked lead fallback, no missing-email button, real clipboard result and error feedback");
+
+// A restricted Clipboard API can still use a supported browser selection-copy command.
+const fallbackField={value:"",style:{},setAttribute(){},focus(){},select(){},setSelectionRange(start,end){assert.equal(start,0);assert.equal(end,this.value.length)},remove(){this.removed=true}};
+document.createElement=()=>fallbackField;document.body.appendChild=()=>{};document.execCommand=command=>{assert.equal(command,"copy");return true};
+assert.equal(await run('copyContactEmail("fallback@example.test")'),true);assert.equal(fallbackField.value,"fallback@example.test");assert.equal(fallbackField.removed,true);assert.equal(c.messages.at(-1).error,false);
+const feedbackClasses=new Set(),feedbackAttrs={};c.copyControl={isConnected:true,innerHTML:"",classList:{add:v=>feedbackClasses.add(v),remove:v=>feedbackClasses.delete(v)},setAttribute:(k,v)=>feedbackAttrs[k]=v};
+assert.equal(await run('copyContactEmail("fallback@example.test",copyControl)'),true);assert.ok(feedbackClasses.has("is-copied"));assert.equal(feedbackAttrs["aria-label"],"Email copied");clearTimeout(c.copyControl.copyResetTimer);
+document.execCommand=()=>false;assert.equal(await run('copyContactEmail("fallback@example.test")'),false);assert.equal(c.messages.at(-1).error,true);
+console.log("PASS: restricted Clipboard API fallback, visible success check and unsupported-copy error");
