@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.7"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.8"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.7");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.8");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -471,22 +471,97 @@ async function copyContactEmail(email,control){
  }
  toast("Email copied to clipboard");return true
 }
+// In-panel edits are staged by record ID, not by display name. Only fields
+// changed by the user are sent to Firebase; drafts survive contact switches.
+const inlineProfileDrafts=new Map();
+const profileFormId=(kind,id)=>"inline-profile-"+kind+"-"+id;
+const profileDraftKey=(kind,id)=>kind+":"+id;
+function profileDraft(kind,id){return inlineProfileDrafts.get(profileDraftKey(kind,id))||{}}
+function profileEditField(kind,r,key,label,type="text",options=[],extra=""){
+ if(!r?.id)return "";
+ const form=profileFormId(kind,r.id),value=Object.hasOwn(profileDraft(kind,r.id),key)?profileDraft(kind,r.id)[key]:String(r[key]??"");
+ const original=String(r[key]??""),attr='form="'+esc(form)+'" name="'+esc(key)+'" aria-label="'+esc(label)+'" data-profile-original="'+esc(original)+'" class="profile-inline-control" '+extra;
+ if(type==="select"){
+  const vals=value&&!options.includes(value)?[value,...options]:options;
+  return '<select '+attr+'><option value="" '+(!value?"selected":"")+'>Select / not recorded</option>'+vals.map(v=>'<option value="'+esc(v)+'" '+(v===value?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>'
+ }
+ if(type==="textarea")return '<textarea '+attr+' rows="3" maxlength="15000" placeholder="Add '+esc(label.toLowerCase())+'…">'+esc(value)+'</textarea>';
+ return '<input '+attr+' type="'+esc(type)+'" value="'+esc(value)+'" placeholder="'+esc(label)+'" autocomplete="off">'
+}
+function profileForm(kind,r){
+ if(!r?.id)return "";
+ return '<form id="'+esc(profileFormId(kind,r.id))+'" data-inline-profile data-kind="'+kind+'" data-id="'+esc(r.id)+'"></form>'
+}
+function profileSaveBar(kind,r,label="Save changes"){
+ if(!r?.id)return "";
+ const id=profileFormId(kind,r.id),dirty=Object.keys(profileDraft(kind,r.id)).length>0;
+ return '<div class="profile-save-bar" data-profile-save="'+esc(id)+'" '+(dirty?"":"hidden")+'><span class="profile-unsaved" role="status">Unsaved changes</span><div><button type="button" class="btn small" data-action="profile-inline-cancel" data-kind="'+kind+'" data-id="'+esc(r.id)+'">Cancel</button><button type="submit" form="'+esc(id)+'" class="btn primary small">'+ic("check")+esc(label)+'</button></div></div>'
+}
+function updateInlineProfileDraft(el){
+ const form=el?.form;if(!form?.hasAttribute?.("data-inline-profile")||el.dataset.profileOriginal===undefined)return false;
+ const {kind,id}=form.dataset,key=profileDraftKey(kind,id),draft={...profileDraft(kind,id)};
+ if(el.value===el.dataset.profileOriginal)delete draft[el.name];else draft[el.name]=el.value;
+ if(Object.keys(draft).length)inlineProfileDrafts.set(key,draft);else inlineProfileDrafts.delete(key);
+ const bar=$('[data-profile-save="'+form.id+'"]');if(bar)bar.hidden=!Object.keys(draft).length;
+ return true
+}
+function refreshInlineProfile(){
+ if(page!=="conversations"||!selectedThread)return;
+ const panel=$(".thread-aside");if(!panel)return;
+ const scroll=panel.scrollTop;
+ panel.outerHTML=threadDetails({name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread)});
+ const next=$(".thread-aside");if(next)next.scrollTop=scroll
+}
+function cancelInlineProfile(kind,id){if(busy)return;inlineProfileDrafts.delete(profileDraftKey(kind,id));refreshInlineProfile()}
+async function saveInlineProfile(form){
+ if(busy||browserOutcomeSaving||!state)return;
+ const {kind,id}=form.dataset,r=record(kind,id);if(!r||!["contacts","leads"].includes(kind))return;
+ const key=profileDraftKey(kind,id),payload={...profileDraft(kind,id)};if(!Object.keys(payload).length)return;
+ if(Object.hasOwn(payload,"name")){
+  payload.name=String(payload.name).trim();if(!payload.name){toast("Enter the full name.",true);return}
+  if(payload.name!==r.name&&(contactBrowserDrafts(r.name).length||phoneSnapshot().active&&phoneSnapshot().call?.contact===r.name)){toast("Save the current call outcome before changing this contact’s name.",true);return}
+ }
+ const priorName=r.name,nextName=payload.name||priorName,wasSelected=page==="conversations"&&selectedThread===priorName;
+ const controls=Array.from(form.elements||[]);controls.forEach(el=>el.disabled=true);busy=true;
+ let stored=false;
+ try{
+  await api("records/"+kind+"/"+id,"PUT",payload);stored=true;inlineProfileDrafts.delete(key);
+  if(nextName!==priorName){
+   if(selectedThread===priorName)selectedThread=nextName;
+   if(dialContact===priorName&&!phoneSnapshot().active)dialContact=nextName;
+  }
+  // Retain the unsent conversation composer through the profile refresh.
+  const composer=$("#thread-compose"),composeText=composer?.elements?.message?.value,composeSubject=composer?.elements?.subject?.value,composeDirection=composer?.elements?.direction?.value;
+  await refresh();
+  if(wasSelected&&page==="conversations"&&selectedThread===nextName){
+   renderView();const next=$("#thread-compose");if(next&&composeText!==undefined){next.elements.message.value=composeText;next.elements.subject.value=composeSubject||"";next.elements.direction.value=composeDirection||"Outbound"}
+   syncDialer()
+  }
+  toast("Contact details saved")
+ }catch(err){toast(stored?"Changes saved. Refresh the CRM to see the updated contact.":err.message||"Unable to save contact details.",true);if(stored)refreshInlineProfile()}
+ finally{busy=false;controls.forEach(el=>el.disabled=false)}
+}
 function threadDetails(t){
  if(!t)return '<aside class="thread-aside"><section class="card">'+empty("Contact details","Select a conversation to view a contact.")+'</section></aside>';
  const p=t.p,lead=t.lead,intake=sortRecent(matching("intakes",t.name))[0],appointments=matching("appointments",t.name),appt=appointments.filter(r=>["Scheduled","Confirmed"].includes(r.status)&&r.date>=today()).sort((a,b)=>(a.date+"T"+(a.time||"")).localeCompare(b.date+"T"+(b.time||"")))[0]||sortRecent(appointments)[0];
  const kind=d("contacts").includes(p)?"contacts":"leads",attr='data-name="'+esc(t.name)+'"',service='data-service="'+esc(p.service||lead?.service||"")+'"';
- const edit=p.id?button("","edit","edit","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" title="Edit contact information" aria-label="Edit contact information"'):button("Add contact","related","userAdd","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
- const tagButton=p.id?button("","thread-tags","plus","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" aria-label="Edit contact tags" title="Edit contact tags"'):"";
- const tags=contactTagList(p,lead);
- const info=(label,icon,value,action="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div class="profile-field-value"><span class="profile-field-label">'+esc(label)+'</span><strong class="'+(!value?"profile-value-empty":"")+'">'+esc(value||"Not recorded")+'</strong></div>'+action+'</div>';
+ const edit=p.id?"":button("Add contact","related","userAdd","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
+ const editable=!!p.id,leadEditable=lead?.id&&kind==="contacts",leadForm=leadEditable?profileForm("leads",lead):"";
+ const types=["Prospective client","Client","Referral partner","Other"];
+ const staff=[...new Set([state.user.name,...(state.users||[]).filter(u=>u.active).map(u=>u.name),...d("leads").map(x=>x.assigned).filter(Boolean),...d("tasks").map(x=>x.assigned).filter(Boolean)])].filter(Boolean);
+ const input=(key,label,type="text",options=[],extra="")=>profileEditField(kind,p,key,label,type,options,extra);
+ const info=(label,icon,value,action="",control="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div class="profile-field-value"><span class="profile-field-label">'+esc(label)+'</span>'+(control||'<strong class="'+(!value?"profile-value-empty":"")+'">'+esc(value||"Not recorded")+'</strong>')+'</div>'+action+'</div>';
  const sel=(r,kind,values,key)=>r?'<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change '+esc(kind)+' status">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>':'<span class="profile-empty-status">Not recorded</span>';
- const leadEdit=lead?.id?button("","edit","edit","icon-only",'data-kind="leads" data-id="'+esc(lead.id)+'" title="Edit lead assignment" aria-label="Edit lead assignment"'):"";
  const appointmentMarkup=appt?'<button class="profile-appointment" type="button" data-action="detail" data-kind="appointments" data-id="'+esc(appt.id)+'">'+pill(appt.status)+'<span>'+esc([appt.date?fmtDate(appt.date):"",appt.time?fmtTime(appt.time):""].filter(Boolean).join(" · "))+'</span>'+ic("chevron")+'</button>':button("Book","related","calendar","small profile-progress-action",'data-kind="appointments" '+attr+' '+service);
  const stage=(label,icon,content)=>'<div class="profile-progress-row"><span class="profile-progress-icon">'+ic(icon)+'</span><span class="profile-progress-label">'+esc(label)+'</span><div class="profile-progress-value">'+content+'</div></div>';
- const email=p.email||lead?.email||"",phone=p.phone||lead?.phone||"",type=p.type||(lead?"Lead":"Contact");
- const contactMethods=info("Email address","inbox",email,email?button("","copy-contact-email","copy","icon-only profile-copy-action",'title="Copy email address" aria-label="Copy email address" data-email="'+esc(email)+'"'):"")+info("Phone number","phone",phone,phone?button("","dial-from","phone","icon-only profile-call-action",'title="Dial contact" aria-label="Dial contact" '+attr+' data-phone="'+esc(phone)+'"'):"");
- const tagContent=tags.length?tags.map(tag=>'<span class="contact-tag">'+ic("tag")+esc(tag)+'</span>').join(""):'<span class="profile-no-tags">No tags yet</span>';
- return '<aside class="thread-aside"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div><div class="profile-body"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(type)+'</span></div></div><div class="profile-contact-methods">'+contactMethods+'</div></div><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3>'+tagButton+'</div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",intake?sel(intake,"intakes",["Not sent","Sent","Completed","Needs review"],"status"):button("Track intake","related","clipboard","small profile-progress-action",'data-kind="intakes" '+attr+' '+service))+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service)+info("Lead source","link",lead?.source||p.source)+info("Assigned to","users",lead?.assigned||"Unassigned",leadEdit)+'</div></section></div></section></aside>' 
+ const email=editable?String(p.email||""):p.email||lead?.email||"",phone=editable?String(p.phone||""):p.phone||lead?.phone||"",type=p.type||(lead?"Lead":"Contact");
+ const contactMethods=info("Email address","inbox",email,email?button("","copy-contact-email","copy","icon-only profile-copy-action",'title="Copy email address" aria-label="Copy email address" data-email="'+esc(email)+'"'):"",input("email","Email address","email",[],'maxlength="254"'))+info("Phone number","phone",phone,phone?button("","dial-from","phone","icon-only profile-call-action",'title="Dial contact" aria-label="Dial contact" '+attr+' data-phone="'+esc(phone)+'"'):"",input("phone","Phone number","tel",[],'maxlength="100"'));
+ const tagContent=editable?input("tags","Tags (comma-separated)","text",[],'maxlength="1000"'):(contactTagList(p,lead).length?contactTagList(p,lead).map(tag=>'<span class="contact-tag">'+ic("tag")+esc(tag)+'</span>').join(""):'<span class="profile-no-tags">No tags yet</span>');
+ const leadInput=(key,label,options,required=false)=>kind==="leads"?input(key,label,"select",options,required?"required":""):leadEditable?profileEditField("leads",lead,key,label,"select",options,required?"required":""):"";
+ const assigned=lead?.assigned||"Unassigned";
+ const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+(kind==="contacts"?input("type","Contact type","select",types,"required"):'<span class="profile-type">Lead</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(type)+'</span></div>';
+ const notes=editable?'<details class="profile-private-notes" '+(Object.hasOwn(profileDraft(kind,p.id),"notes")?"open":"")+'><summary>'+ic("note")+' Private '+(kind==="leads"?"lead":"contact")+' notes '+ic("down")+'</summary>'+input("notes","Private notes","textarea")+'</details>':"";
+ return '<aside class="thread-aside"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-body"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",intake?sel(intake,"intakes",["Not sent","Sent","Completed","Needs review"],"status"):button("Track intake","related","clipboard","small profile-progress-action",'data-kind="intakes" '+attr+' '+service))+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",leadInput("assigned","Assigned to",staff))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -758,7 +833,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.7");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.8");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -927,7 +1002,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.7"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.8"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -1163,7 +1238,8 @@ document.addEventListener("click",async e=>{
  case "thread-back":threadMobileOpen=false;renderView();break;
  case "thread-channel":threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tags":editThreadTags(kind,id);break;
- case "copy-contact-email":await copyContactEmail(el.dataset.email,el);break;
+ case "profile-inline-cancel":cancelInlineProfile(kind,id);break;
+ case "copy-contact-email":await copyContactEmail(el.closest(".contact-detail-row")?.querySelector('input[name="email"]')?.value??el.dataset.email,el);break;
  case "thread-dialer-toggle":{const name=el.dataset.name||"";toggleThreadDialer(name,el.dataset.phone||person(name).phone||"");break}
  case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
  case "mobile-open":$(".shell").classList.add("mobile-open");break;
@@ -1216,16 +1292,16 @@ document.addEventListener("click",async e=>{
  case "send-email":{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
- case "logout":if(busy||browserOutcomeSaving||!discardDesk())break;if(pendingBrowserCalls.length&&!confirm("You have unsaved call outcomes. Sign out without saving them?"))break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;{const uid=state.user.id;cancelPhoneRestore();await phoneController?.disconnect();try{await (await phoneDeviceVault()).forgetPhone(uid)}catch{toast("Could not clear saved phone data. Clear this site’s browser data on shared devices.",true)}await api("logout","POST",{});}directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
+ case "logout":if(busy||browserOutcomeSaving||!discardDesk())break;if(pendingBrowserCalls.length&&!confirm("You have unsaved call outcomes. Sign out without saving them?"))break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;{const uid=state.user.id;cancelPhoneRestore();await phoneController?.disconnect();try{await (await phoneDeviceVault()).forgetPhone(uid)}catch{toast("Could not clear saved phone data. Clear this site’s browser data on shared devices.",true)}await api("logout","POST",{});}inlineProfileDrafts.clear();directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
  case "retry-workspace":{el.disabled=true;el.textContent="Loading workspace…";try{await refresh();startWorkspace()}catch(e){const error=$("#login-error");if(error){error.textContent=e.message;error.classList.add("show")}el.disabled=false;el.textContent="Reload authenticated workspace"}break}
  case "show-password":{const p=$("#login-password");p.type=p.type==="password"?"text":"password";break}
  case "fill-demo":$("#login-email").value="owner@prevail.demo";$("#login-password").value="PrevailDemo!2026";break;
  }
  }catch(err){errorMessage(err.message)}
 });
-document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}});
-document.addEventListener("input",e=>{if(updateBrowserOutcomeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("change",async e=>{if(updateBrowserOutcomeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}else if(e.target.hasAttribute?.("data-inline-profile")){e.preventDefault();void saveInlineProfile(e.target)}});
+document.addEventListener("input",e=>{if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("change",async e=>{if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay();else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});

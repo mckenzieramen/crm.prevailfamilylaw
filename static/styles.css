@@ -748,3 +748,36 @@ tbody tr:hover{background:#f7f9fc}
 .premium-contact-profile .profile-secondary .contact-field-icon{background:#f5f6f8}
 @container contact-profile (min-width:520px){.profile-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}.profile-identity-card{grid-column:1}.premium-contact-profile .contact-tags{grid-column:2;grid-row:1;align-self:start}.premium-contact-profile #contact-workflow-summary{grid-column:1;grid-row:2/4}.profile-progress{grid-column:2;grid-row:2}.profile-secondary{grid-column:2;grid-row:3}}
 @container contact-profile (max-width:250px){.profile-body{padding:10px 9px;gap:11px}.profile-insight-content{padding-left:0}.premium-contact-profile .contact-identity{gap:8px;padding:11px 9px}.premium-contact-profile .contact-identity .avatar{width:40px;height:40px;flex-basis:40px;font-size:14px}.premium-contact-profile .contact-identity>div strong{font-size:14px}.premium-contact-profile .contact-field-icon{width:24px;height:24px;flex-basis:24px}.premium-contact-profile .contact-detail-row{gap:6px}.profile-progress-label{font-size:11px}.profile-progress-row{gap:5px}}
+
+/* Direct editing without a modal. The panel's fields remain in context. */
+.inline-profile{overflow:visible}
+.inline-profile .contact-card-heading{border-radius:12px 12px 0 0}
+.inline-profile .profile-body{gap:13px}
+.inline-profile form[data-inline-profile]{display:none}
+.inline-profile .profile-inline-control{display:block;width:100%;min-width:0;max-width:100%;border:1px solid transparent;border-radius:5px;padding:5px 6px;margin:-3px -6px;background:transparent;color:#263748;font:inherit;font-size:12px;line-height:1.35;font-weight:600;transition:background .14s,border-color .14s,box-shadow .14s;cursor:text}
+.inline-profile .profile-inline-control:hover{background:#f5f7fa;border-color:#e2e7ed}
+.inline-profile .profile-inline-control:focus{background:white;border-color:#c7a65d;box-shadow:0 0 0 2px #dec58c42;outline:none;color:#233142}
+.inline-profile input.profile-inline-control::placeholder,.inline-profile textarea.profile-inline-control::placeholder{font-weight:400;color:#8793a2}
+.inline-profile select.profile-inline-control{cursor:pointer;padding:5px 17px 5px 6px;white-space:nowrap;text-overflow:ellipsis}
+.inline-profile .profile-field-value{gap:4px}
+.inline-profile .profile-identity-edit{display:grid;gap:6px;min-width:0}
+.inline-profile .profile-identity-edit input[name="name"]{font-size:15px;font-weight:750;line-height:1.35}
+.inline-profile .profile-identity-edit select[name="type"]{width:min-content;max-width:100%;font-size:11px;font-weight:650;color:#7b602e;background:#f6ecd5;border-color:#eadbb7;cursor:pointer;margin:0;padding:3px 5px}
+.inline-profile .contact-tag-list .profile-inline-control{font-weight:500;border:1px solid #e4e7ed;background:#fafbfc;margin:0;padding:7px 8px}
+.inline-profile .contact-tag-list .profile-inline-control:focus{background:#fff;border-color:#c7a65d}
+.inline-profile .profile-private-notes{border:1px solid #e2e7ed;border-radius:9px;padding:9px 10px;min-width:0}
+.inline-profile .profile-private-notes summary{display:flex;align-items:center;gap:7px;list-style:none;cursor:pointer;font-size:12px;font-weight:650;color:#45576b}
+.inline-profile .profile-private-notes summary::-webkit-details-marker{display:none}
+.inline-profile .profile-private-notes summary>.icon{width:14px;height:14px}
+.inline-profile .profile-private-notes summary>.icon:last-child{margin-left:auto}
+.inline-profile .profile-private-notes[open] summary>.icon:last-child{transform:rotate(180deg)}
+.inline-profile .profile-private-notes textarea{padding:8px;resize:vertical;min-height:72px;max-height:180px;margin:8px 0 0;border-color:#e0e5eb;background:#fafbfc;font-weight:400}
+.profile-save-actions{position:sticky;bottom:0;z-index:3;background:#fff;border-radius:0 0 12px 12px}
+.profile-save-bar{display:grid;gap:7px;border-top:1px solid #e6ddca;padding:10px 12px;background:#fffaf0;box-shadow:0 -3px 12px #1723310a;border-radius:0 0 11px 11px}
+.profile-save-bar[hidden]{display:none!important}
+.profile-save-bar>div{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.profile-save-bar .btn.small{min-height:30px;padding:6px 8px;font-size:11px;white-space:nowrap}
+.profile-save-bar .btn .icon{width:13px;height:13px}
+.profile-unsaved{font-size:11px;color:#846522;font-weight:650}
+.profile-sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+@container contact-profile (min-width:520px){.inline-profile .profile-private-notes{grid-column:1/-1}}

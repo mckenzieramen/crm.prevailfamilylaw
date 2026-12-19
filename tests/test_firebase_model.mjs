@@ -27,3 +27,22 @@ console.log("PASS: Firebase profile roles, UID membership validation, record val
 for(const status of ["Answered","No answer","Left voicemail","Voicemail full","Rejected","Wrong number","Busy","Missed","Failed","Voicemail"]){const call=clean("calls",{contact:"Example",status,followup_status:"Need follow-up",date:"2026-12-19",time:"19:00",next_followup:"2026-12-21",duration:2});validateRecord("calls",call,CFG);assert.equal(call.status,status);assert.equal(call.followup_status,"Need follow-up")}
 assert.equal(clean("calls",{contact:"Legacy",status:"Voicemail"}).followup_status,"");assert.throws(()=>clean("calls",{contact:"Example",status:"Incorrect"}));assert.throws(()=>clean("calls",{contact:"Example",followup_status:"Unknown"}));
 console.log("PASS: expanded call outcomes and follow-up decisions validated; legacy voicemail records remain valid");
+
+// Name-keyed history must move only its association fields, with no accidental merge.
+const {profileRenameLinks}=await import("../static/firebase-store.js");
+const doc=(id,kind,data)=>({id,data:{kind,data},updateTime:"2026-12-19T00:00:00Z"});
+const currentContact=doc("c","contacts",{name:"Jordan Taylor",email:"jordan@example.test",phone:"0400123456"});
+const pairedLead=doc("l","leads",{name:"Jordan Taylor",email:"jordan@example.test"});
+const histories=[doc("call","calls",{contact:"Jordan Taylor",notes:"Original call notes",phone:"0400123456"}),doc("msg","conversations",{contact:"Jordan Taylor",status:"Sent",message:"Original message"}),doc("task","tasks",{contact:"Jordan Taylor"}),doc("appt","appointments",{contact:"Jordan Taylor"}),doc("intake","intakes",{contact:"Jordan Taylor"})];
+const other=doc("other","contacts",{name:"Different Client"});
+const docs=[currentContact,pairedLead,...histories,other];
+const links=profileRenameLinks(docs,"contacts","c","Jordan Taylor","Jordan A. Taylor");
+assert.deepEqual(links.map(x=>[x.doc.id,x.key]),[["l","name"],["call","contact"],["msg","contact"],["task","contact"],["appt","contact"],["intake","contact"]]);
+assert.equal(histories[0].data.data.notes,"Original call notes");
+assert.equal(histories[1].data.data.message,"Original message");
+assert.throws(()=>profileRenameLinks(docs,"contacts","c","Jordan Taylor","Different Client"),/already linked/);
+assert.throws(()=>profileRenameLinks([...docs,doc("dup","contacts",{name:"Jordan Taylor"})],"contacts","c","Jordan Taylor","New Name"),/Multiple records/);
+assert.throws(()=>profileRenameLinks([currentContact,doc("bad","leads",{name:"Jordan Taylor",email:"other@example.test"})],"contacts","c","Jordan Taylor","New Name"),/different contact details/);
+assert.throws(()=>profileRenameLinks([currentContact,...Array.from({length:99},(_,i)=>doc("x"+i,"calls",{contact:"Jordan Taylor"}))],"contacts","c","Jordan Taylor","New Name"),/too many linked records/);
+assert.equal(profileRenameLinks(docs,"contacts","c","Jordan Taylor","Jordan Taylor").length,0);
+console.log("PASS: safe profile renaming links, duplicate/collision and batch-size guards");

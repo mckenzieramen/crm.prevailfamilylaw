@@ -134,6 +134,33 @@ async function makeRecord(kind,p,u,handoffOptions=null){
  });
  return {id,...(taskId?{taskId}:{})}
 }
+// This workspace's existing history references contact names. A rename must
+// update only the association fields in a single version-checked commit.
+export function profileRenameLinks(list,kind,id,oldName,newName){
+ if(!["contacts","leads"].includes(kind)||oldName===newName)return [];
+ const masters=list.filter(x=>["contacts","leads"].includes(x.data.kind));
+ const oldMatches=masters.filter(x=>x.data.data.name===oldName);
+ if(oldMatches.filter(x=>x.data.kind==="contacts").length>1||oldMatches.filter(x=>x.data.kind==="leads").length>1)fail("Multiple records share this name. Resolve duplicates before renaming.");
+ const normalized=v=>String(v||"").trim().toLowerCase();
+ if(oldMatches.length===2){
+  const [a,b]=oldMatches.map(x=>x.data.data);
+  const digits=v=>String(v||"").replace(/\D/g,"").replace(/^61(?=4)/,"0");
+  const sameEmail=normalized(a.email)&&normalized(a.email)===normalized(b.email);
+  const samePhone=digits(a.phone)&&digits(a.phone)===digits(b.phone);
+  if((a.email||a.phone)&&(b.email||b.phone)&&!sameEmail&&!samePhone)fail("The lead and contact sharing this name have different contact details. Resolve the duplicate before renaming.");
+ }
+ if(masters.some(x=>x.id!==id&&normalized(x.data.data.name)===normalized(newName)&&x.data.data.name!==oldName)
+ ||list.some(x=>!["contacts","leads"].includes(x.data.kind)&&normalized(x.data.data.contact)===normalized(newName)&&x.data.data.contact!==oldName))fail("That name is already linked to another record. Choose a distinct name.");
+ const links=list.flatMap(x=>{
+  if(x.id===id)return [];
+  const k=x.data.kind,rec=x.data.data;
+  if(["contacts","leads"].includes(k)&&rec.name===oldName)return [{doc:x,key:"name"}];
+  if(Object.hasOwn(SCHEMA,k)&&Object.hasOwn(SCHEMA[k],"contact")&&rec.contact===oldName)return [{doc:x,key:"contact"}];
+  return []
+ });
+ if(links.length>98)fail("This contact has too many linked records to rename safely at once. Contact your administrator.");
+ return links
+}
 async function changeRecord(kind,id,p,u,remove=false){
  if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
  const cfg=await config();
@@ -149,6 +176,13 @@ async function changeRecord(kind,id,p,u,remove=false){
    if(activeBooking(previous)){const d=days.get(previous.date);d.slots=updateDay(d.slots,id,null)}
    if(activeBooking(next)){const d=days.get(next.date);d.slots=updateDay(d.slots,id,next)}
    for(const [date,d] of days)writes.push(put("calendarDays",date,{slots:d.slots},{prior:d.doc,timestamps:["updated"]}));
+  }
+  if(next&&["contacts","leads"].includes(kind)&&next.name!==previous.name){
+   const list=await listDocs("crmRecords",{stage:"linked contact records"});
+   for(const {doc,key} of profileRenameLinks(list,kind,id,previous.name,next.name)){
+    // Update name/contact only, not historical content or recorded phone numbers.
+    writes.push(put("crmRecords",doc.id,{data:{[key]:next.name}},{prior:doc,mask:["data."+key],timestamps:["updated"]}))
+   }
   }
   if(remove)writes.push(del("crmRecords",id,old));
   else writes.push(put("crmRecords",id,{kind,data:next},{prior:old,rawFields:{created:old.fields.created},timestamps:["updated"]}));

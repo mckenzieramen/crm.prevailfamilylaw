@@ -112,7 +112,7 @@ run('activeBrowserDraft=null;pendingBrowserCalls=[];state.calls=[{id:"older",con
 assert.equal(run('latestContactCall("Jordan Taylor").id'),"latest");
 let profile=run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:state.leads[0]})');
 for(const label of ["Latest call","Answered","Finished","01:12","Next action","Send intake","Overdue","Other pending actions","Check form","Lead follow-up","Client progress","Staff member","Contacted","Consultation","Scheduled","Edit outcome"])assert.ok(profile.includes(label),label);
-assert.doesNotMatch(profile,/Completed action|data-id="older"|data-id="other"|Full name/);
+assert.doesNotMatch(profile,/Completed action|data-id="older"|data-id="other"/);
 assert.match(profile,/data-kind="calls" data-id="latest"/);
 assert.match(profile,/data-kind="appointments" data-id="a1"/);
 run('state.calls[1].followup_status="Need follow-up";state.calls[1].next_followup=""');
@@ -150,16 +150,42 @@ console.log("PASS: restricted Clipboard API fallback, visible success check and 
 // Redesigned panel preserves all working controls and does not invent activity.
 run('activeBrowserDraft=null;pendingBrowserCalls=[];state.calls=[];state.tasks=[];state.appointments=[];state.intakes=[];state.leads=[]');
 profile=run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:null})');
-for(const label of ["premium-contact-profile","profile-identity-card","profile-body","profile-latest-call","profile-next-action","profile-progress-list","profile-secondary-list","No calls recorded","No pending follow-up","No tags yet","Not recorded"])assert.ok(profile.includes(label),label);
+for(const label of ["premium-contact-profile","profile-identity-card","profile-body","profile-latest-call","profile-next-action","profile-progress-list","profile-secondary-list","No calls recorded","No pending follow-up","Tags (comma-separated)","Not recorded"])assert.ok(profile.includes(label),label);
 assert.match(profile,/data-action="copy-contact-email"/);
 assert.match(profile,/data-action="dial-from"/);
 assert.match(profile,/data-action="related" data-kind="calls" data-name="Jordan Taylor"/);
 assert.match(profile,/data-action="related" data-kind="tasks" data-name="Jordan Taylor"/);
 assert.match(profile,/data-action="related" data-kind="appointments"/);
 assert.match(profile,/data-action="related" data-kind="intakes"/);
-assert.match(profile,/data-action="thread-tags"/);
+assert.match(profile,/name="tags" aria-label="Tags/);
 assert.doesNotMatch(profile,/Answered|Finished|Overdue|Confirmed|Scheduled/);
 assert.equal((profile.match(/id="contact-workflow-summary"/g)||[]).length,1);
 assert.ok(profile.indexOf("profile-identity-card")<profile.indexOf("profile-latest-call"));
 assert.ok(profile.indexOf("profile-latest-call")<profile.indexOf("profile-progress-list"));
 console.log("PASS: redesigned identity, empty workflow and contact actions; no manufactured history or status");
+
+// In-panel contact fields are editable without the pencil modal; save only changes.
+assert.match(profile,/name="name" aria-label="Full name"/);
+assert.match(profile,/name="email" aria-label="Email address"/);
+assert.match(profile,/name="phone" aria-label="Phone number"/);
+assert.match(profile,/name="type" aria-label="Contact type"/);
+assert.match(profile,/name="service" aria-label="Area of law"/);
+assert.match(profile,/name="notes" aria-label="Private notes"/);
+assert.doesNotMatch(profile,/aria-label="Edit contact information"|data-action="thread-tags"|Edit lead assignment/);
+c.editForm={id:"inline-profile-contacts-contact1",dataset:{kind:"contacts",id:"contact1"},elements:[],hasAttribute:k=>k==="data-inline-profile"};
+c.fieldTarget={form:c.editForm,name:"email",value:"new@example.test",dataset:{profileOriginal:"jordan@example.test"}};
+assert.equal(run("updateInlineProfileDraft(fieldTarget)"),true);
+assert.equal(run('profileDraft("contacts","contact1").email'),"new@example.test");
+assert.match(run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:null})'),/value="new@example.test"/);
+assert.match(run('profileSaveBar("contacts",state.contacts[0])'),/Unsaved changes/);
+run('api=async(path,method,p)=>{saved.push({path,method,p})};refresh=async()=>{};renderView=()=>{};syncDialer=()=>{};page="conversations";selectedThread="Jordan Taylor";busy=false');
+const beforeInline=c.saved.length;
+await run("saveInlineProfile(editForm)");
+assert.equal(c.saved.length,beforeInline+1);
+assert.equal(c.saved.at(-1).path,"records/contacts/contact1");
+assert.equal(c.saved.at(-1).method,"PUT");
+assert.equal(JSON.stringify(c.saved.at(-1).p),'{"email":"new@example.test"}');
+assert.equal(run('Object.keys(profileDraft("contacts","contact1")).length'),0);
+c.fieldTarget.value="cancel@example.test";run("updateInlineProfileDraft(fieldTarget)");run('cancelInlineProfile("contacts","contact1")');assert.equal(run('Object.keys(profileDraft("contacts","contact1")).length'),0);
+c.fieldTarget.value="retry@example.test";run("updateInlineProfileDraft(fieldTarget)");run('api=async()=>{throw Error("Network unavailable")}');await run("saveInlineProfile(editForm)");assert.equal(run('profileDraft("contacts","contact1").email'),"retry@example.test");assert.equal(run("busy"),false);
+console.log("PASS: inline profile editing, explicit save/cancel, changed-field-only update and failed-save draft retention");
