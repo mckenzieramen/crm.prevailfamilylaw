@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.7"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.8"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -99,7 +99,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.7");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.8");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -363,6 +363,51 @@ function contactWorkflowKeydown(e){
  if(/^[a-z]$/i.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const idx=["Not set",...CONTACT_WORKFLOW_STATUSES].findIndex(v=>v.toLowerCase().startsWith(e.key.toLowerCase()));if(idx>=0){e.preventDefault();setWorkflowActive(idx,true);return true}}
  return false
 }
+
+const threadAssignmentSaving=new Set();
+function threadAssigneeRecord(t){
+ if(!t)return null;
+ // Linked leads already own the assignment. For contact-only conversations, use the contact itself.
+ const lead=t.lead?.id?t.lead:d("leads").find(r=>r.name===t.name);
+ if(lead?.id)return {kind:"leads",r:lead};
+ const contact=d("contacts").find(r=>r.name===t.name);
+ return contact?.id?{kind:"contacts",r:contact}:null
+}
+function threadAssignmentOptions(r){
+ const members=activeAssignees().filter(u=>u.id&&u.name),uid=String(r.assigned_uid||""),name=String(r.assigned||"");
+ const matches=members.filter(u=>u.name===name||String(u.email||"").toLowerCase()===name.toLowerCase());
+ const selected=uid&&members.some(u=>String(u.id)===uid)?uid:!uid&&name&&matches.length===1?String(matches[0].id):"";
+ const unavailable=!!(uid||name)&&!selected;
+ return '<option value="" '+(!selected&&!unavailable?'selected':'')+'>Unassigned</option>'+(unavailable?'<option value="__current__" selected disabled>'+esc(name||"Assigned member")+'</option>':"")+members.map(u=>{
+  const duplicate=members.filter(m=>m.name===u.name).length>1;
+  return '<option value="'+esc(u.id)+'" '+(String(u.id)===selected?'selected':'')+'>'+esc(u.name+(duplicate&&u.email?' · '+u.email:''))+'</option>'
+ }).join("")
+}
+function threadAssignmentControl(t,where="header"){
+ const target=threadAssigneeRecord(t);if(!target)return "";
+ const {kind,r}=target,pending=threadAssignmentSaving.has(kind+":"+r.id),label=where==="header"?"Assigned to "+(r.assigned||"Unassigned"):"Change assigned team member";
+ return '<label class="thread-assignee-control thread-assignee-'+where+'">'+(where==="header"?ic("users"):"")+'<select aria-label="'+esc(label)+'" title="Assigned to" data-thread-assignee="'+kind+'" data-record-id="'+esc(r.id)+'" '+(pending?'disabled':'')+'>'+threadAssignmentOptions(r)+'</select>'+ic("down")+'</label>'
+}
+function syncThreadAssignmentControls(){
+ $$("select[data-thread-assignee]").forEach(el=>{
+  const kind=el.dataset.threadAssignee,r=state&&record(kind,el.dataset.recordId);if(!r)return;
+  el.innerHTML=threadAssignmentOptions(r);el.disabled=threadAssignmentSaving.has(kind+":"+r.id);
+  if(el.closest(".thread-assignee-header"))el.setAttribute("aria-label","Assigned to "+(r.assigned||"Unassigned"));
+ })
+}
+async function changeThreadAssignment(el){
+ const kind=el.dataset.threadAssignee,id=String(el.dataset.recordId||""),r=state&&record(kind,id),key=kind+":"+id,uid=String(el.value||"");
+ if(!r||!["contacts","leads"].includes(kind)||threadAssignmentSaving.has(key))return;
+ if(uid&&!activeAssignees().some(u=>String(u.id)===uid)){syncThreadAssignmentControls();return}
+ threadAssignmentSaving.add(key);syncThreadAssignmentControls();
+ try{
+  const result=await api("records/"+kind+"/"+id+"/assignment","PUT",{uid});
+  const current=state&&record(kind,id);if(current)Object.assign(current,{assigned:result.assigned,assigned_uid:result.assigned_uid,assigned_by:result.assigned_by,assigned_by_uid:result.assigned_by_uid});
+  toast(uid?"Assignment updated":"Unassigned")
+ }catch(err){toast(err.message||"Unable to update assignment.",true)}
+ finally{threadAssignmentSaving.delete(key);syncThreadAssignmentControls()}
+}
+
 function threadWorkflowControl(t){
  if(!t)return "";
  const r=d("contacts").find(c=>c.name===t.name);
@@ -835,7 +880,7 @@ function topConversationActions(){
 }
 function threadHeader(t){
  const p=t?.p||{};
- return '<header class="thread-header">'+(t?'<button type="button" class="icon-btn thread-back" data-action="thread-back" title="Back to conversations" aria-label="Back to conversations">'+ic("left")+'</button>'+avatar(t.name)+'<div class="thread-contact"><h2>'+esc(t.name)+'</h2><div>'+(p.phone?ic("phone")+' '+esc(p.phone):p.email?ic("inbox")+' '+esc(p.email):pill(t.lead?"Lead":p.type||"Contact"))+'</div></div>':'<div class="thread-contact"><h2>No contact selected</h2></div>')+threadWorkflowControl(t)+threadHeaderActions(t)+'</header>'
+ return '<header class="thread-header">'+(t?'<button type="button" class="icon-btn thread-back" data-action="thread-back" title="Back to conversations" aria-label="Back to conversations">'+ic("left")+'</button>'+avatar(t.name)+'<div class="thread-contact"><h2>'+esc(t.name)+'</h2><div>'+(p.phone?ic("phone")+' '+esc(p.phone):p.email?ic("inbox")+' '+esc(p.email):pill(t.lead?"Lead":p.type||"Contact"))+'</div></div>':'<div class="thread-contact"><h2>No contact selected</h2></div>')+'<div class="thread-header-controls">'+threadAssignmentControl(t,"header")+threadWorkflowControl(t)+threadHeaderActions(t)+'</div></header>'
 }
 function threadCreatedDay(r){
  const t=new Date(r.created||"");
@@ -1016,7 +1061,7 @@ function annotationCommandKeydown(e){
 
 function threadComposer(t){
  const choices=[["Note","Internal note"],["Email","Email"],["SMS","SMS"],["WhatsApp","WhatsApp"],["Other","Other"]];
- return '<form id="thread-compose" class="thread-compose unified-compose"><div class="compose-toolbar"><label class="compose-channel-label">'+ic("message")+'<select name="channel" id="compose-channel" aria-label="Communication type">'+choices.map(([value,label])=>'<option value="'+value+'"'+(threadComposeMode===value?" selected":"")+'>'+label+'</option>').join("")+'</select></label><button type="button" class="annotation-command-trigger" data-action="annotation-commands" aria-label="Open annotation commands" aria-expanded="false" title="Annotation commands (/)"><kbd>/</kbd><span>Commands</span></button><button type="button" class="btn small compose-call-log" data-action="related" data-kind="calls" data-name="'+esc(t.name)+'" data-phone="'+esc(t.p.phone||"")+'">'+ic("phone")+' Log call</button></div><div class="compose-email-fields" id="compose-email-fields" hidden><label id="compose-subject-field"><span>Subject</span><input name="subject" placeholder="Email subject" maxlength="500"></label><label><span>Direction</span><select name="direction"><option value="Outbound">Outbound</option><option value="Inbound">Inbound</option></select></label></div><div class="compose-row"><textarea name="message" aria-label="Communication content" placeholder="Write an internal note… type / for commands" required rows="2" maxlength="15000"></textarea><button type="submit" class="btn primary compose-submit" title="Save to conversation" aria-label="Save to conversation">'+ic("check")+'</button></div><small id="compose-hint">Internal notes are saved to this contact’s history.</small></form>'
+ return '<form id="thread-compose" class="thread-compose unified-compose"><div class="compose-toolbar"><label class="compose-channel-label">'+ic("message")+'<select name="channel" id="compose-channel" aria-label="Communication type">'+choices.map(([value,label])=>'<option value="'+value+'"'+(threadComposeMode===value?" selected":"")+'>'+label+'</option>').join("")+'</select></label></div><div class="compose-email-fields" id="compose-email-fields" hidden><label id="compose-subject-field"><span>Subject</span><input name="subject" placeholder="Email subject" maxlength="500"></label><label><span>Direction</span><select name="direction"><option value="Outbound">Outbound</option><option value="Inbound">Inbound</option></select></label></div><div class="compose-row"><textarea name="message" aria-label="Communication content" placeholder="Write an internal note… type / for commands" required rows="6" maxlength="15000"></textarea><button type="submit" class="btn primary compose-submit" title="Save to conversation" aria-label="Save to conversation">'+ic("check")+'</button></div><small id="compose-hint">Internal notes are saved to this contact’s history.</small></form>'
 }
 // Contact-scoped intake workspace. The existing conversation stays mounted
 // while the intake is open, so drafts and scroll position are not discarded.
@@ -1239,7 +1284,6 @@ function threadDetails(t){
  const edit=p.id?"":button("Add contact","related","userAdd","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
  const editable=!!p.id,leadEditable=lead?.id&&kind==="contacts",leadForm=leadEditable?profileForm("leads",lead):"";
  const types=["Prospective client","Client","Referral partner","Other"];
- const staff=[...new Set([state.user.name,...(state.users||[]).filter(u=>u.active).map(u=>u.name),...d("leads").map(x=>x.assigned).filter(Boolean),...d("tasks").map(x=>x.assigned).filter(Boolean)])].filter(Boolean);
  const input=(key,label,type="text",options=[],extra="")=>profileEditField(kind,p,key,label,type,options,extra);
  const info=(label,icon,value,action="",control="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div class="profile-field-value"><span class="profile-field-label">'+esc(label)+'</span>'+(control||'<strong class="'+(!value?"profile-value-empty":"")+'">'+esc(value||"Not recorded")+'</strong>')+'</div>'+action+'</div>';
  const sel=(r,kind,values,key)=>r?'<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change '+esc(kind)+' status">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>':'<span class="profile-empty-status">Not recorded</span>';
@@ -1249,10 +1293,10 @@ function threadDetails(t){
  const contactMethods=info("Email address","inbox",email,email?button("","copy-contact-email","copy","icon-only profile-copy-action",'title="Copy email address" aria-label="Copy email address" data-email="'+esc(email)+'"'):"",input("email","Email address","email",[],'maxlength="254"'))+info("Phone number","phone",phone,phone?button("","dial-from","phone","icon-only profile-call-action",'title="Dial contact" aria-label="Dial contact" '+attr+' data-phone="'+esc(phone)+'"'):"",input("phone","Phone number","tel",[],'maxlength="100"'));
  const tagContent=editable?input("tags","Tags (comma-separated)","text",[],'maxlength="1000"'):(contactTagList(p,lead).length?contactTagList(p,lead).map(tag=>'<span class="contact-tag">'+ic("tag")+esc(tag)+'</span>').join(""):'<span class="profile-no-tags">No tags yet</span>');
  const leadInput=(key,label,options,required=false)=>kind==="leads"?input(key,label,"select",options,required?"required":""):leadEditable?profileEditField("leads",lead,key,label,"select",options,required?"required":""):"";
- const assigned=lead?.assigned||"Unassigned";
+ const assigned=threadAssigneeRecord(t)?.r.assigned||"Unassigned";
  const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+(kind==="contacts"?input("type","Contact type","select",types,"required"):'<span class="profile-type">Lead</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(type)+'</span></div>';
  const notes=editable?'<details class="profile-private-notes" '+(Object.hasOwn(profileDraft(kind,p.id),"notes")?"open":"")+'><summary>'+ic("note")+' Private '+(kind==="leads"?"lead":"contact")+' notes '+ic("down")+'</summary>'+input("notes","Private notes","textarea")+'</details>':"";
- return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",leadInput("assigned","Assigned to",staff))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",threadAssignmentControl(t,"profile"))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -1388,12 +1432,13 @@ function syncThreadComposer(form){
  const mode=form.elements.channel.value,note=mode==="Note",email=mode==="Email";
  const fields=$("#compose-email-fields",form),subject=$("#compose-subject-field",form);
  fields.hidden=note;subject.hidden=!email;form.elements.subject.disabled=!email;form.elements.direction.disabled=note;
- const commands=$(".annotation-command-trigger",form);if(commands)commands.hidden=!note;if(!note)closeAnnotationCommands();
+ if(!note)closeAnnotationCommands();
  form.elements.message.placeholder=note?"Write an internal note… type / for commands":"Log "+(email?"an email":mode==="Other"?"a communication":mode+" message")+"…";
  $("#compose-hint",form).textContent=note?"Internal notes are saved to this contact’s history.":"Logs communication only; does not send a message.";
 }
 function bindConversations(){
  bindConversationResizers();
+ if(state?.user?.role==="Owner")void loadDirectory();
  const form=$("#thread-compose");if(form){
   syncThreadComposer(form);
   form.elements.channel.addEventListener("change",()=>{closeAnnotationCommands();threadComposeMode=form.elements.channel.value;syncThreadComposer(form)});
@@ -1469,7 +1514,7 @@ function discardDesk(){const form=$("#desk-form");return !form||form.dataset.dir
 async function loadDirectory(){
  if(!state||state.user.role!=="Owner"||directoryLoading||directoryReady)return;
  directoryLoading=true;const uid=state.user.id;
- try{const result=await api("team-directory");if(state?.user.id!==uid)return;state.users=result.users;directoryReady=true;
+ try{const result=await api("team-directory");if(state?.user.id!==uid)return;state.users=result.users;directoryReady=true;syncThreadAssignmentControls();
   const select=$("#desk-assignee");if(select){let value=select.value;select.innerHTML=assigneeOptions(value);if(value)select.value=value}
   const hint=$("#desk-directory-hint");if(hint)hint.textContent=activeAssignees().length<=1?"No other active team members. Link their Firebase account in Team Management first.":"Select an active workspace member."
  }catch(e){if(state?.user.id===uid){const hint=$("#desk-directory-hint");if(hint)hint.textContent="Unable to load team members. Use Refresh to retry.";toast(e.message,true)}}
@@ -1551,9 +1596,9 @@ function render(){
  if(!state)return;
  if(solicitorPortal){renderPortal();return}
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:d("contacts").length,leads:d("leads").length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
- const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon">'+ic("scales")+'</span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
+ const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.8")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark">'+ic("scales")+'</span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.8")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();
 }
 function renderView(){
@@ -1640,7 +1685,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.7");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.8");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1809,7 +1854,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.7"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.8"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -2140,7 +2185,7 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}else if(e.target.hasAttribute?.("data-inline-profile")){e.preventDefault();void saveInlineProfile(e.target)}else if(e.target.id==="inline-intake-form"){e.preventDefault();void saveInlineIntake(e.target)}});
 document.addEventListener("input",e=>{if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("change",async e=>{if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});

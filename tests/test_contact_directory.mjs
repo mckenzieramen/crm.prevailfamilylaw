@@ -141,3 +141,31 @@ assert.equal(c.noteWrite.path,"records/conversations/note-1");assert.equal(c.not
 assert.equal(run('record("conversations","note-1").subject'),"Annotation / Note");
 assert.match(run('contactDirectoryTable()'),/Updated internal note/);
 console.log("PASS: annotation edit validates input, updates only description, preserves original note type, refreshes table");
+
+run('state.user={id:"ownerUID",name:"Owner",role:"Owner",email:"owner@example.test"};state.users=[{id:"staffUID",name:"Test Staff",active:true,email:"staff@example.test"},{id:"inactiveUID",name:"Inactive Staff",active:false}];state.contacts.find(r=>r.id==="b").assigned="";state.leads=[];');
+const composerMarkup=run('threadComposer({name:"Legacy Client",p:record("contacts","b")})');
+assert.doesNotMatch(composerMarkup,/annotation-command-trigger|compose-call-log|>Commands<|Log call/);
+assert.match(composerMarkup,/rows="6"/);assert.match(composerMarkup,/type \/ for commands/);assert.match(composerMarkup,/Save to conversation/);
+assert.match(css,/\.unified-compose \.compose-row textarea\{height:122px;min-height:122px;max-height:122px;resize:none/);
+const assignmentThread='({name:"Legacy Client",p:record("contacts","b")})';
+const assignmentHeader=run('threadHeader('+assignmentThread+')'),assignmentPanel=run('threadDetails('+assignmentThread+')');
+for(const html of [assignmentHeader,assignmentPanel]){
+ assert.match(html,/data-thread-assignee="contacts" data-record-id="b"/);
+ assert.match(html,/Test Staff/);assert.match(html,/Unassigned/);assert.doesNotMatch(html,/Inactive Staff/);
+}
+assert.match(assignmentPanel,/Log call/);
+run('state.leads=[{id:"lead-b",name:"Legacy Client",assigned:"Test Staff",assigned_uid:"staffUID"}]');
+assert.match(run('threadAssignmentControl('+assignmentThread+')'),/data-thread-assignee="leads" data-record-id="lead-b"/);
+assert.match(run('threadAssignmentControl('+assignmentThread+')'),/value="staffUID" selected/);
+run('state.leads=[]');
+c.assignmentEl={dataset:{threadAssignee:"contacts",recordId:"b"},value:"staffUID"};
+c.assignWrites=[];c.assignFail=false;run('api=async(path,method,patch)=>{assignWrites.push({path,method,patch});if(assignFail)throw Error("Unavailable");return {assigned:patch.uid?"Test Staff":"",assigned_uid:patch.uid,assigned_by:"Owner",assigned_by_uid:"ownerUID"}};toast=()=>{}');
+await run('changeThreadAssignment(assignmentEl)');
+assert.equal(c.assignWrites[0].path,"records/contacts/b/assignment");
+assert.equal(c.assignWrites[0].patch.uid,"staffUID");
+assert.equal(run('record("contacts","b").assigned'),"Test Staff");
+assert.match(run('threadAssignmentControl('+assignmentThread+')'),/value="staffUID" selected/);
+assert.match(run('threadAssignmentControl('+assignmentThread+',"profile")'),/value="staffUID" selected/);
+c.assignFail=true;c.assignmentEl.value="";await run('changeThreadAssignment(assignmentEl)');assert.equal(run('record("contacts","b").assigned_uid'),"staffUID");
+c.assignFail=false;await run('changeThreadAssignment(assignmentEl)');assert.equal(run('record("contacts","b").assigned_uid'),"");
+console.log("PASS: fixed composer with only type and save, slash shortcut retained, active member dropdowns, linked lead assignment, synchronized persisted values, and rollback");

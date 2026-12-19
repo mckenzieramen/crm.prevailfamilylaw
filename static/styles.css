@@ -1110,3 +1110,25 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .is-column-resizing,.is-column-resizing *{user-select:none!important;cursor:col-resize!important}
 @container (max-width:700px){.directory-column-grip,.contact-directory-table colgroup{display:none!important}.directory-activity-edit{opacity:1}}
 @media (hover:none){.directory-activity-edit{opacity:1}}
+
+/* Fixed-height communication composer: history scrolls independently. */
+.unified-compose .compose-row textarea{height:122px;min-height:122px;max-height:122px;resize:none;overflow:auto}
+.unified-compose .compose-toolbar{justify-content:flex-start}
+@media(max-height:650px){.unified-compose .compose-row textarea{height:96px;min-height:96px;max-height:96px}}
+/* One team assignment, editable in both the header and contact profile. */
+.unified-thread{container-type:inline-size}
+.thread-header-controls{display:flex;align-items:center;gap:7px;flex-shrink:0;margin-left:auto;min-width:0}
+.thread-assignee-control{display:flex;align-items:center;gap:5px;min-width:0;position:relative;color:#536578;border:1px solid #dfe5ec;border-radius:7px;background:#f8fafc;transition:border-color .15s,background .15s}
+.thread-assignee-control:hover{border-color:#c8b178;background:#fffaf0}
+.thread-assignee-control:focus-within{outline:2px solid #c5a45c;outline-offset:2px}
+.thread-assignee-control>svg,.thread-assignee-control>.icon{width:14px;height:14px;flex:none;pointer-events:none}
+.thread-assignee-control>svg:last-child,.thread-assignee-control>.icon:last-child{width:11px;height:11px}
+.thread-assignee-control select{width:100%;min-width:0;appearance:none;-webkit-appearance:none;background:transparent;border:0;outline:none;padding:7px 0;color:#2e3d4f;font:inherit;font-size:11px;font-weight:650;cursor:pointer;overflow:hidden;text-overflow:ellipsis;box-shadow:none}
+.thread-assignee-control select:disabled{cursor:wait;opacity:.65}
+.thread-assignee-header{max-width:170px;min-height:31px;padding:0 7px;width:142px}
+.thread-assignee-profile{width:100%;padding:0 7px;min-height:30px}
+.thread-assignee-profile select{font-size:12px}
+@container(max-width:520px){.unified-thread .thread-header{flex-wrap:wrap}.unified-thread .thread-contact{flex:1 1 100px}.thread-header-controls{margin-left:auto;max-width:100%;gap:5px}.thread-assignee-header{width:116px;max-width:116px}.thread-header-controls .contact-workflow-header{min-width:70px;max-width:94px}}
+
+/* Brand monogram from the supplied Prevail logo. */
+.workspace-brand-icon,.workspace-footer-mark{overflow:hidden;background:#fcf5e3;border:1px solid #e1c77d}.workspace-brand-icon img,.workspace-footer-mark img{display:block;width:100%;height:100%;object-fit:contain}

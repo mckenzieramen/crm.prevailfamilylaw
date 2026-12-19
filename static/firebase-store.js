@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.5";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.5";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.8";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.8";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials} from "./firebase-rest.js";
 const fail=message=>{throw Error(message)};
@@ -65,10 +65,10 @@ async function ownerState(){
  if(dataCache){dataCache.users=users;dataCache.audit=auditRows}
  return {users,audit:auditRows}
 }
-const assignmentKind=kind=>kind==="leads"||kind==="tasks";
+const assignmentKind=kind=>kind==="leads"||kind==="tasks"||kind==="contacts";
 function assignmentFields(kind,p,u,previous=null,trusted=null){
  if(!assignmentKind(kind))return p;
- if(trusted)return {...p,...trusted,assigned_by:u.name,assigned_by_uid:u.id};
+ if(trusted)return {...p,...trusted,assigned_by:trusted.assigned?u.name:"",assigned_by_uid:trusted.assigned?u.id:""};
  const unchanged=previous&&p.assigned===previous.assigned;
  if(unchanged)return {...p,assigned_uid:previous.assigned_uid||"",assigned_by:previous.assigned_by||"",assigned_by_uid:previous.assigned_by_uid||""};
  const peers=[{id:u.id,name:u.name,email:u.email,active:true},...(dataCache?.users||[])].filter(x=>x.active);
@@ -161,14 +161,14 @@ export function profileRenameLinks(list,kind,id,oldName,newName){
  if(links.length>98)fail("This contact has too many linked records to rename safely at once. Contact your administrator.");
  return links
 }
-async function changeRecord(kind,id,p,u,remove=false){
+async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
  if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
  const cfg=await config();
  await retryConcurrent(async()=>{
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
   if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
-  const previous=old.data.data,writes=[],next=remove?null:assignmentFields(kind,clean(kind,{...previous,...p}),u,previous);if(next)validateRecord(kind,next,cfg);
+  const previous=old.data.data,writes=[],next=remove?null:assignmentFields(kind,clean(kind,{...previous,...p}),u,previous,trustedAssignment);if(next)validateRecord(kind,next,cfg);
   if(kind==="appointments"){
    const dates=[...new Set([...(activeBooking(previous)?[previous.date]:[]),...(activeBooking(next)?[next.date]:[])])];
    const docs=await Promise.all(dates.map(date=>getDoc("calendarDays",date,"booking calendar")));
@@ -219,6 +219,13 @@ export async function request(path,method="GET",p=null){
   }
   if(path==="reset-password"&&method==="POST"){await requestReset(u.email);return {ok:true}}
   if(path==="send-email")fail("Live email delivery is not connected. Log your communication manually.");
+  const assignmentMatch=path.match(/^records\/(contacts|leads)\/([A-Za-z0-9_-]+)\/assignment$/);
+  if(assignmentMatch&&method==="PUT"){
+   if(!p||typeof p.uid!=="string"||p.uid&&!validId(p.uid))fail("Choose an active team member.");
+   const assignment=p.uid?await resolveHandoffAssignee(u,{uid:p.uid}):{assigned:"",assigned_uid:""};
+   const saved=await changeRecord(assignmentMatch[1],assignmentMatch[2],assignment,u,false,assignment);
+   return {...saved,...assignment,assigned_by:assignment.assigned?u.name:"",assigned_by_uid:assignment.assigned?u.id:""}
+  }
   const match=path.match(/^records\/([a-z]+)(?:\/([A-Za-z0-9_-]+))?$/);
   if(match&&Object.hasOwn(SCHEMA,match[1])){
    if(method==="POST"&&!match[2])return await makeRecord(match[1],p,u);

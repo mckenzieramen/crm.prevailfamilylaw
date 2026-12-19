@@ -51,3 +51,8 @@ for(const status of ["","Open","Pending","On hold","Solved","Closed"])assert.equ
 assert.equal(clean("contacts",{name:"Legacy record"}).status,"");
 assert.throws(()=>clean("contacts",{name:"Example",status:"Unknown"}),/Invalid status/);
 assert.equal(clean("contacts",{name:"Example",status:"Pending",notes:"Call back"}).notes,"Call back");
+
+const assignedContact=clean("contacts",{name:"Assigned example",assigned:"Team Member",assigned_uid:"staffUID",assigned_by:"Owner",assigned_by_uid:"ownerUID"});
+assert.equal(assignedContact.assigned,"Team Member");assert.equal(assignedContact.assigned_uid,"staffUID");
+assert.equal(clean("contacts",{name:"Legacy"}).assigned,"");
+console.log("PASS: contacts support persistent assignment metadata and legacy unassigned records");

@@ -39,6 +39,10 @@ export const SCHEMA={
       "Other"
     ],
     "service": "text",
+    "assigned": "text",
+    "assigned_uid": "text",
+    "assigned_by": "text",
+    "assigned_by_uid": "text",
     "tags": "text",
     "notes": "text"
   },

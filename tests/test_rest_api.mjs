@@ -90,6 +90,19 @@ const standalone=await request("handoff","POST",{assignee:{uid:staff.uid},task:{
 assert.ok(standalone.id&&!standalone.taskId);
 const onlyLead=await request("handoff","POST",{assignee:{uid:staff.uid},lead:{...handoffPayload.lead,name:"Lead only",email:"another@example.test"}});assert.ok(onlyLead.id&&!onlyLead.taskId);
 
+
+const contactAssignmentId=ids.contacts;
+const firstAssignment=await request("records/contacts/"+contactAssignmentId+"/assignment","PUT",{uid:staff.uid});
+assert.equal(firstAssignment.assigned_uid,staff.uid);assert.equal(firstAssignment.assigned_by_uid,owner.uid);
+state=await request("state");assert.equal(state.contacts.find(r=>r.id===contactAssignmentId).assigned_uid,staff.uid);
+await assert.rejects(()=>request("records/contacts/"+contactAssignmentId+"/assignment","PUT",{uid:"missingUID"}),/not active/);
+await request("records/contacts/"+contactAssignmentId,"PUT",{notes:"Keep assignment on unrelated edit"});
+state=await request("state");assert.equal(state.contacts.find(r=>r.id===contactAssignmentId).assigned_uid,staff.uid);
+await request("records/contacts/"+contactAssignmentId+"/assignment","PUT",{uid:""});
+state=await request("state");assert.equal(state.contacts.find(r=>r.id===contactAssignmentId).assigned_uid,"");assert.equal(state.contacts.find(r=>r.id===contactAssignmentId).notes,"Keep assignment on unrelated edit");
+await request("records/leads/"+handed.id+"/assignment","PUT",{uid:owner.uid});
+state=await request("state");assert.equal(state.leads.find(r=>r.id===handed.id).assigned_uid,owner.uid);
+console.log("PASS: active staff assignment by UID for contacts and linked leads, reassignment, clearing and field preservation");
 await request("reset-password","POST",{});await request("logout","POST",{});
 assert.equal(sessionStorage.s.size,0);
 await request("login","POST",{email:staff.email,password:staff.password});assert.equal((await request("state")).user.role,"Staff");
