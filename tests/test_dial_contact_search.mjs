@@ -106,3 +106,23 @@ c.fakeForm=fakeLiveForm;const numSaved=c.saved.length;await run("saveBrowserOutc
 c.snap.active=false;c.snap.call.state="ended";c.snap.call.endedAt=Date.parse("2026-12-19T09:00:26Z");assert.equal(run("captureBrowserOutcome(snap)"),true);assert.equal(run("activeBrowserDraft"),null);assert.equal(run("pendingBrowserCalls.length"),1);assert.equal(run("pendingBrowserCalls[0].status"),"Answered");assert.equal(run("pendingBrowserCalls[0].followup_status"),"Need follow-up");assert.equal(run("pendingBrowserCalls[0].notes"),"Client requests callback.");assert.match(run("browserOutcomeCard(pendingBrowserCalls[0])"),/value="Answered" checked/);assert.match(run('browserDraftCardList("Jordan Taylor")'),/Call ended/);
 run('pendingBrowserCalls[0].status="Left voicemail";pendingBrowserCalls[0].followup_status="Finished"');const corrected=run("browserOutcomePayload(pendingBrowserCalls[0])");assert.equal(corrected.status,"Left voicemail");assert.equal(corrected.followup_status,"Finished");assert.equal(corrected.next_followup,"");assert.match(timeline,/Edit outcome/);
 console.log("PASS: live selections and notes, contact-specific conversation draft preview, timer, no premature write, preservation and correction after hangup, edit outcome action");
+
+// Contact panel displays real latest outcomes and outstanding, separately tracked actions.
+run('activeBrowserDraft=null;pendingBrowserCalls=[];state.calls=[{id:"older",contact:"Jordan Taylor",date:"2026-12-01",time:"10:00",status:"Left voicemail",followup_status:"Need follow-up",next_followup:"2026-12-02",created:"2026-12-25T00:00:00Z"},{id:"latest",contact:"Jordan Taylor",date:"2026-12-19",time:"11:00",direction:"Outbound",status:"Answered",followup_status:"Finished",notes:"Browser call duration: 01:12. Confirmed.",created:"2026-12-19T00:00:00Z"},{id:"other",contact:"Other client",date:"2026-12-20",status:"Missed"}];state.tasks=[{id:"t1",title:"Send intake",contact:"Jordan Taylor",date:"2026-12-03",status:"To do"},{id:"t2",title:"Check form",contact:"Jordan Taylor",date:"2026-12-21",status:"In progress"},{id:"t3",title:"Completed action",contact:"Jordan Taylor",date:"2026-12-01",status:"Completed"}];state.leads=[{id:"lead1",name:"Jordan Taylor",status:"Contacted",assigned:"Staff member",next_followup:"2026-12-22"}];state.contacts[0].id="contact1";state.intakes=[{id:"i1",contact:"Jordan Taylor",status:"Sent"}];state.appointments=[{id:"a1",contact:"Jordan Taylor",status:"Scheduled",date:"2099-12-21",time:"09:30"}]');
+assert.equal(run('latestContactCall("Jordan Taylor").id'),"latest");
+let profile=run('threadDetails({name:"Jordan Taylor",p:person("Jordan Taylor"),lead:state.leads[0]})');
+for(const label of ["Latest call","Answered","Finished","01:12","Next action","Send intake","Overdue","Other pending actions","Check form","Lead follow-up","Client progress","Staff member","Contacted","Consultation","Scheduled","Edit outcome"])assert.ok(profile.includes(label),label);
+assert.doesNotMatch(profile,/Completed action|data-id="older"|data-id="other"|Full name/);
+assert.match(profile,/data-kind="calls" data-id="latest"/);
+assert.match(profile,/data-kind="appointments" data-id="a1"/);
+run('state.calls[1].followup_status="Need follow-up";state.calls[1].next_followup=""');
+assert.equal(run('contactNextActions("Jordan Taylor",state.leads[0],latestContactCall("Jordan Taylor")).at(-1).label'),"Callback");
+run('state.tasks=[];state.leads[0].next_followup=""');
+assert.match(run('contactWorkflowSummary("Jordan Taylor",state.leads[0])'),/No date/);
+assert.match(run('contactWorkflowSummary("Jordan Taylor",state.leads[0])'),/Schedule/);
+c.snap={phase:"registered",active:true,call:{state:"active",startedAt:Date.now(),direction:"Outbound",number:"+61400123456",contact:"Jordan Taylor",duration:34}};
+run('syncActiveBrowserDraft(snap);activeBrowserDraft.status="Left voicemail";activeBrowserDraft.followup_status="Need follow-up";activeBrowserDraft.next_followup="2026-12-21"');
+profile=run('contactWorkflowSummary("Jordan Taylor",state.leads[0])');
+assert.match(profile,/Call in progress/);assert.match(profile,/00:34/);assert.match(profile,/Draft/);assert.match(profile,/Proposed callback/);assert.match(profile,/Last saved/);assert.match(profile,/Edit draft/);
+assert.doesNotMatch(run('contactWorkflowSummary("Other client",null)'),/Proposed callback|Draft/);
+console.log("PASS: contact profile latest call, live draft isolation, independently scheduled follow-ups, completed task filtering, appointment and edit controls");

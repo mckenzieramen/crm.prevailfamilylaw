@@ -656,3 +656,60 @@ tbody tr:hover{background:#f7f9fc}
 
 /* Live call notes and provisional outcomes remain editable while SIP is active. */
 .live-outcome-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:3px}.live-outcome-heading strong{font-size:12px;color:#253243}.live-outcome-heading .pill{font-size:10px}.live-outcome-note{display:flex;align-items:flex-start;gap:5px;color:#627486;font-size:10px;line-height:1.4;border-top:1px solid #e6eaf0;padding-top:7px}.live-outcome-note>.icon{width:13px;height:13px;flex:0 0 13px}.browser-draft-event{border:1px dashed #a9bfae;background:#f4f9f5;min-width:min(245px,100%)}.draft-event-footer,.call-record-edit{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:7px;flex-wrap:wrap}.draft-event-footer>span{font-size:10px;color:#7c877e;margin-right:auto}.draft-event-footer .link-btn,.call-record-edit .link-btn{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:650;color:#486c55}.draft-event-footer .icon,.call-record-edit .icon{width:12px;height:12px}.browser-draft-event .call-summary{flex-wrap:wrap}.thread-scroll #thread-history-content[hidden]{display:none!important}
+
+/* Contact profile: prioritized communication and next actions. */
+.improved-contact-profile{padding:12px 13px 14px;color:#263442}
+.improved-contact-profile .contact-card-heading{margin-bottom:12px;padding-bottom:8px}
+.improved-contact-profile .contact-identity{margin-bottom:10px}
+.improved-contact-profile .contact-identity .avatar{width:44px;height:44px;font-size:14px;flex-shrink:0}
+.improved-contact-profile .contact-card-heading h2{font-size:13px;font-weight:750}
+.improved-contact-profile .contact-identity strong{font-size:15px}
+.improved-contact-profile .contact-identity span{font-size:11px}
+.profile-contact-methods{margin-bottom:9px}
+.profile-contact-methods .contact-detail-row{padding:7px 0;gap:8px}
+.profile-contact-methods .contact-detail-row strong{font-size:12px}
+.profile-contact-methods .profile-call-action{color:#28714e;background:#edf7f0;border-color:#d8eadd}
+.profile-contact-methods .profile-call-action:hover{background:#dcefe2}
+.improved-contact-profile .contact-tags{padding-bottom:10px;margin-bottom:12px}
+.improved-contact-profile .contact-section-heading{font-size:12px;line-height:1.3;min-height:24px}
+.improved-contact-profile .contact-tag-list{margin-top:3px}
+.profile-workflow{display:grid;gap:8px}
+.profile-insight{display:grid;gap:6px;padding:10px;border:1px solid #e2e7ed;background:#f9fafb;border-radius:9px;min-width:0}
+.profile-insight.is-draft{background:#f2f8f4;border-color:#c8ded0}
+.profile-insight-heading{display:flex;align-items:center;gap:6px;color:#596779;min-width:0}
+.profile-insight-heading>.icon{width:15px;height:15px;flex-shrink:0;color:#68778b}
+.profile-insight-heading h3{margin:0;font-size:11px;font-weight:750;color:#344255;flex:1;min-width:0}
+.profile-status-line{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;min-width:0}
+.profile-status-line strong{font-size:12px;overflow-wrap:anywhere;min-width:0}
+.profile-insight .pill{font-size:10px;white-space:normal;line-height:1.25;text-align:left}
+.profile-status-chips{display:flex;gap:4px;flex-wrap:wrap}
+.profile-status-chips:empty{display:none}
+.profile-call-meta,.profile-call-bottom small,.profile-previous-call>span:first-child{font-size:10px;color:#647285;line-height:1.4;overflow-wrap:anywhere}
+.profile-call-bottom{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.profile-mini-action.btn.small{font-size:10px;padding:3px 6px;min-height:24px;white-space:nowrap;line-height:1.2}
+.profile-mini-action .icon{width:12px;height:12px}
+.profile-previous-call{display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid #dce8df;padding-top:6px}
+.profile-insight .profile-empty{font-size:11px;padding:2px 0;white-space:normal}
+.improved-contact-profile .profile-progress{gap:10px;padding:12px 0;border-bottom:1px solid #e9edf1}
+.improved-contact-profile .profile-progress>div{gap:7px}
+.improved-contact-profile .profile-progress label{flex:0 0 75px;font-size:11px}
+.improved-contact-profile .profile-progress select{font-size:11px;min-height:29px}
+.profile-appointment{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;text-align:right;background:none;border:0;padding:0;min-width:0;color:#344255;cursor:pointer;font:inherit}
+.profile-appointment:hover{color:#8b6c27}
+.profile-appointment>span:not(.pill){font-size:10px;line-height:1.35;overflow-wrap:anywhere}
+.profile-appointment>.icon{width:12px;height:12px}
+.improved-contact-profile .profile-secondary{padding:8px 0 0;border-bottom:0}
+.improved-contact-profile .profile-secondary .contact-detail-row{padding:8px 0}
+.improved-contact-profile .contact-detail-row label{font-size:10px}
+.improved-contact-profile .contact-detail-row strong{font-size:12px}
+.improved-contact-profile .contact-detail-row .icon-only{border-radius:7px}
+@media(max-width:1050px) and (min-width:721px){.improved-contact-profile .profile-workflow{grid-template-columns:1fr 1fr}.improved-contact-profile .profile-contact-methods{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+.profile-more-actions{border-top:1px solid #e2e7ed;padding-top:6px}
+.profile-more-actions summary{display:flex;align-items:center;gap:5px;list-style:none;cursor:pointer;font-size:10px;font-weight:650;color:#5b6b7e}
+.profile-more-actions summary::-webkit-details-marker{display:none}
+.profile-more-actions summary>.icon{width:12px;height:12px;transform:rotate(-90deg);transition:transform .15s ease}
+.profile-more-actions[open] summary>.icon{transform:rotate(0)}
+.profile-extra-action{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 0 0;border-top:1px solid #e8ebef;margin-top:7px}
+.profile-extra-action>div{min-width:0;display:grid;gap:3px}
+.profile-extra-action strong{font-size:11px;overflow-wrap:anywhere}
+.profile-extra-action small{font-size:10px;color:#647285}
