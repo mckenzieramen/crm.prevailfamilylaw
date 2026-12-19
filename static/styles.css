@@ -1033,3 +1033,60 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .overlay:not(.directory-dock) .drawer-footer{background:#fbfcfe;border-top-color:#e6ebf1}
 .overlay .field input:focus-visible,.overlay .field textarea:focus-visible,.overlay .field select:focus-visible{outline:0;border-color:#d7b665;box-shadow:0 0 0 3px #e7c57130}
 .overlay .dialog-close:focus-visible,.annotation-command-trigger:focus-visible,.annotation-command-close:focus-visible{outline:2px solid #c9a352;outline-offset:2px}
+
+/* Consistent alphabetical avatar colors; the first letter determines the hue. */
+.name-avatar{box-shadow:inset 0 0 0 1px #14263a08;flex-shrink:0}
+.thread-row .name-avatar{border-radius:50%}
+/* Non-native status picker: floating options, keyboard focus and selected check. */
+.contact-workflow-control{display:inline-flex;align-items:center;gap:5px;justify-content:flex-start;max-width:100%;width:auto;padding:5px 7px;min-height:28px;font:inherit;font-weight:650;cursor:pointer;text-align:left;outline:0;white-space:nowrap;position:relative}
+.contact-workflow-control .contact-workflow-text{font-size:11px;line-height:1.25;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.contact-workflow-control .contact-workflow-chevron{position:static;flex-shrink:0;margin-left:2px}
+.contact-workflow-control:focus-visible{outline:2px solid #c5a45c;outline-offset:2px}
+.contact-workflow-control[aria-expanded="true"]{box-shadow:0 0 0 2px #c5a45c35;border-color:#c6a75d}
+.contact-workflow-control[aria-expanded="true"] .contact-workflow-chevron{transform:rotate(180deg)}
+.contact-workflow-control:disabled{cursor:wait;opacity:.7}
+.contact-workflow-header{width:auto;min-width:86px;justify-content:space-between}
+.contact-workflow-menu{position:fixed;z-index:86;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;border:1px solid #dfe5ed;background:#fff;box-shadow:0 12px 35px #172b462e,0 3px 10px #142c4512;color:#1c2938;animation:workflow-menu-in .14s cubic-bezier(.22,.8,.24,1);padding:0}
+@keyframes workflow-menu-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.workflow-menu-heading{flex-shrink:0;padding:11px 13px 9px;font-size:11px;color:#738092;font-weight:700;border-bottom:1px solid #edf0f4;background:#fcfdff}
+.workflow-menu-list{overflow-y:auto;padding:5px;min-height:0;scrollbar-width:thin}
+.workflow-menu-option{display:flex;align-items:center;width:100%;gap:9px;min-height:33px;border:1px solid transparent;background:transparent;color:#394657;padding:7px 9px;border-radius:7px;font-family:inherit;font-size:12px;text-align:left;cursor:pointer;font-weight:600}
+.workflow-menu-option:hover,.workflow-menu-option.is-active{background:#f5f7fa;border-color:#e8ebf0}
+.workflow-menu-option[aria-selected="true"]{background:#fbf5e5;border-color:#eee3c4;color:#664a16}
+.workflow-menu-option[aria-selected="true"].is-active{background:#ffefc4;border-color:#e7cf91}
+.workflow-option-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:#91a0ae}
+.workflow-menu-option.green .workflow-option-dot{background:#469868}.workflow-menu-option.gold .workflow-option-dot{background:#d8a535}.workflow-menu-option.purple .workflow-option-dot{background:#9a74c7}.workflow-menu-option.red .workflow-option-dot{background:#cd6576}
+.workflow-option-label{flex:1;min-width:0}.workflow-option-check{display:grid;place-items:center;color:#95702b;flex-shrink:0}.workflow-option-check svg{width:14px;height:14px}
+@media(prefers-reduced-motion:reduce){.contact-workflow-menu{animation:none}}
+/* Contacts: use available workspace height and keep pagination anchored at the bottom. */
+.content:has(>.view-contacts){height:calc(100dvh - var(--contact-dock-top,64px));display:flex;flex-direction:column;min-height:calc(100dvh - var(--contact-dock-top,64px));overflow:hidden}
+.view-contacts{display:flex;flex-direction:column;flex:1;min-height:0}
+.view-contacts>.page-head,.view-contacts>.quick-tabs{flex-shrink:0}
+.view-contacts>.table-card{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
+.view-contacts>.table-card>.toolbar{flex-shrink:0}
+.view-contacts #results{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+.view-contacts .directory-table-wrap{min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#d8dfe8 transparent}
+.view-contacts .table-footer{margin-top:auto;flex:0 0 auto;border-top:1px solid #e7ebf0;background:#fff}
+.contact-directory-table thead th{position:sticky;top:0;z-index:2;background:#f6f8fa}
+.contact-directory-table th:nth-child(1){width:20%}.contact-directory-table th:nth-child(2){width:14%}.contact-directory-table th:nth-child(3){width:20%}.contact-directory-table th:nth-child(4){width:11%}.contact-directory-table th:nth-child(5){width:12%}.contact-directory-table th:nth-child(6){width:14%}.contact-directory-table th:nth-child(7){width:9%}
+.directory-created{display:flex;flex-direction:column;gap:3px;line-height:1.4;font-size:12px;color:#344255;white-space:normal;overflow-wrap:anywhere}
+.directory-created strong{font-size:12px;font-weight:600}.directory-created small{font-size:10.5px;color:#7b8796}
+.directory-activity small[data-last-activity-day]{cursor:help}
+@container (max-width:850px){
+ .contact-directory-table th:nth-child(1){width:19%}.contact-directory-table th:nth-child(2){width:14%}.contact-directory-table th:nth-child(3){width:19%}.contact-directory-table th:nth-child(4){width:13%}.contact-directory-table th:nth-child(5){width:13%}.contact-directory-table th:nth-child(6){width:14%}.contact-directory-table th:nth-child(7){width:8%}
+ .contact-workflow-table{padding:5px 5px;gap:3px}.contact-workflow-table .contact-workflow-text{font-size:10px}
+ .directory-created,.directory-created strong{font-size:11px}.directory-created small{font-size:10px}
+}
+@container(max-width:700px){
+ .contact-directory-table,.contact-directory-table tbody{display:block;width:100%}
+ .contact-directory-table thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .contact-directory-table .contact-directory-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 10px;gap:9px 14px;border-bottom:1px solid #e9edf1}
+ .contact-directory-table .contact-directory-row td{display:block;border:0;padding:0;min-width:0}
+ .contact-directory-table .contact-directory-row td:first-child,.contact-directory-table .contact-directory-row td:last-child{grid-column:1/-1}
+ .contact-directory-table .contact-directory-row td:not(:first-child)::before{content:attr(data-label);display:block;color:#7a8697;font-size:10px;font-weight:600;margin-bottom:3px}
+ .contact-directory-table .directory-name .avatar{width:34px;height:34px;font-size:12px}
+ .contact-directory-table .directory-name strong{font-size:13px}
+ .contact-directory-table .directory-chevron{display:none}
+}
+@container(max-width:310px){.contact-directory-table .contact-directory-row{grid-template-columns:minmax(0,1fr)}}
+@media(max-height:490px){.content:has(>.view-contacts){height:auto;overflow:visible;min-height:calc(100dvh - var(--contact-dock-top,64px))}.view-contacts .directory-table-wrap{min-height:150px}}
