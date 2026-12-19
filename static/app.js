@@ -70,9 +70,9 @@ let state=null,page="dashboard",filters={},pages={},leadView="table",calendarVie
 let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
-let pendingBrowserCalls=[],capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
+let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.2"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.3"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -87,7 +87,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.2");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.3");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -171,10 +171,10 @@ function editor(kind,id=null,pre={},options={}){
  if(kind==="appointments")body+='<div class="section-note">Consultations use Sydney time. The system checks for overlapping bookings within office hours.</div>';
  const send=kind==="conversations"&&!existing&&state.smtp&&!state.demo?'<button type="button" class="btn dark" data-action="send-email">'+ic("inbox")+'Send email</button>':"";
  openOverlay((existing?"Edit ":"New ")+def.singular.toLowerCase(),existing?"Update the record details.":"",body,cancel()+send+submit(existing?"Save changes":"Create "+def.singular.toLowerCase()),true,"record",def.icon);
- $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(page==="conversations"&&(kind==="conversations"||kind==="contacts"&&!existing)){selectedThread=String(kind==="contacts"?payload.name:payload.contact).trim();threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
+ $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);if(kind==="calls"&&["Finished","Not to proceed"].includes(payload.followup_status))payload.next_followup="";await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(page==="conversations"&&(kind==="conversations"||kind==="contacts"&&!existing)){selectedThread=String(kind==="contacts"?payload.name:payload.contact).trim();threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
 }
 function detail(kind,id){
- const r=record(kind,id);if(!r)return;const def=definitions[kind];const name=r.name||r.contact||r.title||def.singular;let body='<div class="quick-profile">'+(r.status?pill(r.status):"")+(r.priority?pill(r.priority):"")+'</div><div class="form-grid">'+def.fields.map(f=>'<div class="field '+(f.type==="textarea"?"full":"")+'"><label>'+esc(f.label)+'</label><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:23px">'+esc(displayPlain(f.key,r[f.key]))+'</div></div>').join("")+'</div>';
+ const r=record(kind,id);if(!r)return;const def=definitions[kind];const name=r.name||r.contact||r.title||def.singular;let body='<div class="quick-profile">'+(r.status?pill(r.status):"")+(r.priority?pill(r.priority):"")+'</div><div class="form-grid">'+def.fields.map(f=>'<div class="field '+(f.type==="textarea"?"full":"")+'"><label>'+esc(kind==="calls"&&f.key==="duration"?"Call duration":f.label)+'</label><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:23px">'+esc(kind==="calls"&&f.key==="duration"?timelineCallDuration(r):displayPlain(f.key,r[f.key]))+'</div></div>').join("")+'</div>';
  if(["leads","contacts"].includes(kind)){
   const fn=r.name;
   body+='<div class="profile-actions"><h3>Quick actions</h3><div class="btn-group">'+button("Dial contact","dial-from","phone","primary",'data-name="'+esc(fn)+'" data-phone="'+esc(r.phone||"")+'"')+button("Log call","related","phone","",'data-kind="calls" data-name="'+esc(fn)+'" data-phone="'+esc(r.phone||"")+'"')+button("Log message","related","inbox","",'data-kind="conversations" data-name="'+esc(fn)+'" data-email="'+esc(r.email||"")+'"')+button("Book consultation","related","calendar","",'data-kind="appointments" data-name="'+esc(fn)+'" data-service="'+esc(r.service||"")+'"')+button("Add follow-up","related","tasks","",'data-kind="tasks" data-name="'+esc(fn)+'"')+button("Track intake","related","clipboard","",'data-kind="intakes" data-name="'+esc(fn)+'" data-service="'+esc(r.service||"")+'"')+(kind==="leads"?button("Create contact","related","users","",'data-kind="contacts" data-name="'+esc(fn)+'" data-phone="'+esc(r.phone||"")+'" data-email="'+esc(r.email||"")+'" data-service="'+esc(r.service||"")+'"'):"")+'</div></div>';
@@ -306,7 +306,7 @@ function person(name){
  if(existing)return existing;
  const call=sortRecent(d("calls").filter(c=>c.contact===name&&c.phone))[0];
  const email=sortRecent(d("conversations").filter(c=>c.contact===name&&c.channel==="Email"&&c.direction==="Outbound"&&c.recipient))[0];
- return {name,phone:call?.phone||"",email:email?.recipient||""}
+ return {name,phone:call?.phone||contactBrowserDrafts(name).find(x=>x.phone)?.phone||"",email:email?.recipient||""}
 }
 function matching(kind,name){return d(kind).filter(r=>r.contact===name)}
 function noteRecord(r){return r.channel==="Other"&&r.subject===NOTE_SUBJECT}
@@ -326,10 +326,10 @@ function activityList(items){
  return items.length?'<div class="activity-list">'+items.map(({kind,icon,title,sub,r})=>'<button class="activity-row" data-action="detail" data-kind="'+kind+'" data-id="'+esc(r.id)+'"><span class="activity-icon activity-'+kind+'">'+ic(icon)+'</span><div><strong>'+esc(title)+'</strong><small>'+esc(sub||"")+'</small></div><time>'+esc(shortDate(r.date||r.created||r.sent_date))+'</time></button>').join("")+'</div>':empty("No activity yet","Your recorded calls, enquiries and follow-ups will appear here.")
 }
 function threadPeople(){
- const ns=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact)].filter(Boolean));
- return [...ns].map(name=>{const p=person(name),messages=sortRecent(matching("conversations",name)),calls=sortRecent(matching("calls",name)),last=sortRecent([...messages,...calls])[0],lead=d("leads").find(r=>r.name===name);return {name,p,messages,calls,last,lead}}).filter(t=>!threadQuery||[t.name,t.p.email,t.p.phone,t.p.tags,t.lead?.tags,...t.messages.map(r=>r.message),...t.calls.map(r=>r.notes)].some(v=>String(v||"").toLowerCase().includes(threadQuery.toLowerCase()))).filter(t=>threadChannel==="All"||threadChannel==="Follow-up"&&((t.lead?.next_followup)||(t.calls.some(c=>c.next_followup))||matching("tasks",t.name).some(x=>!doneTask(x)))||threadChannel==="Calls"&&t.calls.length>0||t.messages.some(r=>r.channel===threadChannel)).sort((a,b)=>{const result=chron(b.last||{}).localeCompare(chron(a.last||{}));return (threadSort==="Oldest"?-result:result)||a.name.localeCompare(b.name)})
+ const ns=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim())].filter(Boolean));
+ return [...ns].map(name=>{const p=person(name),messages=sortRecent(matching("conversations",name)),calls=sortRecent(matching("calls",name)),last=sortRecent([...messages,...calls])[0],lead=d("leads").find(r=>r.name===name);return {name,p,messages,calls,last,lead,drafts:contactBrowserDrafts(name)}}).filter(t=>!threadQuery||[t.name,t.p.email,t.p.phone,t.p.tags,t.lead?.tags,...t.messages.map(r=>r.message),...t.calls.map(r=>r.notes)].some(v=>String(v||"").toLowerCase().includes(threadQuery.toLowerCase()))).filter(t=>threadChannel==="All"||threadChannel==="Follow-up"&&((t.lead?.next_followup)||(t.calls.some(c=>c.next_followup)||t.drafts.some(c=>c.followup_status==="Need follow-up"))||matching("tasks",t.name).some(x=>!doneTask(x)))||threadChannel==="Calls"&&(t.calls.length>0||t.drafts.length>0)||t.messages.some(r=>r.channel===threadChannel)).sort((a,b)=>{if(threadSort==="Newest"&&Boolean(a.drafts.length)!==Boolean(b.drafts.length))return Number(Boolean(b.drafts.length))-Number(Boolean(a.drafts.length));const result=chron(b.last||{}).localeCompare(chron(a.last||{}));return (threadSort==="Oldest"?-result:result)||a.name.localeCompare(b.name)})
 }
-function threadRow(t){let preview=t.last?.message||t.last?.notes||(t.last?.status?"Call · "+t.last.status:"No communications yet");return '<button class="thread-row '+(selectedThread===t.name?"selected":"")+'" data-action="select-thread" data-name="'+esc(t.name)+'">'+avatar(t.name)+'<div class="thread-text"><strong>'+esc(t.name)+'</strong><small>'+esc(preview)+'</small></div><div class="thread-time"><span>'+esc(t.last?stamp(t.last):"")+'</span>'+(t.last?ic(t.last.channel?"message":"phone"):"")+'</div></button>'}
+function threadRow(t){let preview=t.drafts?.length?(t.drafts.some(x=>x===activeBrowserDraft)?"Call in progress · Draft":"Call outcome pending"):t.last?.message||t.last?.notes||(t.last?.status?"Call · "+t.last.status:"No communications yet");return '<button class="thread-row '+(selectedThread===t.name?"selected":"")+'" data-action="select-thread" data-name="'+esc(t.name)+'">'+avatar(t.name)+'<div class="thread-text"><strong>'+esc(t.name)+'</strong><small>'+esc(preview)+'</small></div><div class="thread-time"><span>'+esc(t.last?stamp(t.last):"")+'</span>'+(t.last?ic(t.last.channel?"message":"phone"):"")+'</div></button>'}
 function threadList(){
  let threads=threadPeople();return threads.length?threads.map(threadRow).join(""):empty("No conversations found","Add a contact or start a conversation.")
 }
@@ -389,7 +389,7 @@ function timelineCard(t,entry){
  const iconAvatar=outbound?'<span class="firm-avatar" title="Firm">'+ic("scales")+'</span>':avatar(t.name);
  if(kind==="calls"){
   const note=String(r.notes||"").replace(/^Browser call duration:\s*\d+:\d{2}(?::\d{2})?\.\s*/i,"");
-  return '<article class="timeline-row timeline-call '+direction+'">'+(outbound?"":iconAvatar)+'<div class="timeline-card call-event"><div class="timeline-card-head"><span class="event-icon call-event-icon">'+ic("phone")+'</span><div><strong>'+esc((r.direction||"Call")+" call")+'</strong><small>'+esc(r.phone||"Phone call")+'</small></div>'+pill(r.status)+'</div><div class="call-summary"><span>'+ic("clock")+' Duration <strong>'+esc(timelineCallDuration(r))+'</strong></span>'+(r.followup_status?'<span class="call-followup-decision">'+ic("tasks")+' '+pill(r.followup_status)+'</span>':"")+(r.next_followup?'<span>'+ic("calendar")+' Callback '+esc(fmtDate(r.next_followup))+'</span>':"")+'</div>'+(note?'<div class="timeline-body">'+esc(note)+'</div>':"")+timelineMeta(entry)+'</div>'+(outbound?iconAvatar:"")+'</article>'
+  return '<article class="timeline-row timeline-call '+direction+'">'+(outbound?"":iconAvatar)+'<div class="timeline-card call-event"><div class="timeline-card-head"><span class="event-icon call-event-icon">'+ic("phone")+'</span><div><strong>'+esc((r.direction||"Call")+" call")+'</strong><small>'+esc(r.phone||"Phone call")+'</small></div>'+pill(r.status)+'</div><div class="call-summary"><span>'+ic("clock")+' Duration <strong>'+esc(timelineCallDuration(r))+'</strong></span>'+(r.followup_status?'<span class="call-followup-decision">'+ic("tasks")+' '+pill(r.followup_status)+'</span>':"")+(r.next_followup?'<span>'+ic("calendar")+' Callback '+esc(fmtDate(r.next_followup))+'</span>':"")+'</div>'+(note?'<div class="timeline-body">'+esc(note)+'</div>':"")+'<div class="call-record-edit"><button type="button" class="link-btn" data-action="edit" data-kind="calls" data-id="'+esc(r.id)+'">'+ic("edit")+' Edit outcome</button></div>'+timelineMeta(entry)+'</div>'+(outbound?iconAvatar:"")+'</article>'
  }
  if(noteRecord(r)){
   return '<article class="timeline-row outbound timeline-note"><div class="timeline-card note-event"><div class="timeline-card-head"><span class="event-icon note-event-icon">'+ic("note")+'</span><div><strong>Internal note</strong><small>Private workspace annotation</small></div></div><div class="timeline-body">'+esc(r.message)+'</div>'+timelineMeta(entry)+'</div><span class="firm-avatar" title="Firm">'+ic("scales")+'</span></article>'
@@ -413,7 +413,8 @@ function threadComposer(t){
 }
 function threadPanel(t){
  if(!t)return '<section class="card thread-panel unified-thread thread-empty">'+threadHeader(null)+'<div class="thread-empty-main">'+empty("Select a conversation","Choose a contact or add a new one.")+'</div></section>';
- return '<section class="card thread-panel unified-thread">'+threadHeader(t)+'<div class="thread-scroll unified-timeline" id="thread-scroll" aria-label="Conversation history">'+threadTimeline(t)+'</div>'+threadComposer(t)+'</section>'
+ const noHistory=timelineItems(t).length===0,hasDraft=contactBrowserDrafts(t.name).length>0;
+ return '<section class="card thread-panel unified-thread">'+threadHeader(t)+'<div class="thread-scroll unified-timeline" id="thread-scroll" aria-label="Conversation history"><div id="thread-history-content" data-empty="'+noHistory+'" '+(noHistory&&hasDraft?"hidden":"")+' >'+threadTimeline(t)+'</div><div id="thread-browser-drafts">'+browserDraftCardList(t.name)+'</div></div>'+threadComposer(t)+'</section>'
 }
 function contactTagList(p,lead){
  const value=Object.hasOwn(p,"tags")?p.tags:lead?.tags;
@@ -438,7 +439,7 @@ function editThreadTags(kind,id){
  $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("records/"+kind+"/"+id,"PUT",{tags:formObject(e.target).tags});await refresh();closeOverlay();render();toast("Tags saved")}catch(err){errorMessage(err.message);setBusy(false)}})
 }
 function conversationsPage(){
- const threads=threadPeople(),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
+ const threads=threadPeople(),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
  return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
@@ -700,7 +701,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.2");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.3");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -737,33 +738,66 @@ function phoneToolbarState(snap){
 }
 function updatePhoneTimers(){
  const snap=phoneSnapshot(),display=phoneToolbarState(snap),clock=callClock(snap.call?.duration);
- $$("#browser-call-timer").forEach(el=>{el.textContent=clock});
+ if(activeBrowserDraft&&snap.active&&activeBrowserDraft.key===browserLiveKey(snap.call))activeBrowserDraft.call={...snap.call};
+ $("#browser-call-timer").forEach(el=>{el.textContent=clock});
  $$("[data-phone-call-clock]").forEach(el=>{el.textContent=display.clock});
+ $$("[data-live-draft-clock]").forEach(el=>{el.textContent=clock});
 }
 function browserCallKey(c){return c&&c.endedAt!=null?[c.startedAt,c.endedAt,c.direction,c.number||""].join("|"):""}
+function browserLiveKey(c){return c&&c.startedAt!=null?["live",c.startedAt,c.direction,c.number||""].join("|"):""}
+function newBrowserDraft(key,c){return {key,call:{...c},contact:c.contact||c.number||"",phone:c.number||"",status:"",followup_status:"",next_followup:"",notes:""}}
+function syncActiveBrowserDraft(snap){
+ const c=snap?.call,key=browserLiveKey(c);if(!state||!snap?.active||!key)return null;
+ if(!activeBrowserDraft||activeBrowserDraft.key!==key)activeBrowserDraft=newBrowserDraft(key,c);
+ else activeBrowserDraft.call={...c};return activeBrowserDraft
+}
+function allBrowserDrafts(){return [...(activeBrowserDraft?[activeBrowserDraft]:[]),...pendingBrowserCalls]}
+function contactBrowserDrafts(name){return allBrowserDrafts().filter(draft=>String(draft.contact||"").trim()===name)}
+function browserDraftCardList(name){
+ return contactBrowserDrafts(name).map(draft=>{const live=draft===activeBrowserDraft,c=draft.call;return '<article class="timeline-row timeline-call '+(c.direction==="Inbound"?"inbound":"outbound")+'"><div class="timeline-card call-event browser-draft-event"><div class="timeline-card-head"><span class="event-icon call-event-icon">'+ic("phone")+'</span><div><strong>'+esc(live?(c.state==="incoming"?"Incoming call":"Call in progress"):"Call ended")+'</strong><small>'+esc(c.direction||"Call")+' · Unsaved draft</small></div>'+(draft.status?pill(draft.status):'<span class="pill gold">Draft</span>')+'</div><div class="call-summary"><span>'+ic("clock")+' Duration <strong '+(live?"data-live-draft-clock":"")+'>'+esc(callClock(c.duration))+'</strong></span>'+(draft.followup_status?'<span>'+pill(draft.followup_status)+'</span>':"")+(draft.followup_status==="Need follow-up"&&draft.next_followup?'<span>'+ic("calendar")+' Callback '+esc(fmtDate(draft.next_followup))+'</span>':"")+'</div>'+(draft.notes?'<div class="timeline-body">'+esc(draft.notes)+'</div>':"")+'<div class="draft-event-footer"><span>Not saved yet</span><button type="button" class="link-btn" data-action="phone-draft-open" data-key="'+esc(draft.key)+'">'+ic("edit")+' Edit draft</button></div></div></article>'}).join("")
+}
+function refreshConversationDraftPreview(updateInbox=false){
+ if(!state||page!=="conversations")return;
+ const draft=allBrowserDrafts().find(x=>String(x.contact||"").trim());
+ if(!selectedThread&&draft&&!busy){selectedThread=String(draft.contact).trim();threadMobileOpen=true;renderView();return}
+ const node=$("#thread-browser-drafts"),history=$("#thread-history-content"),scroll=$("#thread-scroll"),hasDraft=contactBrowserDrafts(selectedThread).length>0;
+ const nearBottom=scroll&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
+ if(node)node.innerHTML=browserDraftCardList(selectedThread);if(history?.dataset?.empty==="true")history.hidden=hasDraft;
+ if(nearBottom&&scroll)scroll.scrollTop=scroll.scrollHeight;
+ if(updateInbox){const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const count=$(".thread-filter-row span");if(count)count.textContent=threadPeople().length+" contacts"}
+}
+function openBrowserDraft(key){
+ if(!state||busy)return;
+ const match=allBrowserDrafts().find(x=>x.key===key);if(!match)return;
+ if(match!==activeBrowserDraft){if(phoneSnapshot().active){toast("Finish the current call before editing an earlier outcome.");return}pendingBrowserCalls=[match,...pendingBrowserCalls.filter(x=>x!==match)]}
+ dialPanelOpen=true;dialMinimized=false;syncDialer();
+}
 function captureBrowserOutcome(snap){
  const c=snap?.call,key=browserCallKey(c);
  if(!state||!key||snap.active||c.state!=="ended"||capturedBrowserCalls.has(key))return false;
  capturedBrowserCalls.add(key);
- pendingBrowserCalls.push({key,call:{...c},contact:c.contact||c.number||"",phone:c.number||"",status:"",followup_status:"",next_followup:"",notes:""});
+ const prior=activeBrowserDraft?.key===browserLiveKey(c)?activeBrowserDraft:null;
+ pendingBrowserCalls.push(prior?{...prior,key,call:{...c}}:newBrowserDraft(key,c));
+ if(prior)activeBrowserDraft=null;
  dialPanelOpen=true;dialMinimized=false;return true
 }
 function browserOutcomeSuggestion(c){return c.answeredAt!=null?"Answered":c.direction==="Inbound"?"Missed":"No answer"}
-function browserOutcomeCard(draft){
+function browserOutcomeCard(draft,live=false){
  const c=draft.call,options=CALL_OUTCOMES.map(status=>'<label class="outcome-choice"><input type="radio" name="status" value="'+esc(status)+'" '+(draft.status===status?"checked":"")+' required><span>'+esc(status)+'</span></label>').join("");
  const actions=CALL_FOLLOWUP.map(value=>'<label class="outcome-choice followup-choice"><input type="radio" name="followup_status" value="'+esc(value)+'" '+(draft.followup_status===value?"checked":"")+' required><span>'+esc(value)+'</span></label>').join("");
- return '<form id="browser-outcome-form" class="browser-outcome-form" data-key="'+esc(draft.key)+'"><div class="outcome-summary"><span class="outcome-summary-icon">'+ic("check")+'</span><div><strong>Call ended</strong><small>'+esc(c.direction||"Call")+(pendingBrowserCalls.length>1?" · "+pendingBrowserCalls.length+" pending":"")+'</small></div><span class="outcome-duration">'+esc(callClock(c.duration))+'</span></div><div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">Suggested: '+esc(browserOutcomeSuggestion(c))+' · Confirm the actual result.</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea></div><div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div></form>'
+ const summary='<div class="outcome-summary"><span class="outcome-summary-icon">'+ic("check")+'</span><div><strong>Call ended</strong><small>'+esc(c.direction||"Call")+(pendingBrowserCalls.length>1?" · "+pendingBrowserCalls.length+" pending":"")+'</small></div><span class="outcome-duration">'+esc(callClock(c.duration))+'</span></div>';
+ return '<form id="browser-outcome-form" class="browser-outcome-form" data-mode="'+(live?"live":"ended")+'" data-key="'+esc(draft.key)+'">'+(live?'<div class="live-outcome-heading"><strong>Call details</strong><span class="pill gold">Draft</span></div>':summary)+'<div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">'+(live?"Choose a provisional outcome; you can change it after the call.":"Suggested: "+esc(browserOutcomeSuggestion(c))+" · Confirm the actual result.")+'</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea></div>'+(live?'<div class="live-outcome-note">'+ic("info")+' Draft updates appear in Conversations. Review and save after the call.</div>':'<div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div>')+'</form>'
 }
 function updateBrowserOutcomeDraft(target){
  const form=target?.closest?.("#browser-outcome-form");if(!form)return false;
- const draft=pendingBrowserCalls.find(x=>x.key===form.dataset.key);if(!draft||browserOutcomeSaving)return true;
+ const draft=allBrowserDrafts().find(x=>x.key===form.dataset.key);if(!draft||browserOutcomeSaving&&draft!==activeBrowserDraft)return true;
  const name=target.name,value=target.value;
  if(["contact","phone","notes","next_followup"].includes(name))draft[name]=value;
  if(name==="status"&&CALL_OUTCOMES.includes(value))draft.status=value;
  if(name==="followup_status"&&CALL_FOLLOWUP.includes(value))draft.followup_status=value;
  const step=$("#outcome-followup-step",form),callback=$("#outcome-callback",form),save=$('button[type="submit"]',form);
  if(step)step.hidden=!draft.status;if(callback)callback.hidden=draft.followup_status!=="Need follow-up";
- if(save)save.disabled=!draft.status||!draft.followup_status;return true
+ if(save)save.disabled=!draft.status||!draft.followup_status;refreshConversationDraftPreview(name==="contact"||name==="status"||name==="followup_status");return true
 }
 function browserOutcomePayload(draft){
  const c=draft.call,started=new Date(Number(c.startedAt)||Date.now()),contact=String(draft.contact||"").trim();
@@ -775,7 +809,7 @@ function browserOutcomePayload(draft){
  return {contact,phone:String(draft.phone||"").trim(),direction:c.direction==="Inbound"?"Inbound":"Outbound",status:draft.status,followup_status:draft.followup_status,date:date.year+"-"+date.month+"-"+date.day,time,duration:Math.ceil(Math.max(0,Number(c.duration)||0)/60),next_followup:draft.followup_status==="Need follow-up"?draft.next_followup||"":"",notes};
 }
 async function saveBrowserOutcome(form){
- if(!state||busy||browserOutcomeSaving)return;
+ if(!state||busy||browserOutcomeSaving||form.dataset.mode==="live")return;
  const draft=pendingBrowserCalls.find(x=>x.key===form.dataset.key);if(!draft)return;
  const values=formObject(form);for(const k of ["contact","phone","notes","status","followup_status","next_followup"])if(Object.hasOwn(values,k))draft[k]=values[k];
  let payload;try{payload=browserOutcomePayload(draft)}catch(err){toast(err.message,true);return}
@@ -820,8 +854,8 @@ function refreshPhoneUI(){
  if(!state)return;
  const snap=phoneSnapshot();
  if(snap.call?.state==="incoming"){dialPanelOpen=true;dialMinimized=false}
- captureBrowserOutcome(snap);
- syncDialer();
+ const previousDraft=activeBrowserDraft?.key||"";if(snap.active)syncActiveBrowserDraft(snap);const ended=captureBrowserOutcome(snap);
+ syncDialer();refreshConversationDraftPreview(ended||previousDraft!==(activeBrowserDraft?.key||""));
  $$(".dial-controls").forEach(root=>{
   const c=$('[data-action="dial-call"]',root),label=$(".dial-caption",root);
   if(c){c.title=dialCaption(snap.phase);c.setAttribute("aria-label",c.title)}
@@ -835,7 +869,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.2"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.3"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -874,7 +908,7 @@ async function forgetPhoneDevice(){
  const uid=state.user.id;try{await (await phoneDeviceVault()).forgetPhone(uid);if(state?.user.id!==uid)return;phoneDeviceSaved=false;if(phoneAutoStatus!=="configured")phoneAutoStatus="device-forgotten";refreshPhoneUI();toast("Saved connection removed from this device.")}catch{toast("Could not remove the saved connection. Clear this site’s browser data.",true)}
 }
 function resetDialer(){
- pendingBrowserCalls=[];capturedBrowserCalls.clear();browserOutcomeSaving=false;
+ pendingBrowserCalls=[];activeBrowserDraft=null;capturedBrowserCalls.clear();browserOutcomeSaving=false;
  cancelPhoneRestore();phoneLoading=null;
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  dialPanelOpen=false;dialMinimized=false;dialLaunched=false;dialContact="";dialValue="";
@@ -937,13 +971,16 @@ function syncDialer(){
  const previous=$(".floating-dialer",dialPanel),entering=!previous||dialClosingTimer!==null;
  const focused=previous?.contains(document.activeElement)&&document.activeElement?.classList.contains("dial-contact-input")?document.activeElement:null;
  const caret=focused?[focused.selectionStart,focused.selectionEnd]:null;
+ const activeInput=previous?.contains(document.activeElement)&&document.activeElement?.closest?.("#browser-outcome-form")?document.activeElement:null;
+ const outcomeFocus=activeInput?.id?{id:activeInput.id,start:activeInput.selectionStart,end:activeInput.selectionEnd}:null;
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
- const snap=phoneSnapshot(),pending=!snap.active?pendingBrowserCalls[0]:null,label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
+ const snap=phoneSnapshot(),live=snap.active?syncActiveBrowserDraft(snap):null,pending=!snap.active?pendingBrowserCalls[0]:null,label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
  const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
- dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+(pending?browserOutcomeCard(pending):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+(pending?browserOutcomeCard(pending):live?phoneStatusBlock()+browserOutcomeCard(live,true):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
  positionFloatingDialer();
  if(caret&&!snap.active&&!dialMinimized){const input=$(".dial-contact-input",dialPanel);if(input){input.focus({preventScroll:true});input.setSelectionRange(...caret)}}
- if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
+ if(outcomeFocus&&!dialMinimized){const input=$("[id=\""+outcomeFocus.id+"\"]",dialPanel);if(input){input.focus({preventScroll:true});if(typeof input.setSelectionRange==="function"&&outcomeFocus.start!=null)input.setSelectionRange(outcomeFocus.start,outcomeFocus.end)}}
+ if(snap.active)$$(".dial-controls",dialPanel).forEach(root=>$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",root).forEach(el=>el.disabled=true))
 }
 function toggleGlobalDialer(){
  if(!state||busy)return;
@@ -1106,6 +1143,7 @@ document.addEventListener("click",async e=>{
  case "phone-answer":await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;
  case "phone-mute":phoneController?.toggleMute();break;
+ case "phone-draft-open":openBrowserDraft(el.dataset.key);break;
  case "browser-clear":case "phone-outcome-later":closeFloatingDialer();break;
  case "browser-log":captureBrowserOutcome(phoneSnapshot());dialPanelOpen=true;dialMinimized=false;syncDialer();break;
  case "dial-call":{if(phoneSnapshot().active)break;if(pendingBrowserCalls.length){dialPanelOpen=true;dialMinimized=false;syncDialer();toast("Save the previous call outcome first.");break}if(phoneSnapshot().phase==="reconnecting"){toast("Crazytel is reconnecting automatically. Please wait.");break}if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
