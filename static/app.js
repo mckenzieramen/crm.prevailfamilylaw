@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.9"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.0"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.9");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.0");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -573,7 +573,7 @@ function editThreadTags(kind,id){
 // The two desktop splitters resize only the current layout. No page re-render
 // or client-data writes are needed, so in-progress notes/forms are preserved.
 const CONVERSATION_SPLIT_KEY="prevail-crm-conversation-widths-v1";
-const CONVERSATION_SPLIT_SIZE=10,CONVERSATION_MIN_LEFT=180,CONVERSATION_MIN_CENTER=310,CONVERSATION_MIN_RIGHT=230;
+const CONVERSATION_SPLIT_SIZE=14,CONVERSATION_MIN_LEFT=180,CONVERSATION_MIN_CENTER=310,CONVERSATION_MIN_RIGHT=230;
 const CONVERSATION_MIN_WIDTH=CONVERSATION_MIN_LEFT+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT+2*CONVERSATION_SPLIT_SIZE;
 let conversationWidthPrefs=null,conversationResizeCleanup=null;
 function conversationSplitter(side){
@@ -614,7 +614,7 @@ function cleanupConversationResizers(){
 function bindConversationResizers(){
  cleanupConversationResizers();
  const grid=$(".unified-conversations .conversation-grid");if(!grid?.querySelectorAll)return;
- const handles=$("[data-conversation-split]",grid);if(handles.length!==2)return;
+ const handles=$$("[data-conversation-split]",grid);if(handles.length!==2)return;
  let current=null,active=null,observedWidth=-1,observer=null;
  const desktop=()=>typeof window.matchMedia==="function"?window.matchMedia("(min-width: 1051px)").matches:window.innerWidth>1050;
  function paint(widths){
@@ -628,7 +628,7 @@ function bindConversationResizers(){
  }
  function stopDrag(save){
   if(!active)return;
-  const drag=active;active=null;grid.classList.remove("is-resizing");
+  const drag=active;active=null;grid.classList.remove("is-resizing");drag.handle.classList?.remove("is-dragging");
   if(save&&current)rememberConversationWidths(current);else if(current&&drag.initial)paint(drag.initial);
   try{if(drag.handle.hasPointerCapture?.(drag.pointer))drag.handle.releasePointerCapture(drag.pointer)}catch{}
  }
@@ -647,14 +647,14 @@ function bindConversationResizers(){
    if(!current||active||e.button!==0||e.isPrimary===false)return;
    e.preventDefault();h.focus({preventScroll:true});
    active={handle:h,side,pointer:e.pointerId,x:e.clientX,initial:{...current}};
-   grid.classList.add("is-resizing");try{h.setPointerCapture(e.pointerId)}catch{}
+   grid.classList.add("is-resizing");h.classList?.add("is-dragging");try{h.setPointerCapture(e.pointerId)}catch{}
   });
   h.addEventListener("pointermove",e=>{
    if(!active||active.handle!==h||active.pointer!==e.pointerId)return;
    const delta=(e.clientX-active.x)*(side==="left"?1:-1);
    paint(resizeConversationWidth(grid.clientWidth,active.initial,side,active.initial[side]+delta))
   });
-  h.addEventListener("pointerup",e=>{if(active?.handle===h&&active.pointer===e.pointerId)stopDrag(true)});
+  h.addEventListener("pointerup",e=>{if(active?.handle===h&&active.pointer===e.pointerId){if(Number.isFinite(e.clientX)){const delta=(e.clientX-active.x)*(side==="left"?1:-1);paint(resizeConversationWidth(grid.clientWidth,active.initial,side,active.initial[side]+delta))}stopDrag(true)}});
   h.addEventListener("pointercancel",e=>{if(active?.handle===h&&active.pointer===e.pointerId)stopDrag(false)});
   h.addEventListener("lostpointercapture",e=>{if(active?.handle===h&&active.pointer===e.pointerId)stopDrag(true)});
   h.addEventListener("dblclick",e=>{
@@ -662,13 +662,14 @@ function bindConversationResizers(){
    paint(resizeConversationWidth(grid.clientWidth,current,side,ideal[side]));rememberConversationWidths(current)
   });
   h.addEventListener("keydown",e=>{
+   if(e.key==="Escape"&&active?.handle===h){e.preventDefault();e.stopPropagation();stopDrag(false);return}
    if(!current||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();e.stopPropagation();
    const direction=(e.key==="ArrowRight"?1:-1)*(side==="left"?1:-1),step=e.shiftKey?32:16;
    let target=e.key==="Home"?0:e.key==="End"?grid.clientWidth:current[side]+direction*step;
    paint(resizeConversationWidth(grid.clientWidth,current,side,target));rememberConversationWidths(current)
   })
  }
- const onResize=()=>{if(!grid.isConnected){cleanupConversationResizers();return}if(grid.clientWidth!==observedWidth||desktop()!==grid.classList.contains("conversation-resizable")&&grid.clientWidth>=CONVERSATION_MIN_WIDTH)fit()};
+ const onResize=()=>{if(!grid.isConnected){observer?.disconnect();return}if(grid.clientWidth!==observedWidth||desktop()!==grid.classList.contains("conversation-resizable")&&grid.clientWidth>=CONVERSATION_MIN_WIDTH)fit()};
  if(typeof ResizeObserver==="function"){observer=new ResizeObserver(onResize);observer.observe(grid)}
  window.addEventListener("resize",fit,{passive:true});
  conversationResizeCleanup=()=>{stopDrag(false);observer?.disconnect();window.removeEventListener?.("resize",fit)};
@@ -939,7 +940,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.9");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.0");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1108,7 +1109,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.9"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.0"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });

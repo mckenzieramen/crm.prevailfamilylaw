@@ -193,10 +193,10 @@ console.log("PASS: inline profile editing, explicit save/cancel, changed-field-o
  // Resizable columns: desktop splitters are visible only when the layout fits.
 assert.equal(run("fitConversationWidths(739,{})"),null);
 let widths=run("fitConversationWidths(1240,{})");
-assert.equal(widths.left+widths.center+widths.right,1220);
+assert.equal(widths.left+widths.center+widths.right,1212);
 assert.ok(widths.left>=180&&widths.right>=230&&widths.center>=310);
 let squeezed=run("fitConversationWidths(850,{left:600,right:650})");
-assert.equal(squeezed.left+squeezed.center+squeezed.right,830);
+assert.equal(squeezed.left+squeezed.center+squeezed.right,822);
 assert.ok(squeezed.left>=180&&squeezed.right>=230&&squeezed.center>=310);
 c.widths=widths;let changed=run('resizeConversationWidth(1240,widths,"left",widths.left+90)');
 assert.equal(changed.left,widths.left+90);assert.equal(changed.right,widths.right);assert.equal(changed.center,widths.center-90);
@@ -228,6 +228,8 @@ splitRight.listeners.keydown({key:"ArrowLeft",shiftKey:false,preventDefault(){},
 splitGrid.clientWidth=850;resizeListeners.resize();assert.ok(Number(splitLeft.attributes["aria-valuenow"])>=180);assert.ok(Number(splitRight.attributes["aria-valuenow"])>=230);
 splitGrid.clientWidth=650;resizeListeners.resize();assert.ok(gridClasses.has("conversation-compact"));assert.equal(splitLeft.tabIndex,-1);assert.ok(!gridClasses.has("conversation-resizable"));
 splitGrid.clientWidth=1240;resizeListeners.resize();assert.equal(gridStyles["--inbox-width"],"335px");assert.equal(gridStyles["--contact-width"],"381px");
-splitRight.listeners.dblclick({preventDefault(){}});assert.equal(gridStyles["--inbox-width"],"335px");assert.equal(gridStyles["--contact-width"],"311px");
+splitRight.listeners.dblclick({preventDefault(){}});assert.equal(gridStyles["--inbox-width"],"335px");assert.equal(gridStyles["--contact-width"],"309px");
+splitLeft.listeners.pointerdown(down(300,3));splitLeft.listeners.pointerup({pointerId:3,clientX:320});assert.equal(gridStyles["--inbox-width"],"355px");
+splitLeft.listeners.pointerdown(down(320,4));splitLeft.listeners.pointermove({pointerId:4,clientX:340});splitLeft.listeners.keydown({key:"Escape",preventDefault(){},stopPropagation(){}});assert.equal(gridStyles["--inbox-width"],"355px");
 run("cleanupConversationResizers()");assert.equal(resizeListeners.resize,undefined);document.querySelector=oldSelector;
 console.log("PASS: real pointer-drag handlers, cancel, keyboard adjustment, double-click reset, viewport clamp and saved restoration");
