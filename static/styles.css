@@ -904,3 +904,64 @@ tbody tr:hover{background:#f7f9fc}
 .directory-history{display:flex;flex-direction:column}.directory-history .activity-row{width:100%;text-align:left;border-bottom:1px solid #edf0f3;gap:9px}.directory-history .activity-row time{white-space:nowrap;font-size:11px}.directory-history .activity-row>svg{width:14px;height:14px;flex-shrink:0;color:#7f8a98}.directory-history-count{font-size:11px;font-weight:600;color:#788395;margin-left:5px}
 .contact-directory-drawer .drawer-footer .dialog-footer-actions{flex-wrap:wrap}
 @media(max-width:570px){.contact-directory-drawer .drawer-body{padding:15px}.directory-profile-context{grid-template-columns:repeat(2,minmax(0,1fr))}.contact-directory-drawer .drawer-footer{padding:12px}.directory-profile-actions .btn{min-width:0}}
+
+/* Non-modal Contacts split view. Reserve exactly the width of the dock. */
+:root{--contact-dock-width:clamp(365px,32vw,495px);--contact-dock-top:64px;--contact-dock-duration:230ms}
+.view-contacts{min-width:0;margin-right:0;transition:margin-right var(--contact-dock-duration) cubic-bezier(.22,.8,.24,1)}
+body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts{margin-right:var(--contact-dock-width)}
+#overlay .overlay.directory-dock{position:fixed;inset:var(--contact-dock-top) 0 0 auto;width:var(--contact-dock-width);height:auto;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0;display:flex;align-items:stretch;justify-content:stretch;z-index:54;animation:directory-dock-enter var(--contact-dock-duration) cubic-bezier(.22,.8,.24,1) both;pointer-events:none}
+#overlay .directory-dock .contact-directory-drawer{width:100%;max-width:none;height:100%;border:1px solid #e0e5eb;border-right:0;border-bottom:0;border-radius:14px 0 0 0;box-shadow:-7px 0 22px #1826380c;pointer-events:auto;animation:none;background:#fff}
+#overlay .directory-dock.is-closing{animation:directory-dock-exit var(--contact-dock-duration) cubic-bezier(.22,.8,.24,1) both}
+#overlay .directory-dock.is-closing .drawer{pointer-events:none}
+@keyframes directory-dock-enter{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@keyframes directory-dock-exit{from{transform:translateX(0)}to{transform:translateX(100%)}}
+.directory-dock .drawer-header{padding:13px 17px;gap:10px}
+.directory-dock .drawer-header h2{font-size:17px}.directory-dock .drawer-body{padding:16px;overflow-y:auto}
+.directory-dock .drawer-footer{padding:10px 14px;gap:8px}
+.directory-dock .drawer-footer .btn{min-height:35px;padding:7px 11px}
+.directory-dock .directory-profile-hero{padding:12px}
+.directory-dock .directory-profile-hero h3{font-size:15px}
+.directory-dock .directory-profile-actions{gap:6px}
+.directory-dock .directory-profile-actions .btn{font-size:11px;min-width:0;padding:8px 6px}
+.directory-dock .dialog-form-section{min-width:0}
+.directory-dock .drawer-footer .dialog-footer-hint{font-size:10px}
+.directory-dock .drawer-footer .dialog-footer-actions{gap:6px;justify-content:flex-end}
+.contact-directory-row.is-selected{background:#fff4d7;box-shadow:inset 3px 0 #d8aa48}
+.contact-directory-row.is-selected:hover{background:#ffedc1}
+.directory-table-wrap{container-type:inline-size;min-width:0}
+.contact-directory-table{width:100%;min-width:0;table-layout:fixed}
+.contact-directory-table thead th{white-space:normal}
+.contact-directory-table td{overflow-wrap:anywhere}
+.directory-name strong,.directory-activity strong,.directory-email{white-space:normal;overflow-wrap:anywhere}
+.directory-name small,.directory-activity small{white-space:normal;overflow-wrap:anywhere}
+.directory-name strong,.directory-activity strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@container (max-width:850px){
+ .contact-directory-table td,.contact-directory-table th{padding:10px 8px;font-size:12px}
+ .contact-directory-table th:nth-child(1){width:22%}.contact-directory-table th:nth-child(2){width:16%}.contact-directory-table th:nth-child(3){width:22%}.contact-directory-table th:nth-child(4){width:11%}.contact-directory-table th:nth-child(5){width:17%}.contact-directory-table th:nth-child(6){width:12%}
+ .directory-name{gap:6px}.directory-name .avatar{width:27px;height:27px;font-size:10px}.directory-name strong,.directory-activity strong{font-size:12px}
+ .directory-activity{gap:5px}.directory-activity-icon{display:none}
+ .directory-note-cell{gap:3px}.directory-chevron{display:none}
+ .contact-directory-table .pill{font-size:10px;padding:4px 6px;white-space:normal}
+}
+@container (max-width:650px){
+ .contact-directory-table,.contact-directory-table tbody{display:block;width:100%}
+ .contact-directory-table thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .contact-directory-table .contact-directory-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 10px;gap:9px 14px;border-bottom:1px solid #e9edf1}
+ .contact-directory-table .contact-directory-row td{display:block;border:0;padding:0;min-width:0}
+ .contact-directory-table .contact-directory-row td:first-child{grid-column:1/-1}
+ .contact-directory-table .contact-directory-row td:not(:first-child)::before{content:attr(data-label);display:block;color:#7a8697;font-size:10px;font-weight:600;margin-bottom:3px}
+ .contact-directory-table .contact-directory-row td:last-child{grid-column:1/-1}
+ .contact-directory-table .directory-name .avatar{width:34px;height:34px;font-size:12px}
+ .contact-directory-table .directory-name strong{font-size:13px}
+ .contact-directory-table .directory-activity-icon{display:grid}
+ .contact-directory-table .directory-chevron{display:none}
+}
+@container(max-width:310px){.contact-directory-table .contact-directory-row{grid-template-columns:minmax(0,1fr)}}
+body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .toolbar{padding:11px}
+body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .toolbar-left{flex:1 1 240px;min-width:0}
+body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .filterbox{min-width:0;max-width:100%}
+body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .filterbox input{min-width:0;width:100%}
+body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{flex-wrap:wrap}
+@media(max-width:1050px) and (min-width:721px){:root{--contact-dock-width:clamp(335px,38vw,410px)}.directory-dock .drawer-footer .dialog-footer-hint{display:none}}
+@media(max-width:720px){:root{--contact-dock-width:100%;--contact-dock-top:58px}body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts{margin-right:0}#overlay .directory-dock .contact-directory-drawer{border-radius:0;box-shadow:none}}
+@media(prefers-reduced-motion:reduce){.view-contacts{transition:none}#overlay .overlay.directory-dock{animation:none}#overlay .directory-dock.is-closing{visibility:hidden}}

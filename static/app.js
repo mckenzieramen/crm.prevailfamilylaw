@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.2"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.3"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.2");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.3");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -109,20 +109,40 @@ function setBusy(value){
   else{el.disabled=false;if(el.dataset.saveLabel){el.innerHTML=el.dataset.saveLabel;delete el.dataset.saveLabel}}
  });
 }
-function closeOverlay(){
- const focus=dialogFocus;dialogFocus=null;overlay.innerHTML="";busy=false;document.body.style.overflow="";
+function directoryDock(){return $(".directory-dock:not(.is-closing)",overlay)}
+function directoryDockId(){return directoryDock()?.dataset.contactId||""}
+function discardDirectoryDock(){
+ if(!directoryDock())return true;
+ return !busy&&($("#dialog-form",overlay)?.dataset.dirty!=="true"||confirm("Discard your unsaved contact changes?"))
+}
+function syncDirectorySelection(){
+ const selected=directoryDockId();
+ $$(".contact-directory-row").forEach(row=>{
+  const active=!!selected&&row.dataset.id===selected;
+  row.classList.toggle("is-selected",active);
+  row.querySelector(".directory-name")?.setAttribute("aria-expanded",String(active))
+ });
+}
+function closeOverlay(animate=false){
+ const focus=dialogFocus,dock=directoryDock();dialogFocus=null;busy=false;document.body.style.overflow="";
+ if(animate&&dock){
+  dock.classList.add("is-closing");dock.setAttribute("aria-hidden","true");dock.inert=true;
+  setTimeout(()=>{if(dock.parentNode===overlay&&dock.classList.contains("is-closing"))dock.remove()},240);
+ }else overlay.innerHTML="";
+ syncDirectorySelection();
  if(focus?.isConnected&&typeof focus.focus==="function")focus.focus({preventScroll:true})
 }
-function dismissOverlay(){
+function dismissOverlay(animate=false){
  if(busy)return;
  const form=$("#dialog-form",overlay);if(form?.dataset.dirty==="true"&&!confirm("Discard your unsaved changes?"))return;
- closeOverlay()
+ closeOverlay(animate)
 }
-function openOverlay(title,sub,body,footer="",form=false,modal=false,dialogIcon="clipboard"){
- if(!overlay.innerHTML)dialogFocus=document.activeElement;
+function openOverlay(title,sub,body,footer="",form=false,modal=false,dialogIcon="clipboard",dock=false){
+ if(!overlay.innerHTML||$(".directory-dock.is-closing",overlay)||dock&&directoryDock())dialogFocus=document.activeElement;
  const wide=modal==="record",box=modal?"div":"aside",cls=modal?"modal "+(wide?"record-modal":"compact-modal"):"drawer";
- overlay.innerHTML='<div class="overlay" data-backdrop="true"><'+box+' class="'+cls+'" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><header class="drawer-header"><span class="dialog-heading-icon">'+ic(dialogIcon)+'</span><div class="dialog-heading"><h2>'+esc(title)+'</h2>'+(sub?'<p>'+esc(sub)+'</p>':"")+'</div><button type="button" class="icon-btn dialog-close" data-action="close" title="Close" aria-label="Close dialog">'+ic("close")+'</button></header>'+(form?'<form id="dialog-form">':"")+'<div class="drawer-body"><div class="alert" role="alert"></div>'+body+'</div>'+(footer?'<footer class="drawer-footer">'+(form?'<span class="dialog-footer-hint">* Required fields</span>':"")+'<div class="dialog-footer-actions">'+footer+'</div></footer>':"")+(form?'</form>':"")+'</'+box+'></div>';
- document.body.style.overflow="hidden";setTimeout(()=>{const input=$("input:not([type=hidden]),textarea,select",overlay)||$(".dialog-close",overlay);if(input&&typeof input.focus==="function")input.focus()},50)
+ overlay.innerHTML='<div class="overlay'+(dock?' directory-dock':'')+'" '+(dock?'':'data-backdrop="true"')+'><'+box+' class="'+cls+'" '+(dock?'role="complementary"':'role="dialog" aria-modal="true"')+' aria-label="'+esc(title)+'"><header class="drawer-header"><span class="dialog-heading-icon">'+ic(dialogIcon)+'</span><div class="dialog-heading"><h2>'+esc(title)+'</h2>'+(sub?'<p>'+esc(sub)+'</p>':"")+'</div><button type="button" class="icon-btn dialog-close" data-action="close" title="Close" aria-label="Close dialog">'+ic("close")+'</button></header>'+(form?'<form id="dialog-form">':"")+'<div class="drawer-body"><div class="alert" role="alert"></div>'+body+'</div>'+(footer?'<footer class="drawer-footer">'+(form?'<span class="dialog-footer-hint">* Required fields</span>':"")+'<div class="dialog-footer-actions">'+footer+'</div></footer>':"")+(form?'</form>':"")+'</'+box+'></div>';
+ document.body.style.overflow=dock?"":"hidden";if(!dock)syncDirectorySelection();const opened=overlay.firstElementChild;
+ setTimeout(()=>{if(overlay.firstElementChild!==opened||opened?.classList?.contains("is-closing"))return;const input=dock?$(".dialog-close",overlay):$("input:not([type=hidden]),textarea,select",overlay)||$(".dialog-close",overlay);if(input&&typeof input.focus==="function")input.focus({preventScroll:true})},50)
 }
 const cancel=()=>button("Cancel","close","","");
 const submit=(label="Save record")=>'<button class="btn primary" type="submit">'+ic("check")+esc(label)+'</button>';
@@ -221,10 +241,10 @@ function contactDirectoryTable(){
  const rows=filtered("contacts"),count=rows.length,pg=Math.max(0,Math.min(pages.contacts||0,Math.ceil(count/10)-1));pages.contacts=pg;
  const headers=["Name","Phone number","Email","Status","Last activity","Notes"];
  const contents=rows.slice(pg*10,pg*10+10).map(r=>{
-  const activity=contactDirectoryActivity(r.name)[0],notes=String(r.notes||"").trim();
+  const activity=contactDirectoryActivity(r.name)[0],notes=String(r.notes||"").trim(),selected=directoryDockId()===String(r.id);
   const attr='data-action="contact-directory-open" data-kind="contacts" data-id="'+esc(r.id)+'"';
   const note=notes?'<span class="directory-note" title="'+esc(notes)+'">'+esc(notes)+'</span>':'<span class="directory-muted">—</span>';
-  return '<tr class="contact-directory-row" '+attr+'><td><button type="button" class="directory-name" '+attr+' aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(r.type||"Contact")+'</small></span></button></td><td class="directory-phone">'+esc(r.phone||"—")+'</td><td><span class="directory-email">'+esc(r.email||"—")+'</span></td><td>'+directoryStatus(r)+'</td><td>'+(activity?'<div class="directory-activity"><span class="directory-activity-icon">'+ic(activity.icon)+'</span><span><strong>'+esc(activity.label)+'</strong><small>'+esc(directoryActivityDate(activity))+'</small></span></div>':'<span class="directory-muted">No activity yet</span>')+'</td><td><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
+  return '<tr class="contact-directory-row'+(selected?' is-selected':'')+'" '+attr+'><td data-label="Name"><button type="button" class="directory-name" '+attr+' aria-expanded="'+selected+'" aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(r.type||"Contact")+'</small></span></button></td><td class="directory-phone" data-label="Phone number">'+esc(r.phone||"—")+'</td><td data-label="Email"><span class="directory-email">'+esc(r.email||"—")+'</span></td><td data-label="Status">'+directoryStatus(r)+'</td><td data-label="Last activity">'+(activity?'<div class="directory-activity"><span class="directory-activity-icon">'+ic(activity.icon)+'</span><span><strong>'+esc(activity.label)+'</strong><small>'+esc(directoryActivityDate(activity))+'</small></span></div>':'<span class="directory-muted">No activity yet</span>')+'</td><td data-label="Notes"><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
  }).join("");
  return '<div class="table-wrap directory-table-wrap">'+(count?'<table class="contact-directory-table"><thead><tr>'+headers.map(x=>'<th scope="col">'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+contents+'</tbody></table>':empty("No matching contacts","Add a contact or change your filters."))+'</div><div class="table-footer"><span>'+(count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" contacts"):"0 contacts")+'</span><div class="pager"><button data-action="pager" data-kind="contacts" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="contacts" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
 }
@@ -238,8 +258,12 @@ function contactDirectoryProfileBody(r){
 }
 function openContactDirectoryProfile(id){
  const r=record("contacts",id);if(!r||busy)return;
- openOverlay("Contact details","",contactDirectoryProfileBody(r),(state.user.role==="Owner"?button("Delete","delete","trash","danger",'data-kind="contacts" data-id="'+esc(id)+'"'):"")+cancel()+submit("Save changes"),true,false,"users");
+ const dock=page==="contacts";
+ if(dock&&directoryDockId()===String(id))return;
+ if(!discardDirectoryDock())return;
+ openOverlay("Contact details","",contactDirectoryProfileBody(r),(state.user.role==="Owner"?button("Delete","delete","trash","danger",'data-kind="contacts" data-id="'+esc(id)+'"'):"")+cancel()+submit("Save changes"),true,false,"users",dock);
  $(".drawer",overlay)?.classList.add("contact-directory-drawer");
+ if(dock&&directoryDock()){directoryDock().dataset.contactId=String(id);syncDirectorySelection()}
  const form=$("#dialog-form",overlay);
  form.addEventListener("submit",async e=>{
   e.preventDefault();if(busy)return;const payload=formObject(form);payload.name=String(payload.name||"").trim();
@@ -249,7 +273,7 @@ function openContactDirectoryProfile(id){
   try{
    await api("records/contacts/"+id,"PUT",payload);
    if(payload.name!==r.name){if(selectedThread===r.name)selectedThread=payload.name;if(dialContact===r.name&&!phoneSnapshot().active)dialContact=payload.name;}
-   await refresh();closeOverlay();render();toast("Contact updated");
+   await refresh();closeOverlay(dock);render();toast("Contact updated");
   }catch(err){errorMessage(err.message);setBusy(false)}
  });
 }
@@ -1021,7 +1045,7 @@ function renderResults(kind){
 }
 function navigate(p){
  p=workspacePage(p);
- if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk())return;
+ if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk()||!discardDirectoryDock())return;
  
  if(page==="conversations"&&p!=="conversations"&&!discardIntakeWorkspace())return;
  page=p;closeOverlay();
@@ -1086,7 +1110,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.2");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.3");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1255,7 +1279,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.2"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.3"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -1474,6 +1498,10 @@ document.addEventListener("click",async e=>{
  handleDialerOutsideClick(e);
  const el=e.target.closest("[data-action]");if(!el){if(e.target.dataset.backdrop==="true")dismissOverlay();return}
  const {action,kind,id}=el.dataset;
+ if(directoryDock()&&!el.closest(".contact-directory-drawer")&&["new","edit","detail","related","search","account","help","notifications","logout","top-add-contact","top-new-conversation","phone-setup","global-dialer-toggle","dialer"].includes(action)){
+  if(!discardDirectoryDock())return;
+  closeOverlay();
+ }
  if(el.closest(".contact-directory-drawer")&&["detail","related","dial-from","contact-directory-conversation","delete"].includes(action)){
   e.preventDefault();if(busy)return;const f=$("#dialog-form",overlay);if(f?.dataset.dirty==="true"&&!confirm("Discard your unsaved contact changes?"))return;
   if(action==="dial-from")closeOverlay();
@@ -1504,7 +1532,7 @@ document.addEventListener("click",async e=>{
  case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
  case "mobile-open":$(".shell").classList.add("mobile-open");break;
  case "mobile-close":$(".shell").classList.remove("mobile-open");break;
- case "close":dismissOverlay();break;
+ case "close":dismissOverlay(true);break;
  case "new":editor(kind,null,{...(el.dataset.status?{status:el.dataset.status}:{}),...(el.dataset.date?{date:el.dataset.date}:{}),...(el.dataset.time?{time:el.dataset.time}:{})});break;
  case "edit":editor(kind,id);break;
  case "contact-directory-open":openContactDirectoryProfile(id);break;
@@ -1566,7 +1594,7 @@ document.addEventListener("input",e=>{if(updateBrowserOutcomeDraft(e.target)||up
 document.addEventListener("change",async e=>{if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
-document.addEventListener("keydown",e=>{if(dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay();else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
+document.addEventListener("keydown",e=>{if(dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
 document.addEventListener("dragstart",e=>{const c=e.target.closest(".lead-card");if(c){dragId=c.dataset.id;e.dataTransfer.setData("text/plain",dragId);e.dataTransfer.effectAllowed="move"}});
 document.addEventListener("dragover",e=>{const stage=e.target.closest(".stage");if(stage&&dragId){e.preventDefault();stage.classList.add("dragover")}});
 document.addEventListener("dragleave",e=>{const stage=e.target.closest(".stage");if(stage&&!stage.contains(e.relatedTarget))stage.classList.remove("dragover")});
@@ -1581,4 +1609,4 @@ window.addEventListener("online",()=>{phoneController?.networkChanged();if(state
 window.addEventListener("offline",()=>phoneController?.networkChanged());
 window.addEventListener("resize",positionFloatingDialer,{passive:true});
 window.addEventListener("scroll",positionFloatingDialer,{passive:true});
-window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active||pendingBrowserCalls.length||intakeWorkspace?.dirty){e.preventDefault();e.returnValue=""}});
+window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active||pendingBrowserCalls.length||intakeWorkspace?.dirty||directoryDock()&&$("#dialog-form",overlay)?.dataset.dirty==="true"){e.preventDefault();e.returnValue=""}});

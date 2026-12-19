@@ -23,3 +23,29 @@ for(const key of ["name","email","phone","status","type","service","tags","notes
 assert.match(drawer,/contact-directory-conversation/);assert.match(drawer,/Activity history/);assert.match(drawer,/data-id="call-1"/);assert.match(drawer,/data-id="m"/);assert.match(drawer,/data-id="t"/);
 assert.match(drawer,/selected value="Pending"/);
 console.log("PASS: six-column contact directory, linked activity ordering, legacy status, status filter, notes search and escaping, editable profile and history");
+
+const css=fs.readFileSync(new URL("../static/styles.css",import.meta.url),"utf8");
+assert.match(css,/directory-dock:not\(\.is-closing\)\) \.view-contacts\{margin-right:var\(--contact-dock-width\)/);
+assert.match(css,/directory-dock\{[^}]+backdrop-filter:none/);
+assert.match(css,/@container \(max-width:650px\)/);
+assert.match(table,/data-label="Phone number"/);assert.match(table,/data-label="Email"/);assert.match(table,/data-label="Last activity"/);assert.match(table,/data-label="Notes"/);
+run('directoryDockId=()=>"a"');
+assert.match(run('contactDirectoryTable()'),/contact-directory-row is-selected/);
+assert.match(run('contactDirectoryTable()'),/aria-expanded="true"/);
+run('directoryDockId=()=>""');
+const overlayCode=app.slice(app.indexOf("function openOverlay("),app.indexOf("const cancel="));
+assert.match(overlayCode,/role="complementary"/);
+assert.match(overlayCode,/dock\?"":"hidden"/);
+console.log("PASS: responsive non-modal contact dock, selected row, compact responsive labels, no blur and reserved workspace width");
+
+c.dock={dataset:{contactId:"a"},classList:{contains:()=>false}};
+c.dirtyForm={dataset:{dirty:"true"}};
+c.confirm=()=>false;
+run('directoryDock=()=>dock;busy=false');
+c.document.querySelector=()=>panel;
+panel.querySelector=s=>s==="#dialog-form"?c.dirtyForm:null;
+assert.equal(run("discardDirectoryDock()"),false);
+c.confirm=()=>true;assert.equal(run("discardDirectoryDock()"),true);
+run("busy=true");assert.equal(run("discardDirectoryDock()"),false);
+run("busy=false");c.dirtyForm.dataset.dirty="false";c.confirm=()=>{throw Error("Unexpected confirmation")};assert.equal(run("discardDirectoryDock()"),true);
+console.log("PASS: dock guards unsaved edits, saving and clean contact switching");
