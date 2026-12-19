@@ -781,3 +781,22 @@ tbody tr:hover{background:#f7f9fc}
 .profile-unsaved{font-size:11px;color:#846522;font-weight:650}
 .profile-sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 @container contact-profile (min-width:520px){.inline-profile .profile-private-notes{grid-column:1/-1}}
+
+/* Conversation workspace splitters. The normal responsive stack is retained
+   when the container cannot fit all three panels. */
+.conversation-splitter{display:none}
+@media(min-width:1051px){
+ .unified-conversations .conversation-grid.conversation-resizable{grid-template-columns:var(--inbox-width,220px) 10px minmax(310px,1fr) 10px var(--contact-width,280px);gap:0;align-items:stretch;min-width:0}
+ .unified-conversations .conversation-resizable>.thread-list,.unified-conversations .conversation-resizable>.thread-panel,.unified-conversations .conversation-resizable>.thread-aside{min-width:0;grid-column:auto}
+ .conversation-resizable>.conversation-splitter{display:flex;position:relative;align-items:center;justify-content:center;min-width:0;cursor:col-resize;touch-action:none;outline:none;border-radius:5px;user-select:none;transition:background-color .16s ease}
+ .conversation-resizable>.conversation-splitter::before{content:"";position:absolute;inset:0 4px;border-radius:999px;background:#c8d0da;opacity:0;transition:opacity .15s}
+ .conversation-resizable>.conversation-splitter>span{width:3px;height:35px;border-radius:5px;background:#c4cdd6;transition:background .15s,transform .15s}
+ .conversation-resizable>.conversation-splitter:hover,.conversation-resizable>.conversation-splitter:focus-visible,.conversation-resizable.is-resizing>.conversation-splitter{background:#f1e6cb}
+ .conversation-resizable>.conversation-splitter:hover::before,.conversation-resizable>.conversation-splitter:focus-visible::before{opacity:.5}
+ .conversation-resizable>.conversation-splitter:hover>span,.conversation-resizable>.conversation-splitter:focus-visible>span,.conversation-resizable.is-resizing>.conversation-splitter>span{background:#b79243;transform:scaleX(1.15)}
+ .conversation-resizable>.conversation-splitter:focus-visible{box-shadow:inset 0 0 0 1px #ad873b}
+ .conversation-resizable.is-resizing,.conversation-resizable.is-resizing *{cursor:col-resize!important;user-select:none!important}
+ .unified-conversations .conversation-grid.conversation-compact{grid-template-columns:minmax(180px,.8fr) minmax(0,2fr);gap:10px}
+ .unified-conversations .conversation-compact>.thread-aside{grid-column:1/-1;height:auto;min-height:0;overflow:visible}
+}
+@media(prefers-reduced-motion:reduce){.conversation-splitter,.conversation-splitter::before,.conversation-splitter>span{transition:none!important}}

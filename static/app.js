@@ -73,7 +73,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.8"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.9"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -88,7 +88,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.8");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.9");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -542,7 +542,7 @@ async function saveInlineProfile(form){
  finally{busy=false;controls.forEach(el=>el.disabled=false)}
 }
 function threadDetails(t){
- if(!t)return '<aside class="thread-aside"><section class="card">'+empty("Contact details","Select a conversation to view a contact.")+'</section></aside>';
+ if(!t)return '<aside class="thread-aside" id="conversation-contact-details"><section class="card">'+empty("Contact details","Select a conversation to view a contact.")+'</section></aside>';
  const p=t.p,lead=t.lead,intake=sortRecent(matching("intakes",t.name))[0],appointments=matching("appointments",t.name),appt=appointments.filter(r=>["Scheduled","Confirmed"].includes(r.status)&&r.date>=today()).sort((a,b)=>(a.date+"T"+(a.time||"")).localeCompare(b.date+"T"+(b.time||"")))[0]||sortRecent(appointments)[0];
  const kind=d("contacts").includes(p)?"contacts":"leads",attr='data-name="'+esc(t.name)+'"',service='data-service="'+esc(p.service||lead?.service||"")+'"';
  const edit=p.id?"":button("Add contact","related","userAdd","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
@@ -561,7 +561,7 @@ function threadDetails(t){
  const assigned=lead?.assigned||"Unassigned";
  const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+(kind==="contacts"?input("type","Contact type","select",types,"required"):'<span class="profile-type">Lead</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(type)+'</span></div>';
  const notes=editable?'<details class="profile-private-notes" '+(Object.hasOwn(profileDraft(kind,p.id),"notes")?"open":"")+'><summary>'+ic("note")+' Private '+(kind==="leads"?"lead":"contact")+' notes '+ic("down")+'</summary>'+input("notes","Private notes","textarea")+'</details>':"";
- return '<aside class="thread-aside"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-body"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",intake?sel(intake,"intakes",["Not sent","Sent","Completed","Needs review"],"status"):button("Track intake","related","clipboard","small profile-progress-action",'data-kind="intakes" '+attr+' '+service))+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",leadInput("assigned","Assigned to",staff))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-body"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",intake?sel(intake,"intakes",["Not sent","Sent","Completed","Needs review"],"status"):button("Track intake","related","clipboard","small profile-progress-action",'data-kind="intakes" '+attr+' '+service))+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",leadInput("assigned","Assigned to",staff))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -570,11 +570,115 @@ function editThreadTags(kind,id){
  openOverlay("Contact tags",r.name,body,cancel()+submit("Save tags"),true,true,"tag");
  $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("records/"+kind+"/"+id,"PUT",{tags:formObject(e.target).tags});await refresh();closeOverlay();render();toast("Tags saved")}catch(err){errorMessage(err.message);setBusy(false)}})
 }
+// The two desktop splitters resize only the current layout. No page re-render
+// or client-data writes are needed, so in-progress notes/forms are preserved.
+const CONVERSATION_SPLIT_KEY="prevail-crm-conversation-widths-v1";
+const CONVERSATION_SPLIT_SIZE=10,CONVERSATION_MIN_LEFT=180,CONVERSATION_MIN_CENTER=310,CONVERSATION_MIN_RIGHT=230;
+const CONVERSATION_MIN_WIDTH=CONVERSATION_MIN_LEFT+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT+2*CONVERSATION_SPLIT_SIZE;
+let conversationWidthPrefs=null,conversationResizeCleanup=null;
+function conversationSplitter(side){
+ const name=side==="left"?"Inbox":"Contact details";
+ return '<div class="conversation-splitter" data-conversation-split="'+side+'" role="separator" aria-label="Resize '+name+'" aria-orientation="vertical" aria-controls="'+(side==="left"?"conversation-inbox":"conversation-contact-details")+'" tabindex="-1" title="Drag to resize '+name+'; double-click to reset width"><span></span></div>'
+}
+function readConversationWidths(){
+ if(conversationWidthPrefs!==null)return conversationWidthPrefs;
+ try{const v=JSON.parse(localStorage.getItem(CONVERSATION_SPLIT_KEY)||"null");if(v&&[v.left,v.right].every(n=>Number.isFinite(n)&&n>=0&&n<=10000))return conversationWidthPrefs={left:v.left,right:v.right}}catch{}
+ return conversationWidthPrefs={}
+}
+function rememberConversationWidths(widths){
+ conversationWidthPrefs={left:Math.round(widths.left),right:Math.round(widths.right)};
+ try{localStorage.setItem(CONVERSATION_SPLIT_KEY,JSON.stringify(conversationWidthPrefs))}catch{}
+}
+function fitConversationWidths(width,prefs={}){
+ const available=Math.max(0,Math.floor(width)-2*CONVERSATION_SPLIT_SIZE);
+ if(available<CONVERSATION_MIN_LEFT+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT)return null;
+ const spare=available-CONVERSATION_MIN_LEFT-CONVERSATION_MIN_CENTER-CONVERSATION_MIN_RIGHT;
+ let leftExtra=Math.max(0,(Number.isFinite(prefs.left)?prefs.left:Math.round(available*.22))-CONVERSATION_MIN_LEFT);
+ let rightExtra=Math.max(0,(Number.isFinite(prefs.right)?prefs.right:Math.round(available*.255))-CONVERSATION_MIN_RIGHT);
+ if(leftExtra+rightExtra>spare){const ratio=spare/(leftExtra+rightExtra);leftExtra*=ratio;rightExtra*=ratio}
+ const left=CONVERSATION_MIN_LEFT+Math.floor(leftExtra),right=CONVERSATION_MIN_RIGHT+Math.floor(rightExtra);
+ return {left,right,center:available-left-right}
+}
+function resizeConversationWidth(width,current,side,requested){
+ if(!current||!["left","right"].includes(side)||!Number.isFinite(requested))return current;
+ const available=Math.floor(width)-2*CONVERSATION_SPLIT_SIZE;
+ const opposite=side==="left"?"right":"left",min=side==="left"?CONVERSATION_MIN_LEFT:CONVERSATION_MIN_RIGHT;
+ const max=available-CONVERSATION_MIN_CENTER-current[opposite];
+ if(max<min)return fitConversationWidths(width,current);
+ const value=Math.max(min,Math.min(max,Math.round(requested))),next={...current,[side]:value};
+ next.center=available-next.left-next.right;return next
+}
+function cleanupConversationResizers(){
+ if(conversationResizeCleanup){conversationResizeCleanup();conversationResizeCleanup=null}
+}
+function bindConversationResizers(){
+ cleanupConversationResizers();
+ const grid=$(".unified-conversations .conversation-grid");if(!grid?.querySelectorAll)return;
+ const handles=$("[data-conversation-split]",grid);if(handles.length!==2)return;
+ let current=null,active=null,observedWidth=-1,observer=null;
+ const desktop=()=>typeof window.matchMedia==="function"?window.matchMedia("(min-width: 1051px)").matches:window.innerWidth>1050;
+ function paint(widths){
+  current=widths;if(!widths)return;
+  grid.style.setProperty("--inbox-width",widths.left+"px");grid.style.setProperty("--contact-width",widths.right+"px");
+  for(const handle of handles){
+   const side=handle.dataset.conversationSplit,min=side==="left"?CONVERSATION_MIN_LEFT:CONVERSATION_MIN_RIGHT,other=side==="left"?widths.right:widths.left;
+   handle.setAttribute("aria-valuemin",String(min));handle.setAttribute("aria-valuemax",String(Math.max(min,grid.clientWidth-2*CONVERSATION_SPLIT_SIZE-CONVERSATION_MIN_CENTER-other)));
+   handle.setAttribute("aria-valuenow",String(widths[side]));handle.setAttribute("aria-valuetext",widths[side]+" pixels")
+  }
+ }
+ function stopDrag(save){
+  if(!active)return;
+  const drag=active;active=null;grid.classList.remove("is-resizing");
+  if(save&&current)rememberConversationWidths(current);else if(current&&drag.initial)paint(drag.initial);
+  try{if(drag.handle.hasPointerCapture?.(drag.pointer))drag.handle.releasePointerCapture(drag.pointer)}catch{}
+ }
+ function fit(){
+  const width=grid.clientWidth,enabled=desktop()&&width>=CONVERSATION_MIN_WIDTH;
+  if(active&&(width!==observedWidth||!enabled))stopDrag(false);
+  grid.classList.toggle("conversation-resizable",enabled);
+  grid.classList.toggle("conversation-compact",desktop()&&!enabled);
+  for(const h of handles)h.tabIndex=enabled?0:-1;
+  if(enabled)paint(fitConversationWidths(width,readConversationWidths()));else current=null;
+  observedWidth=width
+ }
+ for(const h of handles){
+  const side=h.dataset.conversationSplit;
+  h.addEventListener("pointerdown",e=>{
+   if(!current||active||e.button!==0||e.isPrimary===false)return;
+   e.preventDefault();h.focus({preventScroll:true});
+   active={handle:h,side,pointer:e.pointerId,x:e.clientX,initial:{...current}};
+   grid.classList.add("is-resizing");try{h.setPointerCapture(e.pointerId)}catch{}
+  });
+  h.addEventListener("pointermove",e=>{
+   if(!active||active.handle!==h||active.pointer!==e.pointerId)return;
+   const delta=(e.clientX-active.x)*(side==="left"?1:-1);
+   paint(resizeConversationWidth(grid.clientWidth,active.initial,side,active.initial[side]+delta))
+  });
+  h.addEventListener("pointerup",e=>{if(active?.handle===h&&active.pointer===e.pointerId)stopDrag(true)});
+  h.addEventListener("pointercancel",e=>{if(active?.handle===h&&active.pointer===e.pointerId)stopDrag(false)});
+  h.addEventListener("lostpointercapture",e=>{if(active?.handle===h&&active.pointer===e.pointerId)stopDrag(true)});
+  h.addEventListener("dblclick",e=>{
+   if(!current)return;e.preventDefault();const ideal=fitConversationWidths(grid.clientWidth,{});if(!ideal)return;
+   paint(resizeConversationWidth(grid.clientWidth,current,side,ideal[side]));rememberConversationWidths(current)
+  });
+  h.addEventListener("keydown",e=>{
+   if(!current||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();e.stopPropagation();
+   const direction=(e.key==="ArrowRight"?1:-1)*(side==="left"?1:-1),step=e.shiftKey?32:16;
+   let target=e.key==="Home"?0:e.key==="End"?grid.clientWidth:current[side]+direction*step;
+   paint(resizeConversationWidth(grid.clientWidth,current,side,target));rememberConversationWidths(current)
+  })
+ }
+ const onResize=()=>{if(!grid.isConnected){cleanupConversationResizers();return}if(grid.clientWidth!==observedWidth||desktop()!==grid.classList.contains("conversation-resizable")&&grid.clientWidth>=CONVERSATION_MIN_WIDTH)fit()};
+ if(typeof ResizeObserver==="function"){observer=new ResizeObserver(onResize);observer.observe(grid)}
+ window.addEventListener("resize",fit,{passive:true});
+ conversationResizeCleanup=()=>{stopDrag(false);observer?.disconnect();window.removeEventListener?.("resize",fit)};
+ fit()
+}
 function conversationsPage(){
  const threads=threadPeople(),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
- return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
+ return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list" id="conversation-inbox"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+conversationSplitter("left")+threadPanel(t)+conversationSplitter("right")+threadDetails(t)+'</div></div>'
 }
 function dialControls(name="",number="",modal=false){
  const listId=modal?"dial-quick-contact-results":"dial-page-contact-results",phase=phoneSnapshot().phase;
@@ -596,6 +700,7 @@ function syncThreadComposer(form){
  $("#compose-hint",form).textContent=note?"Internal notes are saved to this contact’s history.":"Logs communication only; does not send a message.";
 }
 function bindConversations(){
+ bindConversationResizers();
  const form=$("#thread-compose");if(form){
   syncThreadComposer(form);
   form.elements.channel.addEventListener("change",()=>{threadComposeMode=form.elements.channel.value;syncThreadComposer(form)});
@@ -753,6 +858,7 @@ function render(){
  renderView();syncDialer();
 }
 function renderView(){
+ cleanupConversationResizers();
  const view=$("#view");if(!view)return;
  if(solicitorPortal&&!portalAllowed()){renderPortalDenied();return}
  if(page==="team"&&!(state.user.role==="Owner"))page="settings";
@@ -833,7 +939,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.8");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.9");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1002,7 +1108,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.8"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.9"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });

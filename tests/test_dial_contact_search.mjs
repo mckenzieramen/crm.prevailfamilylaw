@@ -189,3 +189,45 @@ assert.equal(run('Object.keys(profileDraft("contacts","contact1")).length'),0);
 c.fieldTarget.value="cancel@example.test";run("updateInlineProfileDraft(fieldTarget)");run('cancelInlineProfile("contacts","contact1")');assert.equal(run('Object.keys(profileDraft("contacts","contact1")).length'),0);
 c.fieldTarget.value="retry@example.test";run("updateInlineProfileDraft(fieldTarget)");run('api=async()=>{throw Error("Network unavailable")}');await run("saveInlineProfile(editForm)");assert.equal(run('profileDraft("contacts","contact1").email'),"retry@example.test");assert.equal(run("busy"),false);
 console.log("PASS: inline profile editing, explicit save/cancel, changed-field-only update and failed-save draft retention");
+
+ // Resizable columns: desktop splitters are visible only when the layout fits.
+assert.equal(run("fitConversationWidths(739,{})"),null);
+let widths=run("fitConversationWidths(1240,{})");
+assert.equal(widths.left+widths.center+widths.right,1220);
+assert.ok(widths.left>=180&&widths.right>=230&&widths.center>=310);
+let squeezed=run("fitConversationWidths(850,{left:600,right:650})");
+assert.equal(squeezed.left+squeezed.center+squeezed.right,830);
+assert.ok(squeezed.left>=180&&squeezed.right>=230&&squeezed.center>=310);
+c.widths=widths;let changed=run('resizeConversationWidth(1240,widths,"left",widths.left+90)');
+assert.equal(changed.left,widths.left+90);assert.equal(changed.right,widths.right);assert.equal(changed.center,widths.center-90);
+changed=run('resizeConversationWidth(1240,widths,"right",10000)');
+assert.equal(changed.center,310);assert.equal(changed.left,widths.left);
+assert.equal(run('resizeConversationWidth(1240,widths,"right",0).right'),230);
+assert.equal(run('resizeConversationWidth(1240,widths,"left",-100).left'),180);
+assert.match(run('conversationSplitter("left")'),/role="separator".*Resize Inbox/);
+assert.match(run('conversationSplitter("right")'),/aria-controls="conversation-contact-details"/);
+let savedWidthValues=new Map();c.localStorage={getItem:key=>savedWidthValues.get(key)||null,setItem:(key,value)=>savedWidthValues.set(key,value)};
+run('rememberConversationWidths({left:275,right:365})');run("conversationWidthPrefs=null");
+assert.equal(JSON.stringify(run("readConversationWidths()")),'{"left":275,"right":365}');
+assert.equal(run('fitConversationWidths(1240,readConversationWidths()).left'),275);
+assert.equal(run('fitConversationWidths(1240,readConversationWidths()).right'),365);
+console.log("PASS: splitters, safe minimum widths, independent resizing, keyboard-accessible markup, remembered widths");
+
+ // Exercise the actual pointer and keyboard handlers without redrawing the contact or composer.
+const splitterState=(side)=>{const listeners={},attributes={};let capture=null;return {dataset:{conversationSplit:side},listeners,attributes,tabIndex:-1,addEventListener:(name,fn)=>listeners[name]=fn,setAttribute:(k,v)=>attributes[k]=v,focus(){},setPointerCapture(id){capture=id},hasPointerCapture:id=>capture===id,releasePointerCapture(){capture=null}}};
+const splitLeft=splitterState("left"),splitRight=splitterState("right"),gridClasses=new Set(),gridStyles={};
+const splitGrid={clientWidth:1240,isConnected:true,querySelectorAll:()=>[splitLeft,splitRight],style:{setProperty:(k,v)=>gridStyles[k]=v},classList:{toggle:(k,v)=>v?gridClasses.add(k):gridClasses.delete(k),add:k=>gridClasses.add(k),remove:k=>gridClasses.delete(k),contains:k=>gridClasses.has(k)}};
+const oldSelector=document.querySelector;document.querySelector=s=>s===".unified-conversations .conversation-grid"?splitGrid:oldSelector(s);
+const resizeListeners={};c.window.matchMedia=()=>({matches:true});c.window.addEventListener=(name,fn)=>resizeListeners[name]=fn;c.window.removeEventListener=(name,fn)=>{if(resizeListeners[name]===fn)delete resizeListeners[name]};
+run("bindConversationResizers()");assert.ok(gridClasses.has("conversation-resizable"));assert.equal(splitLeft.tabIndex,0);assert.equal(gridStyles["--inbox-width"],"275px");assert.equal(gridStyles["--contact-width"],"365px");
+const down=(x,id=1)=>({button:0,isPrimary:true,clientX:x,pointerId:id,preventDefault(){}});
+splitLeft.listeners.pointerdown(down(300));splitLeft.listeners.pointermove({clientX:360,pointerId:1});assert.equal(gridStyles["--inbox-width"],"335px");assert.equal(gridStyles["--contact-width"],"365px");assert.ok(gridClasses.has("is-resizing"));
+splitLeft.listeners.pointerup({pointerId:1});assert.ok(!gridClasses.has("is-resizing"));assert.equal(run("readConversationWidths().left"),335);
+splitRight.listeners.pointerdown(down(900,2));splitRight.listeners.pointermove({clientX:850,pointerId:2});assert.equal(gridStyles["--contact-width"],"415px");splitRight.listeners.pointercancel({pointerId:2});assert.equal(gridStyles["--contact-width"],"365px");assert.equal(run("readConversationWidths().right"),365);
+splitRight.listeners.keydown({key:"ArrowLeft",shiftKey:false,preventDefault(){},stopPropagation(){}});assert.equal(gridStyles["--contact-width"],"381px");
+splitGrid.clientWidth=850;resizeListeners.resize();assert.ok(Number(splitLeft.attributes["aria-valuenow"])>=180);assert.ok(Number(splitRight.attributes["aria-valuenow"])>=230);
+splitGrid.clientWidth=650;resizeListeners.resize();assert.ok(gridClasses.has("conversation-compact"));assert.equal(splitLeft.tabIndex,-1);assert.ok(!gridClasses.has("conversation-resizable"));
+splitGrid.clientWidth=1240;resizeListeners.resize();assert.equal(gridStyles["--inbox-width"],"335px");assert.equal(gridStyles["--contact-width"],"381px");
+splitRight.listeners.dblclick({preventDefault(){}});assert.equal(gridStyles["--inbox-width"],"335px");assert.equal(gridStyles["--contact-width"],"311px");
+run("cleanupConversationResizers()");assert.equal(resizeListeners.resize,undefined);document.querySelector=oldSelector;
+console.log("PASS: real pointer-drag handlers, cancel, keyboard adjustment, double-click reset, viewport clamp and saved restoration");
