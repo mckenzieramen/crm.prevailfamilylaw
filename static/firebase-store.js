@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.4.0";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.4.0";
+import {SCHEMA,CFG} from "./schema.js?v=5.5.2";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.5.2";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials} from "./firebase-rest.js";
 const fail=message=>{throw Error(message)};

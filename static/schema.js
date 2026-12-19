@@ -51,10 +51,16 @@ export const SCHEMA={
     "status": [
       "Answered",
       "No answer",
+      "Left voicemail",
+      "Voicemail full",
+      "Rejected",
+      "Wrong number",
+      "Busy",
       "Voicemail",
       "Missed",
       "Failed"
     ],
+    "followup_status": ["", "Need follow-up", "Finished", "Not to proceed"],
     "date": "date",
     "time": "text",
     "duration": "number",

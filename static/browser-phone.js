@@ -136,12 +136,12 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   call={direction:"Outbound",number:n,contact:String(contact||""),state:"dialing",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit();
   try{await user.call("sip:"+n+"@"+SIP_HOST,{}, {requestDelegate:{
    onProgress(response){if(busy()&&!call.answeredAt){call.state=response?.message?.statusCode===180?"ringing":"dialing";emit()}},
-   onReject(){if(busy())call.reason="Call rejected or unavailable"}
+   onReject(){if(busy())endCall("Call rejected or unavailable")}
   }});}
   catch(e){endCall("Unable to start call");throw Error(e.name==="NotAllowedError"?"Allow microphone access and retry.":"Unable to start the call. Check microphone and Crazytel connection.")}
  }
  async function answer(){if(!busy()||call.state!=="incoming")return;call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
- async function hangup(){if(!busy())return;const incoming=call.state==="incoming";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup()}catch{endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
+ async function hangup(){if(!busy())return;const ending=call,incoming=call.state==="incoming";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(incoming?"Call rejected":"Call ended")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
  function toggleMute(){if(!busy()||call.state!=="active"||!user)return;call.muted=!call.muted;if(call.muted)user.mute();else user.unmute();emit()}
  function clearCall(){if(!busy()){call=null;emit()}}
  return {snapshot,connect,disconnect,networkChanged,dial,answer,hangup,toggleMute,clearCall};

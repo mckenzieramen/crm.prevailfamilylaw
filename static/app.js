@@ -44,6 +44,8 @@ const STAGES=["New enquiry","Contacted","Intake sent","Intake completed","Consul
 const SERVICES=["Divorce & separation","Parenting & children","Property settlement","Spousal maintenance","Family violence","Litigation","Family law advice","Other"];
 const SOURCES=["Google Ads","Website","Facebook","Instagram","TikTok","Referral","Organic search","Phone","Other"];
 const PRIORITIES=["Normal","High","Urgent"];
+const CALL_OUTCOMES=["Answered","No answer","Left voicemail","Voicemail full","Rejected","Wrong number","Busy","Missed","Failed"];
+const CALL_FOLLOWUP=["Need follow-up","Finished","Not to proceed"];
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const fmtDate=v=>v?new Date(v+"T12:00:00").toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"}):"—";
 const fmtTime=v=>v?new Date("2000-01-01T"+v).toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit"}):"—";
@@ -55,7 +57,7 @@ const definitions={
  leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","select",true,SERVICES),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("notes","Enquiry and follow-up notes","textarea")]},
  contacts:{title:"Contacts",singular:"Contact",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","email","phone","type","service"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("type","Contact type","select",true,["Prospective client","Client","Referral partner","Other"]),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
  conversations:{title:"Conversations",singular:"Conversation",icon:"message",description:"Record emails, messages and communication history in one place.",columns:["contact","channel","subject","direction","status","date"],fields:[F("contact","Contact","contact",true),F("channel","Channel","select",true,["Email","SMS","WhatsApp","Other"]),F("direction","Direction","select",true,["Outbound","Inbound"]),F("recipient","Recipient email","email"),F("subject","Subject"),F("message","Message or communication notes","textarea",true),F("date","Date","date"),F("status","Status","select",true,["Logged","Draft","Received"])]},
- calls:{title:"Phone System",singular:"Call log",icon:"phone",description:"Capture call outcomes, notes and scheduled callbacks.",columns:["contact","phone","direction","status","date","time","duration","next_followup"],fields:[F("contact","Contact","contact",true),F("phone","Phone number","tel"),F("direction","Direction","select",true,["Outbound","Inbound"]),F("status","Call outcome","select",true,["Answered","No answer","Voicemail","Missed","Failed"]),F("date","Date","date"),F("time","Time","time"),F("duration","Duration (minutes)","number"),F("next_followup","Callback date","date"),F("notes","Call notes","textarea")]},
+ calls:{title:"Phone System",singular:"Call log",icon:"phone",description:"Capture call outcomes, notes and scheduled callbacks.",columns:["contact","phone","direction","status","followup_status","date","time","duration","next_followup"],fields:[F("contact","Contact","contact",true),F("phone","Phone number","tel"),F("direction","Direction","select",true,["Outbound","Inbound"]),F("status","Call outcome","select",true,[...CALL_OUTCOMES,"Voicemail"]),F("followup_status","Follow-up decision","select",false,CALL_FOLLOWUP),F("date","Date","date"),F("time","Time","time"),F("duration","Duration (minutes)","number"),F("next_followup","Callback date","date"),F("notes","Call notes","textarea")]},
  intakes:{title:"Intake Forms",singular:"Intake record",icon:"clipboard",description:"Track intake invitations, completions and reviews.",columns:["contact","service","status","sent_date","completed_date"],fields:[F("contact","Contact","contact",true),F("service","Area of law","select",true,SERVICES),F("status","Intake status","select",true,["Not sent","Sent","Completed","Needs review"]),F("sent_date","Date sent","date"),F("completed_date","Date completed","date"),F("notes","Internal notes","textarea")]},
  appointments:{title:"Calendar",singular:"Consultation",icon:"calendar",description:"Schedule consultations and review the firm's appointment calendar.",columns:["contact","service","date","time","duration","status","fee"],fields:[F("contact","Contact","contact",true),F("service","Area of law","select",true,SERVICES),F("date","Appointment date","date",true),F("time","Start time (Sydney)","time",true),F("duration","Duration (minutes)","number",true),F("status","Booking status","select",true,["Scheduled","Confirmed","Completed","Cancelled","No show"]),F("fee","Consultation fee (AUD)","number"),F("location","Location / meeting link"),F("notes","Booking notes","textarea")]},
  tasks:{title:"Tasks",singular:"Task",icon:"tasks",description:"Prioritise callbacks, deadlines and daily work.",columns:["title","contact","date","priority","assigned","status"],fields:[F("title","Task title","text",true),F("contact","Related contact","contact"),F("date","Due date","date",true),F("priority","Priority","select",true,PRIORITIES),F("status","Status","select",true,["To do","In progress","Completed"]),F("assigned","Assigned to","staff"),F("notes","Task notes","textarea")]},
@@ -68,14 +70,15 @@ let state=null,page="dashboard",filters={},pages={},leadView="table",calendarVie
 let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
+let pendingBrowserCalls=[],capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.1"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.5.2"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
 const doneTask=t=>t.status==="Completed";
-const statusColor=v=>["Retained","Paid","Completed","Confirmed","Answered","Open","Received","Sent","Intake completed","Client"].includes(v)?"green":["Urgent","Missed","Failed","Cancelled","Refunded","Closed"].includes(v)?"red":["New enquiry","High","Pending","Voicemail","Intake sent","Needs review","To do","Not sent"].includes(v)?"gold":["Contacted","Scheduled","In progress","Intake sent","Prospective client"].includes(v)?"blue":["Consultation booked","On hold"].includes(v)?"purple":"gray";
+const statusColor=v=>["Retained","Paid","Completed","Confirmed","Answered","Finished","Open","Received","Sent","Intake completed","Client"].includes(v)?"green":["Urgent","Missed","Failed","Rejected","Wrong number","Cancelled","Refunded","Closed"].includes(v)?"red":["New enquiry","High","Pending","Voicemail","Left voicemail","Voicemail full","No answer","Busy","Need follow-up","Intake sent","Needs review","To do","Not sent"].includes(v)?"gold":["Contacted","Scheduled","In progress","Intake sent","Prospective client"].includes(v)?"blue":["Consultation booked","On hold"].includes(v)?"purple":"gray";
 const pill=v=>'<span class="pill '+statusColor(v)+'">'+esc(v||"—")+'</span>';
 const button=(label,action,icon="",style="",extra="")=>'<button type="button" class="btn '+style+'" data-action="'+action+'" '+extra+'>'+ (icon?ic(icon):"")+esc(label)+'</button>';
 const link=(label,action,extra="")=>'<button type="button" class="link-btn" data-action="'+action+'" '+extra+'>'+esc(label)+ic("chevron")+'</button>';
@@ -84,7 +87,7 @@ const avatar=v=>'<span class="avatar">'+esc(initials(v))+'</span>';
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.1");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.2");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -152,7 +155,7 @@ function recordFields(kind,rec){
   contacts:[["Contact details",["name","phone","email"]],["Client information",["type","service","tags","notes"]]],
   tasks:[["Task details",["title","contact","notes"]],["Assignment & deadline",["assigned","date","priority","status"]]],
   appointments:[["Consultation details",["contact","service","location"]],["Date, time & fee",["date","time","duration","fee","status"]],["Notes",["notes"]]],
-  calls:[["Call details",["contact","phone","direction","status"]],["Timing & follow-up",["date","time","duration","next_followup","notes"]]],
+  calls:[["Call details",["contact","phone","direction","status"]],["Timing & follow-up",["date","time","duration","followup_status","next_followup","notes"]]],
   conversations:[["Communication details",["contact","channel","direction","recipient","subject","date","status"]],["Message",["message"]]],
   intakes:[["Intake details",["contact","service","status","sent_date","completed_date"]],["Notes",["notes"]]],
   payments:[["Payment details",["contact","description","amount","date","status","method","reference"]],["Notes",["notes"]]],
@@ -184,10 +187,10 @@ function detail(kind,id){
  openOverlay(name,def.singular,body,(state.user.role==="Owner"?button("Delete","delete","trash","danger",'data-kind="'+kind+'" data-id="'+esc(id)+'"'):"")+button("Close","close")+(locked?"":button("Edit record","edit","edit","primary",'data-kind="'+kind+'" data-id="'+esc(id)+'"')));
 }
 function displayPlain(k,v){if(v===undefined||v===null||v==="")return "—";if(k==="amount"||k==="fee")return money(v);if(k==="duration")return v+" min";if(k==="time")return fmtTime(v);if(k==="date"||k.endsWith("_date")||k==="next_followup")return fmtDate(v);return String(v)}
-function cell(kind,k,r){let v=r[k];if(["status","priority","type"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");return esc(displayPlain(k,v))}
-const labels={name:"Name",title:"Title",contact:"Contact",service:"Area of law",next_followup:"Next follow-up",date:"Date",sent_date:"Sent date",completed_date:"Completed date",fee:"Fee (AUD)",duration:"Duration",reference:"Reference"};
+function cell(kind,k,r){let v=r[k];if(["status","priority","type","followup_status"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");if(kind==="calls"&&k==="duration")return esc(timelineCallDuration(r));return esc(displayPlain(k,v))}
+const labels={name:"Name",title:"Title",contact:"Contact",service:"Area of law",next_followup:"Next follow-up",followup_status:"Follow-up decision",date:"Date",sent_date:"Sent date",completed_date:"Completed date",fee:"Fee (AUD)",duration:"Duration",reference:"Reference"};
 function currentFilter(kind){return filters[kind]??{query:"",status:""}}
-function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction)&&(!q||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
+function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
 function toolbar(kind,more=""){
  const f=currentFilter(kind),def=definitions[kind],options=def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
  return '<div class="toolbar"><div class="toolbar-left"><label class="filterbox">'+ic("search")+'<input aria-label="Search '+esc(def.title)+'" data-filter="'+kind+'" value="'+esc(f.query)+'" placeholder="Search records..."></label>'+(options.length?'<label class="filterbox">'+ic("filter")+'<select aria-label="Filter status" data-filter-status="'+kind+'"><option value="">All statuses</option>'+options.map(s=>'<option '+(f.status===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select></label>':"")+'</div><div class="toolbar-right">'+more+button("Export CSV","export","download","small",'data-kind="'+kind+'"')+'</div></div>'
@@ -250,7 +253,7 @@ function genericPage(kind){
  if(kind==="intakes")extras=state.settings.intake_url?'<a class="btn" href="'+esc(state.settings.intake_url)+'" target="_blank" rel="noopener noreferrer">'+ic("external")+'Intake form</a>':button("Configure intake link","nav","settings","",'data-page="settings"');
  let metrics="";
  if(kind==="payments"){metrics=metricGrid([metric("Total received",money(d(kind).filter(p=>p.status==="Paid").reduce((s,p)=>s+Number(p.amount),0)),"Recorded paid transactions","money",true),metric("Pending fees",money(d(kind).filter(p=>p.status==="Pending").reduce((s,p)=>s+Number(p.amount),0)),"Outstanding consultation fees","clock"),metric("Paid records",d(kind).filter(p=>p.status==="Paid").length,"All recorded payment dates","check",true),metric("Consultation fee",money(state.settings.consultation_fee),state.settings.consultation_duration+" minute consultation","calendar")]);}
- if(kind==="calls")metrics=metricGrid([metric("Total calls",d(kind).length,"Manually logged calls","phone"),metric("Answered",d(kind).filter(x=>x.status==="Answered").length,"Successful connections","check",true),metric("Voicemail",d(kind).filter(x=>x.status==="Voicemail").length,"Voicemail messages","inbox"),metric("Callbacks due",d(kind).filter(x=>x.next_followup&&x.next_followup<=today()).length,"Today or overdue","clock")]);
+ if(kind==="calls")metrics=metricGrid([metric("Total calls",d(kind).length,"Manually logged calls","phone"),metric("Answered",d(kind).filter(x=>x.status==="Answered").length,"Successful connections","check",true),metric("Voicemail",d(kind).filter(x=>["Voicemail","Left voicemail","Voicemail full"].includes(x.status)).length,"Voicemail messages","inbox"),metric("Callbacks due",d(kind).filter(x=>x.next_followup&&x.next_followup<=today()).length,"Today or overdue","clock")]);
  if(kind==="tasks")metrics=metricGrid([metric("Open tasks",d(kind).filter(t=>!doneTask(t)).length,"Awaiting action","tasks"),metric("Due today",d(kind).filter(t=>t.date===today()&&!doneTask(t)).length,"Due on Sydney date","calendar"),metric("Overdue",d(kind).filter(t=>t.date<today()&&!doneTask(t)).length,"Requires attention","clock"),metric("Completed",d(kind).filter(doneTask).length,"All completed tasks","check",true)]);
  let tabs=kind==="contacts"?quickTabs(kind,[["All contacts","All",d(kind).length],["Clients","Client",d(kind).filter(r=>r.type==="Client").length],["Leads","Prospective client",d(kind).filter(r=>r.type==="Prospective client").length],["Referral partners","Referral partner",d(kind).filter(r=>r.type==="Referral partner").length]]):kind==="tasks"?quickTabs(kind,[["All","All",d(kind).length],["My tasks","Mine",d(kind).filter(assignedToMe).length],["Due today","Due today",d(kind).filter(t=>!doneTask(t)&&t.date===today()).length],["Overdue","Overdue",d(kind).filter(t=>!doneTask(t)&&t.date<today()).length],["Completed","Completed",d(kind).filter(doneTask).length]]):"";
  return pageHeader(def.title,(kind==="contacts"?d(kind).length+" total contacts":def.description),extras+button("Add "+def.singular.toLowerCase(),"new","plus","primary",'data-kind="'+kind+'"'))+tabs+metrics+'<div class="card table-card">'+toolbar(kind)+'<div id="results">'+table(kind)+'</div></div>'
@@ -268,7 +271,7 @@ function reports(){
  const graph='<div class="trend-chart">'+bins.map(bin=>'<div class="trend-column"><span>'+bin.value+'</span><div class="trend-track"><i style="height:'+bin.value/max*100+'%"></i></div><small>'+esc(bin.label)+'</small></div>').join("")+'</div>';
  return pageHeader("Reports","Lead performance, call activity and consultation outcomes.",'<label class="filterbox">'+ic("calendar")+'<select id="report-range" aria-label="Reporting period">'+[7,30,90].map(v=>'<option value="'+v+'" '+(v===reportDays?"selected":"")+'>Last '+v+' days</option>').join("")+'</select></label>')+
  metricGrid([metric("Leads",leads.length,retained+" retained","users"),metric("Call answer rate",calls.length?Math.round(answered/calls.length*100)+"%":"0%",answered+" of "+calls.length+" calls","phone",true),metric("Conversion rate",leads.length?Math.round(retained/leads.length*100)+"%":"0%","Retained leads","report"),metric("Booked consultations",ap.filter(a=>["Scheduled","Confirmed","Completed"].includes(a.status)).length,"During selected period","calendar",true)])+
- '<div class="dash-grid equal">'+card("Leads by source","",sourceChart(leads))+card("Leads over time","",graph)+'</div><div class="dash-grid equal">'+card("Lead status breakdown","",bars(STAGES.map(s=>[s,leads.filter(l=>l.status===s).length])))+card("Call outcomes","",bars(["Answered","No answer","Voicemail","Missed","Failed"].map(s=>[s,calls.filter(c=>c.status===s).length]),"#71ab85"))+'</div>'+card("Data exports","Export individual CRM datasets as CSV.",'<div class="form-grid">'+Object.keys(definitions).map(k=>'<div class="integration-row">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(definitions[k].title)+'</strong><small>'+d(k).length+' records</small></div>'+button("CSV","export","download","small",'data-kind="'+k+'"')+'</div>').join("")+'</div>')
+ '<div class="dash-grid equal">'+card("Leads by source","",sourceChart(leads))+card("Leads over time","",graph)+'</div><div class="dash-grid equal">'+card("Lead status breakdown","",bars(STAGES.map(s=>[s,leads.filter(l=>l.status===s).length])))+card("Call outcomes","",bars([...CALL_OUTCOMES,"Voicemail"].map(s=>[s,calls.filter(c=>c.status===s).length]),"#71ab85"))+'</div>'+card("Data exports","Export individual CRM datasets as CSV.",'<div class="form-grid">'+Object.keys(definitions).map(k=>'<div class="integration-row">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(definitions[k].title)+'</strong><small>'+d(k).length+' records</small></div>'+button("CSV","export","download","small",'data-kind="'+k+'"')+'</div>').join("")+'</div>')
 }
 function settingsPage(){
  const s=state.settings,owner=state.user.role==="Owner";
@@ -386,7 +389,7 @@ function timelineCard(t,entry){
  const iconAvatar=outbound?'<span class="firm-avatar" title="Firm">'+ic("scales")+'</span>':avatar(t.name);
  if(kind==="calls"){
   const note=String(r.notes||"").replace(/^Browser call duration:\s*\d+:\d{2}(?::\d{2})?\.\s*/i,"");
-  return '<article class="timeline-row timeline-call '+direction+'">'+(outbound?"":iconAvatar)+'<div class="timeline-card call-event"><div class="timeline-card-head"><span class="event-icon call-event-icon">'+ic("phone")+'</span><div><strong>'+esc((r.direction||"Call")+" call")+'</strong><small>'+esc(r.phone||"Phone call")+'</small></div>'+pill(r.status)+'</div><div class="call-summary"><span>'+ic("clock")+' Duration <strong>'+esc(timelineCallDuration(r))+'</strong></span>'+(r.next_followup?'<span>'+ic("calendar")+' Callback '+esc(fmtDate(r.next_followup))+'</span>':"")+'</div>'+(note?'<div class="timeline-body">'+esc(note)+'</div>':"")+timelineMeta(entry)+'</div>'+(outbound?iconAvatar:"")+'</article>'
+  return '<article class="timeline-row timeline-call '+direction+'">'+(outbound?"":iconAvatar)+'<div class="timeline-card call-event"><div class="timeline-card-head"><span class="event-icon call-event-icon">'+ic("phone")+'</span><div><strong>'+esc((r.direction||"Call")+" call")+'</strong><small>'+esc(r.phone||"Phone call")+'</small></div>'+pill(r.status)+'</div><div class="call-summary"><span>'+ic("clock")+' Duration <strong>'+esc(timelineCallDuration(r))+'</strong></span>'+(r.followup_status?'<span class="call-followup-decision">'+ic("tasks")+' '+pill(r.followup_status)+'</span>':"")+(r.next_followup?'<span>'+ic("calendar")+' Callback '+esc(fmtDate(r.next_followup))+'</span>':"")+'</div>'+(note?'<div class="timeline-body">'+esc(note)+'</div>':"")+timelineMeta(entry)+'</div>'+(outbound?iconAvatar:"")+'</article>'
  }
  if(noteRecord(r)){
   return '<article class="timeline-row outbound timeline-note"><div class="timeline-card note-event"><div class="timeline-card-head"><span class="event-icon note-event-icon">'+ic("note")+'</span><div><strong>Internal note</strong><small>Private workspace annotation</small></div></div><div class="timeline-body">'+esc(r.message)+'</div>'+timelineMeta(entry)+'</div><span class="firm-avatar" title="Firm">'+ic("scales")+'</span></article>'
@@ -451,7 +454,7 @@ function phonePage(){
  '<div class="subtabs quick-tabs"><button class="active" data-action="nav" data-page="calls">Make a Call</button><button data-action="nav" data-page="call-history">Call History</button><button data-action="nav" data-page="integrations">Call Settings</button></div>'+
  '<div class="phone-grid"><section class="card dial-card"><div class="card-header"><h2>Make a call</h2><span class="muted">Australian numbers</span></div><div class="card-body">'+dialControls(dialContact,dialValue)+'</div></section><div class="phone-side"><div class="phone-metrics">'+metric("Calls today",todayCalls.length,"Logged calls","phone")+metric("Answered today",answered,"Recorded outcomes","check",true)+'</div>'+card("Recent calls","",calls.length?'<div class="call-list">'+calls.slice(0,8).map(r=>'<div class="recent-call"><span class="activity-icon activity-calls">'+ic("phone")+'</span><button class="record-main" data-action="detail" data-kind="calls" data-id="'+esc(r.id)+'"><strong>'+esc(r.contact)+'</strong><small>'+esc(r.phone||"No number recorded")+'</small></button><div class="recent-call-meta"><small>'+esc(fmtDate(r.date))+'</small>'+pill(r.status)+'</div>'+button("","dial-from","phone","icon-only",'title="Dial again" aria-label="Dial again" data-name="'+esc(r.contact)+'" data-phone="'+esc(r.phone||"")+'"')+'</div>').join("")+'</div>':empty("No calls logged","After a call, log the outcome to see your history here."),link("View all","nav",'data-page="call-history"'))+card("Callbacks due","",rowList("calls",calls.filter(c=>c.next_followup&&c.next_followup<=today()).slice(0,5),c=>c.contact,c=>fmtDate(c.next_followup),"status"))+'</div></div>'
 }
-function callHistoryPage(){const rows=d("calls");return pageHeader("Call History",rows.length+" recorded calls",button("Log call","new","plus","primary",'data-kind="calls"')+button("Open dialer","dialer","phone"))+quickTabs("calls",[["All calls","All",rows.length],["Outbound","Outbound",rows.filter(r=>r.direction==="Outbound").length],["Inbound","Inbound",rows.filter(r=>r.direction==="Inbound").length],["Missed","Missed",rows.filter(r=>r.status==="Missed").length],["Voicemail","Voicemail",rows.filter(r=>r.status==="Voicemail").length]])+'<div class="card table-card">'+toolbar("calls")+'<div id="results">'+table("calls")+'</div></div>'}
+function callHistoryPage(){const rows=d("calls");return pageHeader("Call History",rows.length+" recorded calls",button("Log call","new","plus","primary",'data-kind="calls"')+button("Open dialer","dialer","phone"))+quickTabs("calls",[["All calls","All",rows.length],["Outbound","Outbound",rows.filter(r=>r.direction==="Outbound").length],["Inbound","Inbound",rows.filter(r=>r.direction==="Inbound").length],["Missed","Missed",rows.filter(r=>r.status==="Missed").length],["Voicemail","Voicemail",rows.filter(r=>["Voicemail","Left voicemail","Voicemail full"].includes(r.status)).length]])+'<div class="card table-card">'+toolbar("calls")+'<div id="results">'+table("calls")+'</div></div>'}
 function syncThreadComposer(form){
  const mode=form.elements.channel.value,note=mode==="Note",email=mode==="Email";
  const fields=$("#compose-email-fields",form),subject=$("#compose-subject-field",form);
@@ -697,7 +700,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.1");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.5.2");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -737,6 +740,58 @@ function updatePhoneTimers(){
  $$("#browser-call-timer").forEach(el=>{el.textContent=clock});
  $$("[data-phone-call-clock]").forEach(el=>{el.textContent=display.clock});
 }
+function browserCallKey(c){return c&&c.endedAt!=null?[c.startedAt,c.endedAt,c.direction,c.number||""].join("|"):""}
+function captureBrowserOutcome(snap){
+ const c=snap?.call,key=browserCallKey(c);
+ if(!state||!key||snap.active||c.state!=="ended"||capturedBrowserCalls.has(key))return false;
+ capturedBrowserCalls.add(key);
+ pendingBrowserCalls.push({key,call:{...c},contact:c.contact||c.number||"",phone:c.number||"",status:"",followup_status:"",next_followup:"",notes:""});
+ dialPanelOpen=true;dialMinimized=false;return true
+}
+function browserOutcomeSuggestion(c){return c.answeredAt!=null?"Answered":c.direction==="Inbound"?"Missed":"No answer"}
+function browserOutcomeCard(draft){
+ const c=draft.call,options=CALL_OUTCOMES.map(status=>'<label class="outcome-choice"><input type="radio" name="status" value="'+esc(status)+'" '+(draft.status===status?"checked":"")+' required><span>'+esc(status)+'</span></label>').join("");
+ const actions=CALL_FOLLOWUP.map(value=>'<label class="outcome-choice followup-choice"><input type="radio" name="followup_status" value="'+esc(value)+'" '+(draft.followup_status===value?"checked":"")+' required><span>'+esc(value)+'</span></label>').join("");
+ return '<form id="browser-outcome-form" class="browser-outcome-form" data-key="'+esc(draft.key)+'"><div class="outcome-summary"><span class="outcome-summary-icon">'+ic("check")+'</span><div><strong>Call ended</strong><small>'+esc(c.direction||"Call")+(pendingBrowserCalls.length>1?" · "+pendingBrowserCalls.length+" pending":"")+'</small></div><span class="outcome-duration">'+esc(callClock(c.duration))+'</span></div><div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">Suggested: '+esc(browserOutcomeSuggestion(c))+' · Confirm the actual result.</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea></div><div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div></form>'
+}
+function updateBrowserOutcomeDraft(target){
+ const form=target?.closest?.("#browser-outcome-form");if(!form)return false;
+ const draft=pendingBrowserCalls.find(x=>x.key===form.dataset.key);if(!draft||browserOutcomeSaving)return true;
+ const name=target.name,value=target.value;
+ if(["contact","phone","notes","next_followup"].includes(name))draft[name]=value;
+ if(name==="status"&&CALL_OUTCOMES.includes(value))draft.status=value;
+ if(name==="followup_status"&&CALL_FOLLOWUP.includes(value))draft.followup_status=value;
+ const step=$("#outcome-followup-step",form),callback=$("#outcome-callback",form),save=$('button[type="submit"]',form);
+ if(step)step.hidden=!draft.status;if(callback)callback.hidden=draft.followup_status!=="Need follow-up";
+ if(save)save.disabled=!draft.status||!draft.followup_status;return true
+}
+function browserOutcomePayload(draft){
+ const c=draft.call,started=new Date(Number(c.startedAt)||Date.now()),contact=String(draft.contact||"").trim();
+ if(!contact)throw Error("Enter the contact name (or Unknown caller).");
+ if(!CALL_OUTCOMES.includes(draft.status)||!CALL_FOLLOWUP.includes(draft.followup_status))throw Error("Select both the call outcome and follow-up decision.");
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(started),date=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+ const time=new Intl.DateTimeFormat("en-GB",{timeZone:"Australia/Sydney",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(started);
+ const notes=["Browser call duration: "+callClock(c.duration)+".",c.reason||"",String(draft.notes||"").trim()].filter(Boolean).join("\n");
+ return {contact,phone:String(draft.phone||"").trim(),direction:c.direction==="Inbound"?"Inbound":"Outbound",status:draft.status,followup_status:draft.followup_status,date:date.year+"-"+date.month+"-"+date.day,time,duration:Math.ceil(Math.max(0,Number(c.duration)||0)/60),next_followup:draft.followup_status==="Need follow-up"?draft.next_followup||"":"",notes};
+}
+async function saveBrowserOutcome(form){
+ if(!state||busy||browserOutcomeSaving)return;
+ const draft=pendingBrowserCalls.find(x=>x.key===form.dataset.key);if(!draft)return;
+ const values=formObject(form);for(const k of ["contact","phone","notes","status","followup_status","next_followup"])if(Object.hasOwn(values,k))draft[k]=values[k];
+ let payload;try{payload=browserOutcomePayload(draft)}catch(err){toast(err.message,true);return}
+ const uid=state.user.id;browserOutcomeSaving=true;syncDialer();
+ try{
+  await api("records/calls","POST",payload);
+  if(state?.user.id!==uid)return;
+  pendingBrowserCalls=pendingBrowserCalls.filter(x=>x.key!==draft.key);
+  if(browserCallKey(phoneSnapshot().call)===draft.key)phoneController?.clearCall();
+  dialLaunched=false;
+  if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}
+  try{await refresh();if(state?.user.id===uid)render()}catch{toast("Call outcome saved. Refresh the workspace to see it.",true);return}
+  toast("Call outcome saved to contact history.");
+ }catch(err){if(state?.user.id===uid)toast(err.message||"Unable to save call outcome.",true)}
+ finally{browserOutcomeSaving=false;if(state?.user.id===uid)syncDialer()}
+}
 function phoneStatusBlock(){
  const snap=phoneSnapshot(),c=snap.call;
  const connected=snap.phase==="registered";
@@ -765,6 +820,7 @@ function refreshPhoneUI(){
  if(!state)return;
  const snap=phoneSnapshot();
  if(snap.call?.state==="incoming"){dialPanelOpen=true;dialMinimized=false}
+ captureBrowserOutcome(snap);
  syncDialer();
  $$(".dial-controls").forEach(root=>{
   const c=$('[data-action="dial-call"]',root),label=$(".dial-caption",root);
@@ -779,7 +835,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.4.5"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.5.2"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -818,6 +874,7 @@ async function forgetPhoneDevice(){
  const uid=state.user.id;try{await (await phoneDeviceVault()).forgetPhone(uid);if(state?.user.id!==uid)return;phoneDeviceSaved=false;if(phoneAutoStatus!=="configured")phoneAutoStatus="device-forgotten";refreshPhoneUI();toast("Saved connection removed from this device.")}catch{toast("Could not remove the saved connection. Clear this site’s browser data.",true)}
 }
 function resetDialer(){
+ pendingBrowserCalls=[];capturedBrowserCalls.clear();browserOutcomeSaving=false;
  cancelPhoneRestore();phoneLoading=null;
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  dialPanelOpen=false;dialMinimized=false;dialLaunched=false;dialContact="";dialValue="";
@@ -835,7 +892,8 @@ function updateThreadDialerButtons(){
    const status=$(".top-call-state",el),clock=$(".top-call-clock",el);
    el.classList.toggle("has-live-call",display.active);el.classList.toggle("call-timed",display.timed);el.classList.toggle("call-incoming",display.kind==="incoming");el.classList.toggle("call-pending",display.kind==="pending");
    if(status)status.textContent=display.label;if(clock)clock.textContent=display.clock;
-   if(display.active)title=display.label+" · "+(expanded?"Minimize call controls":"Open call controls");
+   el.classList.toggle("has-pending-outcome",!display.active&&pendingBrowserCalls.length>0);
+   if(display.active)title=display.label+" · "+(expanded?"Minimize call controls":"Open call controls");else if(pendingBrowserCalls.length)title="Unsaved call outcome · "+(expanded?"Close call outcome":"Open call outcome");
   }
   el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
  })
@@ -880,12 +938,12 @@ function syncDialer(){
  const focused=previous?.contains(document.activeElement)&&document.activeElement?.classList.contains("dial-contact-input")?document.activeElement:null;
  const caret=focused?[focused.selectionStart,focused.selectionEnd]:null;
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
- const snap=phoneSnapshot(),label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
+ const snap=phoneSnapshot(),pending=!snap.active?pendingBrowserCalls[0]:null,label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
  const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
- dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+(pending?browserOutcomeCard(pending):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
  positionFloatingDialer();
  if(caret&&!snap.active&&!dialMinimized){const input=$(".dial-contact-input",dialPanel);if(input){input.focus({preventScroll:true});input.setSelectionRange(...caret)}}
- if(snap.active)$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
+ if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
 }
 function toggleGlobalDialer(){
  if(!state||busy)return;
@@ -1048,9 +1106,9 @@ document.addEventListener("click",async e=>{
  case "phone-answer":await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;
  case "phone-mute":phoneController?.toggleMute();break;
- case "browser-clear":phoneController?.clearCall();break;
- case "browser-log":{const c=phoneSnapshot().call;if(!c||!c.endedAt)break;editor("calls",null,{contact:c.contact||"",phone:c.number||"",direction:c.direction,status:c.answeredAt?"Answered":c.direction==="Inbound"?"Missed":"No answer",duration:Math.ceil(c.duration/60),notes:"Browser call duration: "+callClock(c.duration)+". "+(c.reason||"")},{browserCall:true});break}
- case "dial-call":{if(phoneSnapshot().active)break;if(phoneSnapshot().phase==="reconnecting"){toast("Crazytel is reconnecting automatically. Please wait.");break}if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
+ case "browser-clear":case "phone-outcome-later":closeFloatingDialer();break;
+ case "browser-log":captureBrowserOutcome(phoneSnapshot());dialPanelOpen=true;dialMinimized=false;syncDialer();break;
+ case "dial-call":{if(phoneSnapshot().active)break;if(pendingBrowserCalls.length){dialPanelOpen=true;dialMinimized=false;syncDialer();toast("Save the previous call outcome first.");break}if(phoneSnapshot().phase==="reconnecting"){toast("Crazytel is reconnecting automatically. Please wait.");break}if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
   let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");
   const name=dialName(el);dialValue=n;dialContact=name;dialLaunched=false;dialPanelOpen=true;dialMinimized=false;syncDialInputs();await phoneController.dial(n,name);break}
  case "dial-external":{if(phoneSnapshot().active)break;let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");dialValue=n;dialContact=dialName(el);syncDialInputs();if(!confirm("Open your installed business calling app for "+n+"? Check private caller ID there."))return;dialLaunched=true;if(dialPanelOpen)syncDialer();window.location.href="tel:"+n;break}
@@ -1061,15 +1119,16 @@ document.addEventListener("click",async e=>{
  case "send-email":{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
- case "logout":if(busy||!discardDesk())break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;{const uid=state.user.id;cancelPhoneRestore();await phoneController?.disconnect();try{await (await phoneDeviceVault()).forgetPhone(uid)}catch{toast("Could not clear saved phone data. Clear this site’s browser data on shared devices.",true)}await api("logout","POST",{});}directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
+ case "logout":if(busy||browserOutcomeSaving||!discardDesk())break;if(pendingBrowserCalls.length&&!confirm("You have unsaved call outcomes. Sign out without saving them?"))break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;{const uid=state.user.id;cancelPhoneRestore();await phoneController?.disconnect();try{await (await phoneDeviceVault()).forgetPhone(uid)}catch{toast("Could not clear saved phone data. Clear this site’s browser data on shared devices.",true)}await api("logout","POST",{});}directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
  case "retry-workspace":{el.disabled=true;el.textContent="Loading workspace…";try{await refresh();startWorkspace()}catch(e){const error=$("#login-error");if(error){error.textContent=e.message;error.classList.add("show")}el.disabled=false;el.textContent="Reload authenticated workspace"}break}
  case "show-password":{const p=$("#login-password");p.type=p.type==="password"?"text":"password";break}
  case "fill-demo":$("#login-email").value="owner@prevail.demo";$("#login-password").value="PrevailDemo!2026";break;
  }
  }catch(err){errorMessage(err.message)}
 });
-document.addEventListener("input",e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("change",async e=>{const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}});
+document.addEventListener("input",e=>{if(updateBrowserOutcomeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;const items=$("#thread-list-items");if(items)items.innerHTML=threadList();const meta=$(".thread-filter-row span");if(meta)meta.textContent=threadPeople().length+" contacts";return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("change",async e=>{if(updateBrowserOutcomeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){threadChannel=e.target.value;selectedThread="";renderView();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;$("#thread-list-items").innerHTML=threadList();return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay();else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
@@ -1087,4 +1146,4 @@ window.addEventListener("online",()=>{phoneController?.networkChanged();if(state
 window.addEventListener("offline",()=>phoneController?.networkChanged());
 window.addEventListener("resize",positionFloatingDialer,{passive:true});
 window.addEventListener("scroll",positionFloatingDialer,{passive:true});
-window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active){e.preventDefault();e.returnValue=""}});
+window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active||pendingBrowserCalls.length){e.preventDefault();e.returnValue=""}});
