@@ -965,3 +965,18 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 @media(max-width:1050px) and (min-width:721px){:root{--contact-dock-width:clamp(335px,38vw,410px)}.directory-dock .drawer-footer .dialog-footer-hint{display:none}}
 @media(max-width:720px){:root{--contact-dock-width:100%;--contact-dock-top:58px}body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts{margin-right:0}#overlay .directory-dock .contact-directory-drawer{border-radius:0;box-shadow:none}}
 @media(prefers-reduced-motion:reduce){.view-contacts{transition:none}#overlay .overlay.directory-dock{animation:none}#overlay .directory-dock.is-closing{visibility:hidden}}
+
+/* Contact details auto-save: clear, truthful save state; no manual save footer. */
+.contact-directory-drawer .dialog-footer-hint{display:none}
+.contact-directory-drawer .drawer-footer{padding:11px 16px}
+.contact-directory-drawer .dialog-footer-actions{display:flex;width:100%;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:9px}
+.directory-autosave-info{flex:1 1 130px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.directory-autosave-status{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:650;color:#427b5a;line-height:1.45}
+.directory-autosave-status svg{width:15px;height:15px;flex-shrink:0}.directory-autosave-status[data-state="saving"],.directory-autosave-status[data-state="pending"]{color:#9a7627}
+.directory-autosave-status[data-state="error"]{color:#b64444}
+.directory-autosave-status .saving-spinner{width:13px;height:13px;border-width:2px;border-color:#e5d6b1;border-top-color:#a07925;flex-shrink:0}
+.directory-autosave-error{font-size:10.5px;color:#96622c;line-height:1.4;overflow-wrap:anywhere}
+.directory-autosave-status[data-state="error"]+.directory-autosave-error{color:#b64444}
+.directory-autosave-retry[hidden],.directory-autosave-error[hidden]{display:none!important}
+.contact-directory-drawer .directory-autosave-retry,.contact-directory-drawer .drawer-footer .danger{min-height:34px;font-size:11px;white-space:nowrap;padding:7px 11px}
+.contact-directory-drawer .drawer-footer .danger{margin-left:auto}
