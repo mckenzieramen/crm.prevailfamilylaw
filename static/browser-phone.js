@@ -18,6 +18,12 @@ export function connectionOptions({username,password,turnUsername="",turnPasswor
   media:{constraints:{audio:true,video:false},remote:{audio}},
   userAgentOptions:{authorizationUsername:name,authorizationPassword:password,logBuiltinEnabled:false,logLevel:"error",transportOptions:{server:SIP_WSS,traceSip:false},sessionDescriptionHandlerFactoryOptions:{peerConnectionConfiguration:{iceServers}}}};
 }
+export function registrationError(response){
+ const status=Number(response?.message?.statusCode);
+ const prefix=Number.isInteger(status)&&status>=300&&status<=699?"Crazytel rejected registration (SIP "+status+"). ":"Crazytel rejected registration. ";
+ const detail=status===401||status===407?"Authentication failed. Copy the current WebRTC password and confirm the trunk username.":status===403?"Registration forbidden. Verify WebRTC is saved and active; test Live → Softphone in Crazytel and contact Crazytel if it also fails.":status===404?"SIP account/domain not found. Verify the exact SIP address in Crazytel.":status===408?"Registration request timed out. Check your network and try again.":status===423?"Registration interval rejected. Contact Crazytel support.":status===429||status===503?"Provider is rate-limiting or unavailable. Wait before retrying.":status>=500?"Provider server error. Try the portal Softphone or contact Crazytel.":"Verify the WebRTC settings are saved and test the portal Softphone.";
+ return prefix+detail;
+}
 export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
  const busy=()=>!!call&&!call.endedAt;
@@ -52,7 +58,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
    const failure=(text)=>{if(!current())return;setPhase("error",text);rejectReg(Error(text))};
    const delegate={
     onRegistered(){if(!current())return;clearTimeout(regTimer);pendingReject=null;setPhase("registered");resolveReg()},
-    onUnregistered(){if(current()&&!closing)setPhase("error","The phone is no longer registered. Reconnect.")},
+    onUnregistered(){if(current()&&!closing&&phase==="registered")setPhase("error","The phone is no longer registered. Reconnect.")},
     onServerDisconnect(){if(!current()||closing)return;failure("Connection lost. Check internet and reconnect.");if(busy())endCall("Connection lost")},
     onCallCreated(){if(current()&&busy())emit()},
     onCallReceived(){if(!current())return;call={direction:"Inbound",number:"",contact:"",state:"incoming",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit()},
@@ -63,7 +69,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
    regTimer=setTimeout(()=>failure("Crazytel registration timed out. Verify WebRTC is enabled, credentials and network."),timeoutMs);
    await Promise.race([user.connect(),ready]);
    if(!current())throw Error("Connection cancelled.");
-   await Promise.race([user.register({requestDelegate:{onReject(){failure("Crazytel rejected registration. Check WebRTC credentials.")}}}),ready]);
+   await Promise.race([user.register({requestDelegate:{onReject(response){failure(registrationError(response))}}}),ready]);
    await ready;return snapshot()
   }catch(e){
    if(id===epoch){const failed=user;epoch++;user=null;clearTimeout(regTimer);pendingReject=null;stopMedia(failed);try{await failed?.disconnect()}catch{};setPhase("error",String(e.message||"Unable to register with Crazytel."))}
