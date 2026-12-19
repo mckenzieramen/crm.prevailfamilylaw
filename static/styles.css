@@ -1200,3 +1200,30 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .dial-au-readout time{font-size:13px;font-weight:750;color:#243546;line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap}
 .anchored-dialer .dial-au-time{margin-bottom:8px;padding:6px 8px;gap:7px}
 .anchored-dialer .dial-au-readout time{font-size:12px}
+
+/* Shared client priority control — next to assignment and status. */
+.thread-priority-control{display:flex;align-items:center;gap:6px;justify-content:flex-start;min-width:0;border:1px solid var(--priority-edge);background:var(--priority-bg);color:var(--priority-ink);border-radius:8px;padding:5px 7px;cursor:pointer;font:inherit}
+.thread-priority-control.priority-unset,.workflow-menu-option.priority-unset{--priority-ink:#687788;--priority-edge:#e2e7ed;--priority-bg:#f7f9fb;--priority-dot:#9ca9b6}
+.thread-priority-control.priority-low,.workflow-menu-option.priority-low{--priority-ink:#3c6b92;--priority-edge:#d5e5f2;--priority-bg:#edf5fc;--priority-dot:#6798c2}
+.thread-priority-control.priority-medium,.workflow-menu-option.priority-medium{--priority-ink:#8b6b22;--priority-edge:#eddba9;--priority-bg:#fff5d9;--priority-dot:#d4ab42}
+.thread-priority-control.priority-high,.workflow-menu-option.priority-high{--priority-ink:#a45a22;--priority-edge:#efdbc6;--priority-bg:#fff2e5;--priority-dot:#dc9250}
+.thread-priority-control.priority-urgent,.workflow-menu-option.priority-urgent{--priority-ink:#a94350;--priority-edge:#f0d1d7;--priority-bg:#fff0f2;--priority-dot:#d56577}
+.thread-priority-header{height:42px;min-height:42px;width:99px;max-width:115px;flex-shrink:0}
+.thread-priority-profile{min-height:28px;width:auto;max-width:100%;padding:4px 6px}
+.priority-flag,.priority-chevron{display:grid;place-items:center;flex:none}
+.priority-flag .icon,.priority-flag svg{width:14px;height:14px}
+.priority-chevron .icon,.priority-chevron svg{width:11px;height:11px}
+.priority-copy{display:flex;flex-direction:column;min-width:0;flex:1;gap:2px;text-align:left}
+.priority-label{font-size:9.5px;font-weight:550;line-height:1.15;color:inherit;opacity:.85}
+.priority-value{font-size:11.5px;font-weight:720;line-height:1.25;white-space:nowrap}
+.thread-priority-control[aria-expanded=true]{box-shadow:0 0 0 2px #c5a45c30;border-color:#c6a75d}
+.thread-priority-control[aria-expanded=true] .priority-chevron{transform:rotate(180deg)}
+.thread-priority-menu .workflow-menu-option .workflow-option-dot{background:var(--priority-dot)}
+.thread-priority-menu .workflow-menu-option[aria-selected=true]{background:var(--priority-bg);border-color:var(--priority-edge);color:var(--priority-ink)}
+@container(max-width:680px){
+ .unified-thread .thread-header{flex-wrap:wrap}
+ .thread-header-controls{width:100%;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+ .thread-assignee-header{flex:1;min-width:112px;max-width:210px}
+ .thread-priority-header{height:39px;min-height:39px;width:88px;max-width:96px;padding:4px 5px;gap:4px}
+}
+@container(max-width:360px){.thread-header-controls{justify-content:flex-start}.thread-assignee-header{flex:1;max-width:none}.thread-priority-header{flex:0 0 88px}}

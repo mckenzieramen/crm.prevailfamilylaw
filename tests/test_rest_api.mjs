@@ -92,6 +92,14 @@ const onlyLead=await request("handoff","POST",{assignee:{uid:staff.uid},lead:{..
 
 
 const contactAssignmentId=ids.contacts;
+for(const priority of ["Low","Medium","High","Urgent",""]){
+ const ack=await request("records/contacts/"+contactAssignmentId,"PUT",{priority});assert.equal(ack.record.priority,priority);
+}
+await request("records/leads/"+ids.leads,"PUT",{priority:"Low"});
+state=await request("state");assert.equal(state.leads.find(r=>r.id===ids.leads).priority,"Low");
+assert.equal(state.contacts.find(r=>r.id===contactAssignmentId).priority,"");
+await assert.rejects(()=>request("records/contacts/"+contactAssignmentId,"PUT",{priority:"Invalid"}),/Invalid priority/);
+
 const firstAssignment=await request("records/contacts/"+contactAssignmentId+"/assignment","PUT",{uid:staff.uid});
 assert.equal(firstAssignment.assigned_uid,staff.uid);assert.equal(firstAssignment.assigned_by_uid,owner.uid);
 state=await request("state");assert.equal(state.contacts.find(r=>r.id===contactAssignmentId).assigned_uid,staff.uid);

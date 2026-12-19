@@ -21,11 +21,11 @@ const icons={
  briefcase:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 13h18M10 13v2h4v-2"/>',
  report:'<path d="M3 3v18h18M7 15v-4M12 15V5M17 15V8"/>',
  desk:'<path d="M3 21h18M4 21V8l8-5 8 5v13M9 21v-7h6v7M8 10h.01M12 10h.01M16 10h.01"/>',
- settings:'<circle cx="12" cy="12" r="3"/><path d="m10 3-.5 2.3-2 .9-2-.9-2.1 2.1.9 2-.9 2L1 12l2.5.6.11 2-.9 2 2.1 2.1 2-.9 2 .9L10 21h3l.5-2.3 2-.9 2 .9 2.1-2.1-.9-2 .9-2L22 12l-2.5-.6-.9-2 .9-2-2.1-2.1-2 .9-2-.9L13 3z"/>',
+ settings:'<circle cx="12" cy="12" r="3"/><path d="m10 3-.5 2.3-2 .9-2-.9-2.1 2.1.9 2-.9 2L1 12l2.5.6.12 2-.9 2 2.1 2.1 2-.9 2 .9L10 21h3l.5-2.3 2-.9 2 .9 2.1-2.1-.9-2 .9-2L22 12l-2.5-.6-.9-2 .9-2-2.1-2.1-2 .9-2-.9L13 3z"/>',
  search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>', plus:'<path d="M12 5v14M5 12h14"/>',
  chevron:'<path d="m9 18 6-6-6-6"/>', left:'<path d="m15 18-6-6 6-6"/>', down:'<path d="m6 9 6 6 6-6"/>', bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',logout:'<path d="M10 17l5-5-5-5M15 12H3M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/>',
  more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>', download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>', menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',
- check:'<path d="m4 12 5 5 11-11"/>',eye:'<path d="M2 12s3-6 10-6 10 6 10 6-3 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',external:'<path d="M13 4h7v7M20 4l-9 9M10 4H4v16h16v-6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',filter:'<path d="M3 6h18M6 12h12M9 18h6"/>', shield:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/>', edit:'<path d="m13 6 5 5M4 20l5-1L21 7l-5-5L4 14z"/>',trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
+ check:'<path d="m4 12 5 5 11-11"/>',eye:'<path d="M2 12s3-6 10-6 10 6 10 6-3 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',external:'<path d="M13 4h7v7M20 4l-9 9M10 4H4v16h16v-6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',filter:'<path d="M3 6h18M6 12h12M9 18h6"/>', flag:'<path d="M5 21V4m0 1c4-4 10 4 14 0v10c-4 4-10-4-14 0"/>', shield:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/>', edit:'<path d="m13 6 5 5M4 20l5-1L21 7l-5-5L4 14z"/>',trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
 };
 Object.assign(icons,{
  home:'<path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/>',
@@ -45,6 +45,7 @@ const STAGES=["New enquiry","Contacted","Intake sent","Intake completed","Consul
 const SERVICES=["Divorce & separation","Parenting & children","Property settlement","Spousal maintenance","Family violence","Litigation","Family law advice","Other"];
 const SOURCES=["Google Ads","Website","Facebook","Instagram","TikTok","Referral","Organic search","Phone","Other"];
 const PRIORITIES=["Normal","High","Urgent"];
+const LEAD_PRIORITIES=["Low","Medium","High","Urgent"];
 const CALL_OUTCOMES=["Answered","No answer","Left voicemail","Voicemail full","Rejected","Wrong number","Busy","Missed","Failed"];
 const CALL_FOLLOWUP=["Need follow-up","Finished","Not to proceed"];
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -55,7 +56,7 @@ const initials=v=>String(v||"?").split(/\s+/).slice(0,2).map(x=>x.charAt(0).toUp
 const cap=v=>v.replaceAll("_"," ").replace(/^./,a=>a.toUpperCase());
 const F=(key,label,type="text",required=false,options=[],extra={})=>({key,label,type,required,options,...extra});
 const definitions={
- leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","select",true,SERVICES),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("notes","Enquiry and follow-up notes","textarea")]},
+ leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","select",true,SERVICES),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,LEAD_PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("notes","Enquiry and follow-up notes","textarea")]},
  contacts:{title:"Contacts",singular:"Contact",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","phone","email","status","created","last_activity","notes"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("status","Status","select",false,["Open","Pending","On hold","Solved","Closed"]),F("type","Contact type","select",true,["Prospective client","Client","Referral partner","Other"]),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
  conversations:{title:"Conversations",singular:"Conversation",icon:"message",description:"Record emails, messages and communication history in one place.",columns:["contact","channel","subject","direction","status","date"],fields:[F("contact","Contact","contact",true),F("channel","Channel","select",true,["Email","SMS","WhatsApp","Other"]),F("direction","Direction","select",true,["Outbound","Inbound"]),F("recipient","Recipient email","email"),F("subject","Subject"),F("message","Message or communication notes","textarea",true),F("date","Date","date"),F("status","Status","select",true,["Logged","Draft","Received"])]},
  calls:{title:"Phone System",singular:"Call log",icon:"phone",description:"Capture call outcomes, notes and scheduled callbacks.",columns:["contact","phone","direction","status","followup_status","date","time","duration","next_followup"],fields:[F("contact","Contact","contact",true),F("phone","Phone number","tel"),F("direction","Direction","select",true,["Outbound","Inbound"]),F("status","Call outcome","select",true,[...CALL_OUTCOMES,"Voicemail"]),F("followup_status","Follow-up decision","select",false,CALL_FOLLOWUP),F("date","Date","date"),F("time","Time","time"),F("duration","Duration (minutes)","number"),F("next_followup","Callback date","date"),F("notes","Call notes","textarea")]},
@@ -73,7 +74,7 @@ let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
-const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.11"));
+const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.12"));
 
 let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
@@ -99,7 +100,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.11");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.12");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -178,7 +179,7 @@ function field(f,v){
  return '<div class="field '+(f.type==="textarea"||f.full?"full":"")+'"><label for="'+esc(id)+'">'+esc(f.label)+(f.required?' <span>*</span>':"")+'</label>'+html+'</div>';
 }
 function defaults(kind){const s=state.settings;return {
- leads:{status:"New enquiry",priority:"Normal",source:"Website",assigned:state.user.name},
+ leads:{status:"New enquiry",priority:"Medium",source:"Website",assigned:state.user.name},
  contacts:{type:"Prospective client",status:"Open"},
  conversations:{channel:"Email",direction:"Outbound",status:"Logged",date:today()},
  calls:{direction:"Outbound",status:"No answer",duration:0,date:today(),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Australia/Sydney",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date())},
@@ -305,8 +306,8 @@ function contactWorkflowControl(r,where="table"){
  const current=String(contactWorkflowPending.get(String(r.id))??r.status??""),pending=contactWorkflowSaving.has(String(r.id)),color=statusColor(current);
  return '<button type="button" class="contact-workflow-control contact-workflow-'+esc(where)+' '+esc(color)+(pending?" is-saving":"")+'" role="combobox" aria-label="Change status for '+esc(r.name)+'" aria-haspopup="listbox" aria-expanded="false" data-contact-workflow="'+esc(r.id)+'" value="'+esc(current)+'" '+(pending?"disabled":"")+'><span class="contact-workflow-dot" aria-hidden="true"></span><span class="contact-workflow-text">'+esc(current||"Not set")+'</span><span class="contact-workflow-chevron" aria-hidden="true">'+ic("down")+'</span></button>'
 }
-function workflowMenuMarkup(current){
- return '<div class="workflow-menu-heading">Change status</div><div id="contact-workflow-options" class="workflow-menu-list" role="listbox" aria-label="Contact status">'+["",...CONTACT_WORKFLOW_STATUSES].map((s,i)=>'<button type="button" tabindex="-1" class="workflow-menu-option '+statusColor(s)+'" id="workflow-option-'+i+'" data-workflow-option="'+esc(s)+'" role="option" aria-selected="'+(s===current)+'"><span class="workflow-option-dot"></span><span class="workflow-option-label">'+esc(s||"Not set")+'</span>'+(s===current?'<span class="workflow-option-check">'+ic("check")+'</span>':"")+'</button>').join("")+'</div>'
+function workflowMenuMarkup(current,values=["",...CONTACT_WORKFLOW_STATUSES],priority=false){
+ return '<div class="workflow-menu-heading">'+(priority?"Change priority":"Change status")+'</div><div id="contact-workflow-options" class="workflow-menu-list" role="listbox" aria-label="'+(priority?"Client priority":"Contact status")+'">'+values.map((s,i)=>'<button type="button" tabindex="-1" class="workflow-menu-option '+(priority?priorityColor(s):statusColor(s))+'" id="workflow-option-'+i+'" data-workflow-option="'+esc(s)+'" role="option" aria-selected="'+(s===current)+'"><span class="workflow-option-dot"></span><span class="workflow-option-label">'+esc(s||"Not set")+'</span>'+(s===current?'<span class="workflow-option-check">'+ic("check")+'</span>':"")+'</button>').join("")+'</div>'
 }
 function closeContactWorkflowMenu(focus=false){
  const m=contactWorkflowMenu;if(!m)return;contactWorkflowMenu=null;
@@ -334,24 +335,25 @@ function setWorkflowActive(index,scroll=false){
  if(scroll)options[m.index].scrollIntoView?.({block:"nearest"})
 }
 function selectWorkflowOption(value){
- const m=contactWorkflowMenu;if(!m||!["",...CONTACT_WORKFLOW_STATUSES].includes(value))return;
- const trigger=m.trigger;closeContactWorkflowMenu(true);trigger.value=value;void changeContactWorkflow(trigger)
+ const m=contactWorkflowMenu;if(!m||!m.values.includes(value))return;
+ const trigger=m.trigger,priority=m.priority;closeContactWorkflowMenu(true);trigger.value=value;if(priority)void changeThreadPriority(trigger);else void changeContactWorkflow(trigger)
 }
 function openContactWorkflowMenu(trigger){
  if(!trigger||trigger.disabled||!state)return;
  if(contactWorkflowMenu?.trigger===trigger){closeContactWorkflowMenu(true);return}
  closeAnnotationCommands();closeContactWorkflowMenu();closeThreadAssignmentMenu();
- const r=record("contacts",trigger.dataset.contactWorkflow);if(!r)return;
- const current=String(r.status||""),panel=document.createElement("div");
- panel.className="contact-workflow-menu";panel.id="contact-workflow-menu";panel.innerHTML=workflowMenuMarkup(current);
+ const priority=!!trigger.dataset.threadPriority,kind=priority?trigger.dataset.threadPriority:"contacts",id=priority?trigger.dataset.recordId:trigger.dataset.contactWorkflow;
+ const r=record(kind,id);if(!r)return;
+ const values=priority?priorityValues(kind):["",...CONTACT_WORKFLOW_STATUSES],current=priority?normalizedPriority(r.priority):String(r.status||""),panel=document.createElement("div");
+ panel.className="contact-workflow-menu"+(priority?" thread-priority-menu":"");panel.id="contact-workflow-menu";panel.innerHTML=workflowMenuMarkup(current,values,priority);
  panel.addEventListener("mousedown",e=>{if(e.target.closest?.(".workflow-menu-option"))e.preventDefault()});
  panel.addEventListener("click",e=>{const option=e.target.closest?.("[data-workflow-option]");if(option){e.preventDefault();e.stopPropagation();selectWorkflowOption(option.dataset.workflowOption)}});
- document.body.appendChild(panel);contactWorkflowMenu={trigger,panel,index:Math.max(0,["",...CONTACT_WORKFLOW_STATUSES].indexOf(current))};
+ document.body.appendChild(panel);contactWorkflowMenu={trigger,panel,priority,values,index:Math.max(0,values.indexOf(current))};
  trigger.setAttribute("aria-controls","contact-workflow-options");trigger.setAttribute("aria-expanded","true");
  positionContactWorkflowMenu();setWorkflowActive(contactWorkflowMenu?.index||0)
 }
 function contactWorkflowKeydown(e){
- const trigger=e.target.closest?.("button[data-contact-workflow]"),m=contactWorkflowMenu;
+ const trigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority]"),m=contactWorkflowMenu;
  if(!trigger||e.isComposing)return false;
  if(m?.trigger!==trigger){
   if(["Enter"," ","ArrowDown","ArrowUp"].includes(e.key)){e.preventDefault();openContactWorkflowMenu(trigger);return true}
@@ -359,9 +361,9 @@ function contactWorkflowKeydown(e){
  }
  if(e.key==="Escape"){e.preventDefault();closeContactWorkflowMenu(true);return true}
  if(e.key==="Tab"){closeContactWorkflowMenu();return false}
- if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();setWorkflowActive(e.key==="Home"?0:e.key==="End"?CONTACT_WORKFLOW_STATUSES.length:m.index+(e.key==="ArrowDown"?1:-1),true);return true}
- if(["Enter"," "].includes(e.key)){e.preventDefault();selectWorkflowOption(["",...CONTACT_WORKFLOW_STATUSES][m.index]);return true}
- if(/^[a-z]$/i.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const idx=["Not set",...CONTACT_WORKFLOW_STATUSES].findIndex(v=>v.toLowerCase().startsWith(e.key.toLowerCase()));if(idx>=0){e.preventDefault();setWorkflowActive(idx,true);return true}}
+ if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();setWorkflowActive(e.key==="Home"?0:e.key==="End"?m.values.length-1:m.index+(e.key==="ArrowDown"?1:-1),true);return true}
+ if(["Enter"," "].includes(e.key)){e.preventDefault();selectWorkflowOption(m.values[m.index]);return true}
+ if(/^[a-z]$/i.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const idx=m.values.findIndex(v=>(v||"Not set").toLowerCase().startsWith(e.key.toLowerCase()));if(idx>=0){e.preventDefault();setWorkflowActive(idx,true);return true}}
  return false
 }
 
@@ -483,6 +485,43 @@ async function changeThreadAssignment(el){
   toast(uid?"Assignment updated":"Unassigned")
  }catch(err){toast(err.message||"Unable to update assignment.",true)}
  finally{threadAssignmentPending.delete(key);threadAssignmentSaving.delete(key);syncThreadAssignmentControls()}
+}
+
+
+const threadPriorityPending=new Map();
+const priorityValues=kind=>kind==="leads"?LEAD_PRIORITIES:["",...LEAD_PRIORITIES];
+function normalizedPriority(v){return v==="Normal"?"Medium":LEAD_PRIORITIES.includes(v)?v:""}
+function priorityColor(v){return "priority-"+(normalizedPriority(v)||"unset").toLowerCase()}
+function priorityButtonContent(value,where,pending){
+ return '<span class="priority-flag" aria-hidden="true">'+ic("flag")+'</span><span class="priority-copy">'+(where==="header"?'<span class="priority-label">Priority</span>':"")+'<span class="priority-value">'+esc(value||"Not set")+'</span></span><span class="priority-chevron" aria-hidden="true">'+(pending?'<span class="assignee-saving-spinner"></span>':ic("down"))+'</span>'
+}
+function threadPriorityControl(t,where="header"){
+ const target=threadAssigneeRecord(t);if(!target)return "";
+ const {kind,r}=target,key=kind+":"+r.id,pending=threadPriorityPending.has(key),value=pending?threadPriorityPending.get(key):normalizedPriority(r.priority);
+ return '<button type="button" class="contact-workflow-control thread-priority-control thread-priority-'+where+' '+priorityColor(value)+(pending?' is-saving':'')+'" role="combobox" aria-label="Priority: '+esc(value||"Not set")+'" title="Priority: '+esc(value||"Not set")+'" aria-haspopup="listbox" aria-expanded="false" data-thread-priority="'+kind+'" data-record-id="'+esc(r.id)+'" value="'+esc(value)+'" '+(pending?'disabled aria-busy="true"':'')+'>'+priorityButtonContent(value,where,pending)+'</button>'
+}
+function syncThreadPriorityControls(kind,id){
+ const r=state&&record(kind,id);if(!r)return;
+ const key=kind+":"+id,pending=threadPriorityPending.has(key),value=pending?threadPriorityPending.get(key):normalizedPriority(r.priority);
+ $$("button[data-thread-priority]").forEach(el=>{
+  if(el.dataset.threadPriority!==kind||el.dataset.recordId!==String(id))return;
+  el.value=value;el.disabled=pending;el.classList.toggle("is-saving",pending);
+  for(const color of ["low","medium","high","urgent","unset"])el.classList.toggle("priority-"+color,priorityColor(value)==="priority-"+color);
+  el.innerHTML=priorityButtonContent(value,el.classList.contains("thread-priority-header")?"header":"profile",pending);
+  el.setAttribute("aria-label","Priority: "+(value||"Not set"));el.setAttribute("title","Priority: "+(value||"Not set"));el.setAttribute("aria-busy",String(pending))
+ })
+}
+async function changeThreadPriority(el){
+ const kind=el.dataset.threadPriority,id=String(el.dataset.recordId||""),r=state&&record(kind,id),key=kind+":"+id,value=String(el.value||"");
+ if(!r||!["contacts","leads"].includes(kind)||threadPriorityPending.has(key)||!priorityValues(kind).includes(value))return;
+ if(normalizedPriority(r.priority)===value)return;
+ threadPriorityPending.set(key,value);syncThreadPriorityControls(kind,id);
+ try{
+  const response=await api("records/"+kind+"/"+id,"PUT",{priority:value});
+  const latest=state&&record(kind,id);if(latest)latest.priority=response?.record?.priority??value;
+  toast("Priority updated")
+ }catch(err){toast(err.message||"Unable to save priority.",true)}
+ finally{threadPriorityPending.delete(key);syncThreadPriorityControls(kind,id)}
 }
 
 function threadWorkflowControl(t){
@@ -994,7 +1033,7 @@ function topConversationActions(){
 }
 function threadHeader(t){
  const p=t?.p||{};
- return '<header class="thread-header">'+(t?'<button type="button" class="icon-btn thread-back" data-action="thread-back" title="Back to conversations" aria-label="Back to conversations">'+ic("left")+'</button>'+avatar(t.name)+'<div class="thread-contact"><h2>'+esc(t.name)+'</h2><div>'+(p.phone?ic("phone")+' '+esc(p.phone):p.email?ic("inbox")+' '+esc(p.email):pill(t.lead?"Lead":p.type||"Contact"))+'</div></div>':'<div class="thread-contact"><h2>No contact selected</h2></div>')+'<div class="thread-header-controls">'+threadAssignmentControl(t,"header")+threadWorkflowControl(t)+threadHeaderActions(t)+'</div></header>'
+ return '<header class="thread-header">'+(t?'<button type="button" class="icon-btn thread-back" data-action="thread-back" title="Back to conversations" aria-label="Back to conversations">'+ic("left")+'</button>'+avatar(t.name)+'<div class="thread-contact"><h2>'+esc(t.name)+'</h2><div>'+(p.phone?ic("phone")+' '+esc(p.phone):p.email?ic("inbox")+' '+esc(p.email):pill(t.lead?"Lead":p.type||"Contact"))+'</div></div>':'<div class="thread-contact"><h2>No contact selected</h2></div>')+'<div class="thread-header-controls">'+threadAssignmentControl(t,"header")+threadPriorityControl(t,"header")+threadWorkflowControl(t)+threadHeaderActions(t)+'</div></header>'
 }
 function threadCreatedDay(r){
  const t=new Date(r.created||"");
@@ -1410,7 +1449,7 @@ function threadDetails(t){
  const assigned=threadAssigneeRecord(t)?.r.assigned||"Unassigned";
  const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+(kind==="contacts"?input("type","Contact type","select",types,"required"):'<span class="profile-type">Lead</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(type)+'</span></div>';
  const notes=editable?'<details class="profile-private-notes" '+(Object.hasOwn(profileDraft(kind,p.id),"notes")?"open":"")+'><summary>'+ic("note")+' Private '+(kind==="leads"?"lead":"contact")+' notes '+ic("down")+'</summary>'+input("notes","Private notes","textarea")+'</details>':"";
- return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",threadAssignmentControl(t,"profile"))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Priority","flag",threadPriorityControl(t,"profile")||'<span class="profile-empty-status">Not set</span>')+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+info("Assigned to","users",assigned,"",threadAssignmentControl(t,"profile"))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -1629,7 +1668,7 @@ function deskForm(){
  let newLead=deskMode!=="task",leadOnly=deskMode==="lead-only";
  return '<form id="desk-form" class="desk-form"><div class="alert" id="desk-error" role="alert"></div>'+
  (newLead?'<section class="desk-form-section"><h3>'+ic("users")+' Client information</h3><div class="form-grid">'+[F("lead_name","Full name","text",true),F("lead_phone","Phone number","tel"),F("lead_email","Email address","email"),F("lead_source","Lead source","select",true,SOURCES),F("lead_service","Area of law","select",true,SERVICES),F("lead_notes","Enquiry notes","textarea")].map(f=>field(f,f.key==="lead_source"?"Referral":"")).join("")+'</div></section>':"")+
- (leadOnly?'<section class="desk-form-section"><h3>'+ic("users")+' Lead assignment</h3><div class="form-grid">'+deskAssignee()+field(F("lead_due","Next follow-up (optional)","date"),"")+field(F("lead_priority","Priority","select",true,PRIORITIES),"Normal")+'</div></section>':'<section class="desk-form-section"><h3>'+ic("tasks")+' '+(newLead?"Follow-up task":"Task details")+'</h3><div class="form-grid">'+field({...F("task_title","Task title","text",true),full:true},newLead?"Follow up new enquiry":"")+(newLead?"":field({...F("task_contact","Related contact","contact"),full:true},""))+field({...F("task_notes","Instructions for the assignee","textarea"),full:true},"")+deskAssignee()+field(F("task_date","Due date (Sydney)","date",true),today())+field(F("task_priority","Priority","select",true,PRIORITIES),"Normal")+'</div></section>')+'<div class="desk-submit-row"><button type="button" class="btn" data-action="desk-reset">Clear form</button><button class="btn primary" type="submit">'+ic("check")+(leadOnly?"Create assigned lead":newLead?"Create lead & assign task":"Assign task")+'</button></div></form>'
+ (leadOnly?'<section class="desk-form-section"><h3>'+ic("users")+' Lead assignment</h3><div class="form-grid">'+deskAssignee()+field(F("lead_due","Next follow-up (optional)","date"),"")+field(F("lead_priority","Priority","select",true,LEAD_PRIORITIES),"Medium")+'</div></section>':'<section class="desk-form-section"><h3>'+ic("tasks")+' '+(newLead?"Follow-up task":"Task details")+'</h3><div class="form-grid">'+field({...F("task_title","Task title","text",true),full:true},newLead?"Follow up new enquiry":"")+(newLead?"":field({...F("task_contact","Related contact","contact"),full:true},""))+field({...F("task_notes","Instructions for the assignee","textarea"),full:true},"")+deskAssignee()+field(F("task_date","Due date (Sydney)","date",true),today())+field(F("task_priority","Priority","select",true,PRIORITIES),"Normal")+'</div></section>')+'<div class="desk-submit-row"><button type="button" class="btn" data-action="desk-reset">Clear form</button><button class="btn primary" type="submit">'+ic("check")+(leadOnly?"Create assigned lead":newLead?"Create lead & assign task":"Assign task")+'</button></div></form>'
 }
 function deskQueueContent(all=false){
  const rows=d("tasks").filter(delegatedByMe),open=rows.filter(t=>!doneTask(t)),complete=rows.filter(doneTask),shown=deskQueue==="completed"?complete:deskQueue==="all"?rows:open;
@@ -1732,9 +1771,9 @@ function render(){
  if(!state)return;
  if(solicitorPortal){renderPortal();return}
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:d("contacts").length,leads:d("leads").length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
- const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.11")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
+ const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.12")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.11")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.12")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();
 }
 function renderView(){
@@ -1821,7 +1860,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.11");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.12");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -1990,7 +2029,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.11"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.12"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -2209,7 +2248,7 @@ document.addEventListener("click",async e=>{
  if(threadAssignmentMenu&&!e.target.closest?.("#thread-assignment-menu"))closeThreadAssignmentMenu();
  if(e.target.closest?.("#thread-assignment-menu"))return;
  if(annotationMenu&&e.target!==annotationMenu.input&&!e.target.closest?.("#annotation-command-popover,.annotation-command-trigger"))closeAnnotationCommands();
- const workflowTrigger=e.target.closest?.("button[data-contact-workflow]");
+ const workflowTrigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority]");
  if(workflowTrigger){openContactWorkflowMenu(workflowTrigger);return}
  if(contactWorkflowMenu&&!e.target.closest?.("#contact-workflow-menu"))closeContactWorkflowMenu();
  if(e.target.closest?.(".contact-workflow-control,#contact-workflow-menu"))return;

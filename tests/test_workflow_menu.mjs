@@ -25,3 +25,12 @@ search.value="active";search.input();assert.match(list.innerHTML,/Active Staff/)
 c.assignKey={target:search,key:"Enter",preventDefault(){}};assert.equal(run("threadAssignmentKeydown(assignKey)"),true);assert.equal(c.selection[0],"staff");assert.equal(popover,null);assert.equal(aAttrs["aria-expanded"],"false");
 search.value="";run("openThreadAssignmentMenu(aTrigger)");c.assignKey.key="Escape";assert.equal(run("threadAssignmentKeydown(assignKey)"),true);assert.equal(popover,null);
 console.log("PASS: searchable assignment popover placement, filtering, keyboard selection and Escape dismissal");
+
+c.document.createElement=()=>node();c.document.body.appendChild=n=>{menu=n};
+const priorityTrigger={...trigger,dataset:{threadPriority:"contacts",recordId:"a"},value:"Medium",getBoundingClientRect:()=>({left:610,top:400,bottom:429,width:85,height:29})};
+c.priorityTrigger=priorityTrigger;c.priorityChosen=[];
+run('state.contacts[0].priority="Medium";changeThreadPriority=async el=>priorityChosen.push(el.value)');
+run("openContactWorkflowMenu(priorityTrigger)");assert.match(menu.innerHTML,/Change priority/);assert.match(menu.innerHTML,/data-workflow-option="Medium" role="option" aria-selected="true"/);
+c.e={target:priorityTrigger,key:"ArrowDown",preventDefault(){}};
+assert.equal(run("contactWorkflowKeydown(e)"),true);c.e.key="Enter";assert.equal(run("contactWorkflowKeydown(e)"),true);assert.equal(c.priorityChosen[0],"High");assert.equal(menu,null);
+console.log("PASS: premium priority menu selection and keyboard navigation");

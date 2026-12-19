@@ -16,6 +16,8 @@ export const SCHEMA={
     ],
     "priority": [
       "Normal",
+      "Low",
+      "Medium",
       "High",
       "Urgent"
     ],
@@ -32,6 +34,7 @@ export const SCHEMA={
     "email": "email",
     "phone": "text",
     "status": ["", "Open", "Pending", "On hold", "Solved", "Closed"],
+    "priority": ["", "Low", "Medium", "High", "Urgent"],
     "type": [
       "Prospective client",
       "Client",
@@ -183,7 +186,7 @@ export const SCHEMA={
 export const DEFAULTS={
   "leads": {
     "status": "New enquiry",
-    "priority": "Normal"
+    "priority": "Medium"
   },
   "contacts": {
     "type": "Prospective client"

@@ -56,3 +56,9 @@ const assignedContact=clean("contacts",{name:"Assigned example",assigned:"Team M
 assert.equal(assignedContact.assigned,"Team Member");assert.equal(assignedContact.assigned_uid,"staffUID");
 assert.equal(clean("contacts",{name:"Legacy"}).assigned,"");
 console.log("PASS: contacts support persistent assignment metadata and legacy unassigned records");
+
+for(const priority of ["","Low","Medium","High","Urgent"])assert.equal(clean("contacts",{name:"Example",priority}).priority,priority);
+for(const priority of ["Normal","Low","Medium","High","Urgent"])assert.equal(clean("leads",{name:"Example",source:"Website",service:"Family law advice",priority}).priority,priority);
+assert.throws(()=>clean("contacts",{name:"Example",priority:"Invalid"}));
+assert.equal(clean("contacts",{name:"Legacy"}).priority,"");
+console.log("PASS: persistent contact priority and compatible lead priority validation");
