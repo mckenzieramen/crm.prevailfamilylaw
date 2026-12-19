@@ -335,8 +335,8 @@ function threadHeaderActions(t){
  const dialTitle=expanded?"Close floating dialer":"Open floating dialer";
  return '<div class="btn-group thread-header-actions">'+button("","thread-dialer-toggle","phone","icon-only thread-phone-button"+(expanded?" is-open":""),'title="'+dialTitle+'" aria-label="'+dialTitle+'" aria-expanded="'+expanded+'" aria-controls="dial-panel" '+attr+' data-phone="'+esc(p.phone||"")+'"')+'</div>'
 }
-function inboxHeaderActions(){
- return '<div class="inbox-header-actions">'+button("","new","userAdd","icon-only inbox-action",'data-kind="contacts" title="Add contact" aria-label="Add contact"')+button("","new","message","icon-only inbox-action",'data-kind="conversations" title="New conversation" aria-label="New conversation"')+'</div>'
+function topConversationActions(){
+ return '<div id="top-conversation-actions" class="top-conversation-actions"'+(page==="conversations"?"":" hidden")+'>'+button("","top-add-contact","userAdd","icon-only top-conversation-icon",'title="Add contact" aria-label="Add contact"')+button("","top-new-conversation","message","icon-only top-conversation-icon",'title="New conversation" aria-label="New conversation"')+'</div>'
 }
 function threadHeader(t){
  const p=t?.p||{};
@@ -417,7 +417,7 @@ function threadDetails(t){
  if(!t)return '<aside class="thread-aside"><section class="card">'+empty("Contact details","Select a conversation to view a contact.")+'</section></aside>';
  const p=t.p,lead=t.lead,intake=sortRecent(matching("intakes",t.name))[0],appt=sortRecent(matching("appointments",t.name))[0],task=matching("tasks",t.name).filter(r=>!doneTask(r)).sort((a,b)=>a.date.localeCompare(b.date))[0];
  const kind=d("contacts").includes(p)?"contacts":"leads",attr='data-name="'+esc(t.name)+'"';
- const edit=p.id?button("","edit","edit","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" title="Edit contact information" aria-label="Edit contact information"'):button("Add contact","related","plus","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
+ const edit=p.id?button("","edit","edit","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" title="Edit contact information" aria-label="Edit contact information"'):"";
  const tagButton=p.id?button("","thread-tags","plus","icon-only",'data-kind="'+kind+'" data-id="'+esc(p.id)+'" aria-label="Edit contact tags" title="Edit contact tags"'):"";
  const tags=contactTagList(p,lead);
  const info=(label,icon,value,action="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div><label>'+esc(label)+'</label><strong>'+esc(value||"Not recorded")+'</strong></div>'+action+'</div>';
@@ -435,7 +435,7 @@ function conversationsPage(){
  const threads=threadPeople(),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
- return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2>'+inboxHeaderActions()+'</div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
+ return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList()+'</div></section>'+threadPanel(t)+threadDetails(t)+'</div></div>'
 }
 function dialControls(name="",number="",modal=false){
  const options=[...new Set([...d("contacts"),...d("leads")].map(r=>r.name).filter(Boolean))].sort();
@@ -601,6 +601,7 @@ function startWorkspace(){
 function navActive(){
  $$(".nav [data-page]").forEach(el=>{el.classList.toggle("active",el.dataset.page===page);if(el.dataset.page===page)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")});
  const title=$("#mobile-page-title");if(title)title.textContent=(definitions[page]||other[page]||other.dashboard).title;
+ const quick=$("#top-conversation-actions");if(quick)quick.hidden=page!=="conversations";
 }
 function render(){
  if(!state)return;
@@ -608,7 +609,7 @@ function render(){
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:d("contacts").length,leads:d("leads").length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
  const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon">'+ic("scales")+'</span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark">'+ic("scales")+'</span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions"><button class="icon-btn top-call" data-action="dialer" title="Quick dial" aria-label="Quick dial">'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark">'+ic("scales")+'</span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false">'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();
 }
 function renderView(){
@@ -717,8 +718,8 @@ function resetDialer(){
  if(dialPanel)dialPanel.innerHTML="";
 }
 function updateThreadDialerButtons(){
- $$('[data-action="thread-dialer-toggle"]').forEach(el=>{
-  const expanded=threadDialerExpanded(el.dataset.name||""),title=expanded?"Close floating dialer":"Open floating dialer";
+ $$('[data-action="thread-dialer-toggle"],[data-action="global-dialer-toggle"]').forEach(el=>{
+  const expanded=el.dataset.action==="global-dialer-toggle"?dialPanelOpen&&!dialMinimized:threadDialerExpanded(el.dataset.name||""),title=expanded?"Close floating dialer":"Open floating dialer";
   el.classList.toggle("is-open",expanded);el.setAttribute("aria-expanded",String(expanded));el.setAttribute("aria-label",title);el.title=title
  })
 }
@@ -729,6 +730,16 @@ function syncDialer(){
  const snap=phoneSnapshot(),sub=snap.active?"Call in progress":snap.phase==="registered"?"Crazytel connected":"Business phone";
  dialPanel.innerHTML='<section class="floating-dialer '+(dialMinimized?"minimized":"")+'" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong><small>'+(dialMinimized?esc(snap.active?sub:dialContact||dialValue||sub):esc(sub))+'</small></div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true)+'</div>')+'</section>';
  if(snap.active)$$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",dialPanel).forEach(el=>el.disabled=true)
+}
+function toggleGlobalDialer(){
+ if(!state||busy)return;
+ if(dialPanelOpen&&!dialMinimized){
+  if(phoneSnapshot().active)dialMinimized=true;
+  else {dialPanelOpen=false;dialMinimized=false}
+  syncDialer();return
+ }
+ if(page==="conversations"&&selectedThread){dialer(selectedThread,person(selectedThread).phone||"");return}
+ dialer()
 }
 function toggleThreadDialer(name,number){
  if(!state||busy)return;
@@ -810,6 +821,9 @@ document.addEventListener("click",async e=>{
  case "toggle-user":if(confirm("Change this user's access?")){await api("users/"+id,"PUT",{active:Number(el.dataset.active)});await refresh();render();fetchOwnerData();directoryReady=false;toast("Access updated")}break;
  case "search":globalSearch();break;
  case "notifications":notifications();break;
+ case "top-add-contact":{if(busy)break;const p=page==="conversations"&&selectedThread?person(selectedThread):null;editor("contacts",null,p&&!p.id?{name:p.name,phone:p.phone||"",email:p.email||""}:{});break}
+ case "top-new-conversation":{if(busy)break;const p=page==="conversations"&&selectedThread?person(selectedThread):null;editor("conversations",null,p?{contact:p.name,recipient:p.email||""}:{});break}
+ case "global-dialer-toggle":toggleGlobalDialer();break;
  case "dialer":dialer();break;
  case "dial-minimize":dialMinimized=!dialMinimized;syncDialer();break;
  case "dial-close":if(phoneSnapshot().active){dialMinimized=true;syncDialer();break}dialPanelOpen=false;dialMinimized=false;syncDialer();break;

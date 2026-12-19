@@ -566,16 +566,20 @@ tbody tr:hover{background:#f7f9fc}
  .unified-compose{padding:9px}
 }
 
-/* Inbox actions: icon-only Add contact and New conversation in left column. */
+/* Icon-only client actions in the dark global top bar, directly before Quick dial. */
 .unified-conversations .inbox-list-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .unified-conversations .inbox-list-heading h2{flex:1;min-width:0}
-.inbox-header-actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}
-.unified-conversations .inbox-header-actions .inbox-action{width:30px;height:30px;min-height:30px;min-width:30px;padding:0;display:grid;place-items:center;border:1px solid #dfe4e9;background:#fff;color:#536477;border-radius:7px;flex-shrink:0}
-.unified-conversations .inbox-header-actions .inbox-action:hover{background:#faf0d5;color:#7e6027;border-color:#e1c989}
-.inbox-header-actions .inbox-action .icon{width:16px;height:16px;display:grid;place-items:center}
-.inbox-header-actions .inbox-action .icon svg{width:16px;height:16px}
+.topbar .top-conversation-actions{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+.topbar .top-conversation-actions[hidden]{display:none}
+.topbar .top-conversation-actions .top-conversation-icon{display:grid;place-items:center;width:32px;height:32px;min-height:32px;min-width:32px;padding:0;background:transparent;color:#e6ebf2;border:0;border-radius:50%;box-shadow:none}
+.topbar .top-conversation-actions .top-conversation-icon:hover{background:#ffffff17;color:#fff}
+.topbar .top-conversation-actions .top-conversation-icon .icon,.topbar .top-conversation-actions .top-conversation-icon .icon svg{width:18px;height:18px}
+.topbar .top-call.is-open{background:#367454;color:white}
+.topbar .top-call.is-open:hover{background:#2c6146;color:white}
 .unified-thread .thread-header-actions .thread-phone-button{width:34px;height:34px;min-height:34px;flex:0 0 34px}
 .unified-thread .thread-header-actions .thread-phone-button.is-open{background:#367454;color:#fff;border-color:#367454}
 .unified-thread .thread-header-actions .thread-phone-button.is-open:hover{background:#2c6146}
 .unified-thread.thread-empty{align-items:stretch;justify-content:flex-start}
 .unified-thread .thread-empty-main{flex:1;min-height:0;display:grid;place-items:center;padding:16px;text-align:center}
+@media(max-width:720px){.topbar .top-conversation-actions{gap:2px}.topbar .top-conversation-actions .top-conversation-icon{width:30px;height:30px;min-width:30px;min-height:30px}}
+@media(max-width:400px){.topbar:has(.top-conversation-actions:not([hidden])) .mobile-page-title{display:none}}
