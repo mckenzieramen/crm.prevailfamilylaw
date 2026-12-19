@@ -991,12 +991,14 @@ function groupedByContact(rows,key){
  return groups
 }
 let inboxStatus="Open",inboxRailCollapsed=true;
-try{inboxRailCollapsed=localStorage.getItem("prevail-inbox-rail")!=="expanded"}catch{}
+try{inboxRailCollapsed=localStorage.getItem("prevail-inbox-rail-v2")!=="expanded"}catch{}
 function inboxThreadStatus(t){const v=String(t.contact?.status||"").toLowerCase();return CONTACT_WORKFLOW_STATUSES.find(x=>x.toLowerCase()===v)||"Open"}
 function inboxVisibleThreads(threads){return threadQuery.trim()?threads:threads.filter(t=>inboxThreadStatus(t)===inboxStatus)}
 function inboxStatusRail(threads){
- const icons=["●","◷","Ⅱ","✓","□"];
- return '<nav aria-label="Conversation status" style="flex:none;width:'+(inboxRailCollapsed?'42':'118')+'px;display:flex;flex-direction:column;gap:5px;padding:6px 3px;border-right:1px solid #deded8;overflow:hidden"><button type="button" class="btn small" data-action="inbox-rail-toggle" title="Toggle status navigation" aria-expanded="'+!inboxRailCollapsed+'">'+(inboxRailCollapsed?'»':'«')+'</button>'+CONTACT_WORKFLOW_STATUSES.map((v,i)=>{const count=threads.filter(t=>inboxThreadStatus(t)===v).length,label=v==="On hold"?"On Hold":v;return '<button type="button" class="btn small '+(v===inboxStatus?'primary':'')+'" data-action="inbox-status" data-status="'+esc(v)+'" aria-pressed="'+(v===inboxStatus)+'" title="'+esc(label+' · '+count)+'" style="display:flex;align-items:center;justify-content:'+(inboxRailCollapsed?'center':'space-between')+';gap:4px;padding:7px 3px;min-width:0"><span aria-hidden="true">'+icons[i]+'</span>'+(inboxRailCollapsed?'':'<span>'+label+'</span><small>'+count+'</small>')+'</button>'}).join("")+'</nav>'
+ const paths=['<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2" fill="currentColor"/>','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>','<circle cx="12" cy="12" r="9"/><path d="M10 8v8m4-8v8"/>','<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9m-9 4h4"/>'];
+ const svg=p=>'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';
+ const base='appearance:none;border:0;box-shadow:none;background:transparent;border-radius:7px;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:36px;padding:7px;color:#777b79;font:inherit;font-size:11px;';
+ return '<nav aria-label="Conversation status" style="box-sizing:border-box;flex:none;width:'+(inboxRailCollapsed?'48':'132')+'px;display:flex;flex-direction:column;gap:5px;padding:8px 5px;border-right:1px solid #e6e4df;overflow:hidden"><button type="button" data-action="inbox-rail-toggle" title="Toggle status navigation" aria-expanded="'+!inboxRailCollapsed+'" style="'+base+'justify-content:center;margin-bottom:7px">'+svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/>')+'</button>'+CONTACT_WORKFLOW_STATUSES.map((v,i)=>{const count=threads.filter(t=>inboxThreadStatus(t)===v).length,label=v==="On hold"?"On Hold":v,active=v===inboxStatus;return '<button type="button" data-action="inbox-status" data-status="'+esc(v)+'" aria-pressed="'+active+'" title="'+esc(label+' · '+count)+'" style="'+base+(active?'background:#eee8db;color:#92743e;':'')+'justify-content:'+(inboxRailCollapsed?'center':'flex-start')+'">'+svg(paths[i])+(inboxRailCollapsed?'':'<span style="flex:1;text-align:left;white-space:nowrap">'+label+'</span><small>'+count+'</small>')+'</button>'}).join("")+'</nav>'
 }
 function threadPeople(){
  const contacts=groupedByContact(d("contacts"),r=>r.name),leads=groupedByContact(d("leads"),r=>r.name),messagesBy=groupedByContact(d("conversations"),r=>r.contact),callsBy=groupedByContact(d("calls"),r=>r.contact),draftsBy=groupedByContact(allBrowserDrafts(),r=>String(r.contact||"").trim()),tasksBy=threadChannel==="Follow-up"?groupedByContact(d("tasks"),r=>r.contact):new Map();
@@ -2392,7 +2394,7 @@ document.addEventListener("click",async e=>{
  case "stage-overview":filters.leads={query:"",status:"",quick:el.dataset.stage};pages.leads=0;navigate("leads");break;
  case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;renderView();break;
  case "thread-back":if(!discardIntakeWorkspace())break;threadMobileOpen=false;renderView();break;
- case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();break;
+ case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail-v2",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();break;
  case "inbox-status":inboxStatus=el.dataset.status;refreshThreadInbox(true);break;
  case "thread-channel":if(!discardIntakeWorkspace())break;threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tags":editThreadTags(kind,id);break;
