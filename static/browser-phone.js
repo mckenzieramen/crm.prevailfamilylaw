@@ -24,15 +24,59 @@ export function registrationError(response){
  const detail=status===401||status===407?"Authentication failed. Copy the current WebRTC password and confirm the trunk username.":status===403?"Registration forbidden. Verify WebRTC is saved and active; test Live → Softphone in Crazytel and contact Crazytel if it also fails.":status===404?"SIP account/domain not found. Verify the exact SIP address in Crazytel.":status===408?"Registration request timed out. Check your network and try again.":status===423?"Registration interval rejected. Contact Crazytel support.":status===429||status===503?"Provider is rate-limiting or unavailable. Wait before retrying.":status>=500?"Provider server error. Try the portal Softphone or contact Crazytel.":"Verify the WebRTC settings are saved and test the portal Softphone.";
  return prefix+detail;
 }
-export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000],mediaDevices=globalThis.navigator?.mediaDevices,onAudioIssue=()=>{}}){
+// Local ringback is a playback-only cue for an outbound SIP 180 response.
+// Prime the AudioContext from the Call button gesture; never send tones to the microphone.
+export function createLocalRingback({AudioContext=globalThis.AudioContext||globalThis.webkitAudioContext,onIssue=()=>{}}={}){
+ let context=null,source=null,desired=false,generation=0,resuming=null,reported=false;
+ function prime(){
+  try{
+   if(!AudioContext)return Promise.resolve(false);
+   if(!context||context.state==="closed"){context=new AudioContext();reported=false}
+   if(context.state==="running")return Promise.resolve(true);
+   if(!resuming){const current=context;resuming=Promise.resolve(current.resume()).then(()=>current===context&&current.state==="running",()=>false).finally(()=>{if(current===context)resuming=null})}
+   return resuming;
+  }catch{return Promise.resolve(false)}
+ }
+ function stop(){
+  desired=false;generation++;
+  if(source){try{source.stop()}catch{}try{source.disconnect()}catch{}source=null}
+ }
+ function issue(){if(!reported){reported=true;onIssue("Ringback audio could not play. Check your browser sound permission and speaker output.")}}
+ function start(){
+  if(desired)return;desired=true;const token=++generation;
+  void prime().then(ok=>{
+   if(!desired||token!==generation)return;
+   if(!ok||!context){issue();return}
+   try{
+    const rate=context.sampleRate,seconds=3,buffer=context.createBuffer(1,Math.round(rate*seconds),rate),samples=buffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++){const t=i/rate,v=t<.4?t:t>=.6&&t<1?t-.6:-1;if(v<0)continue;
+     const fade=Math.min(1,v/.015,(.4-v)/.015);
+     samples[i]=Math.max(0,fade)*.075*(Math.sin(2*Math.PI*400*t)+Math.sin(2*Math.PI*450*t));
+    }
+    source=context.createBufferSource();source.buffer=buffer;source.loop=true;source.connect(context.destination);source.start();
+   }catch{stop();issue()}
+  });
+ }
+ function close(){stop();const old=context;context=null;resuming=null;if(old)try{Promise.resolve(old.close()).catch(()=>{})}catch{}}
+ return {prime,start,stop,close};
+}
+export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000],mediaDevices=globalThis.navigator?.mediaDevices,onAudioIssue=()=>{},ringback=createLocalRingback({onIssue:onAudioIssue})}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
  let hasRegistered=false,retryTimer=null,retryIndex=0,retryInFlight=false,retryNotBefore=0;
  let dtmfTail=Promise.resolve();
- let audioTimer=null,audioSwitchBusy=false,audioSwitchAgain=false,audioListening=false;
+ let audioTimer=null,audioSwitchBusy=false,audioSwitchAgain=false,audioListening=false,ringbackEligible=false,ringbackPlaying=false,ringbackListening=false;
  const replacementTracks=new Set();
  const busy=()=>!!call&&!call.endedAt;
  const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt?Math.max(0,Math.floor(((call.endedAt||now())-call.answeredAt)/1000)):0}:null,active:busy()});
- function emit(){onChange(snapshot())}
+ function syncRingback(){
+  const remotePlaying=!!audio?.srcObject&&!audio.paused&&audio.readyState>=2;
+  const shouldPlay=busy()&&call.direction==="Outbound"&&call.state==="ringing"&&ringbackEligible&&!remotePlaying;
+  if(shouldPlay&&!ringbackPlaying){ringbackPlaying=true;ringback.start()}
+  else if(!shouldPlay&&ringbackPlaying){ringbackPlaying=false;ringback.stop()}
+ }
+ function observeRingbackAudio(){if(!ringbackListening&&audio?.addEventListener){for(const name of ["playing","pause","waiting","emptied"])audio.addEventListener(name,syncRingback);ringbackListening=true}}
+ function stopRingback(){ringbackEligible=false;if(ringbackPlaying){ringbackPlaying=false;ringback.stop()}if(ringbackListening){for(const name of ["playing","pause","waiting","emptied"])audio.removeEventListener?.(name,syncRingback);ringbackListening=false}}
+ function emit(){syncRingback();onChange(snapshot())}
  function setPhase(next,info=""){if(phase===next&&message===info)return;phase=next;message=info;emit()}
  function clearRetry(){clearTimeout(retryTimer);retryTimer=null;retryIndex=0;retryInFlight=false;retryNotBefore=0}
  // Do not request microphone access until a user has started or answered a call.
@@ -81,7 +125,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   for(const t of replacementTracks){try{t.stop()}catch{}}replacementTracks.clear()
  }
  function stopMedia(client=user){
-  stopAudioRouting();
+  stopRingback();stopAudioRouting();
   try{for(const track of client?.localMediaStream?.getTracks()||[])track.stop()}catch{}
   if(audio){try{audio.pause();audio.srcObject=null}catch{}}
  }
@@ -92,7 +136,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  async function disconnect(){
   const old=user;epoch++;user=null;hasRegistered=false;clearRetry();clearTimeout(regTimer);regTimer=null;
   if(pendingReject){const reject=pendingReject;pendingReject=null;reject(Error("Connection cancelled."))}
-  closing=true;if(busy())endCall("Disconnected");
+  closing=true;if(busy())endCall("Disconnected");stopRingback();ringback.close();
   try{if(old){try{Promise.resolve(old.hangup()).catch(()=>{})}catch{};stopMedia(old);await old.disconnect()}}catch{}finally{closing=false;setPhase("disconnected")}
  }
  // Keep only the current SIP client in memory; never persist its credentials.
@@ -182,12 +226,17 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  }
  async function dial(number,contact=""){
   const n=normalizeNumber(number);if(phase!=="registered"||!user)throw Error("Connect Crazytel first.");if(busy())throw Error("A call is already in progress.");
-  call={direction:"Outbound",number:n,contact:String(contact||""),state:"dialing",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit();
-  try{await user.call("sip:"+n+"@"+SIP_HOST,{}, {requestDelegate:{
-   onProgress(response){if(busy()&&!call.answeredAt){call.state=response?.message?.statusCode===180?"ringing":"dialing";emit()}},
-   onReject(){if(busy())endCall("Call rejected or unavailable")}
+  call={direction:"Outbound",number:n,contact:String(contact||""),state:"dialing",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};ringbackEligible=false;void ringback.prime();observeRingbackAudio();emit();
+  const outboundCall=call,client=user;
+  try{await client.call("sip:"+n+"@"+SIP_HOST,{}, {requestDelegate:{
+   onProgress(response){if(call!==outboundCall||user!==client||!busy()||call.answeredAt||call.state==="ending")return;const status=Number(response?.message?.statusCode);
+    if(status===180){call.state="ringing";ringbackEligible=true}
+    else if(status===183&&response?.message?.body){ringbackEligible=false;call.state="dialing"}
+    emit()
+   },
+   onReject(){if(call===outboundCall&&user===client&&busy())endCall("Call rejected or unavailable")}
   }});}
-  catch(e){endCall("Unable to start call");throw Error(e.name==="NotAllowedError"?"Allow microphone access and retry.":"Unable to start the call. Check microphone and Crazytel connection.")}
+  catch(e){if(call===outboundCall&&user===client)endCall("Unable to start call");throw Error(e.name==="NotAllowedError"?"Allow microphone access and retry.":"Unable to start the call. Check microphone and Crazytel connection.")}
  }
  async function answer(){if(!busy()||call.state!=="incoming")return;call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
  async function hangup(){if(!busy())return;const ending=call,incoming=call.state==="incoming";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(incoming?"Call rejected":"Call ended")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
