@@ -151,7 +151,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.45");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.46");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -1308,6 +1308,13 @@ function loadTimelineDirectory(){
   syncTimelineAuthorLabels()
  }).catch(()=>{if(state?.user.id===uid)void loadDirectory()})
 }
+function formatAIAnnotation(r){
+ if(r.author_name!=="AI Prevail Family Law")return esc(r.message);
+ return String(r.message??"").split(/\r?\n/).filter(line=>!/^CLIENT INFO\s*$/i.test(line.trim())).map(line=>{
+  const match=line.match(/^((?:Area of law|When looking to obtain legal advice|When are you looking to obtain legal assistance\??|Have you and your partner separated\?|Enquiry reason|Reason for enquiry|Preferred contact method|Additional intake details|Other intake details|Solicitor instructions):)(.*)$/i);
+  return match?"<strong>"+esc(match[1])+"</strong>"+esc(match[2]):esc(line);
+ }).join("\n");
+}
 function timelineCard(t,entry){
  const {r,kind,activity}=entry;
  if(activity){
@@ -1320,7 +1327,7 @@ function timelineCard(t,entry){
   return '<article class="timeline-row timeline-call '+direction+'"><div class="timeline-card call-event"><div class="timeline-card-head">'+timelineAuthorHeader(r,kind,secondary)+pill(r.status)+'</div><div class="call-summary"><span>'+ic("clock")+' Duration <strong>'+esc(timelineCallDuration(r))+'</strong></span>'+(r.followup_status?'<span class="call-followup-decision">'+ic("tasks")+' '+pill(r.followup_status)+'</span>':"")+(r.next_followup?'<span>'+ic("calendar")+' Callback '+esc(fmtDate(r.next_followup))+'</span>':"")+'</div>'+(note?'<div class="timeline-body">'+esc(note)+'</div>':"")+'<div class="call-audio-unavailable">'+ic("phone")+'<span>Audio recording unavailable</span></div><div class="call-record-edit"><button type="button" class="link-btn" data-action="edit" data-kind="calls" data-id="'+esc(r.id)+'">'+ic("edit")+' Edit outcome</button></div>'+timelineMeta(entry)+'</div></article>'
  }
  if(noteRecord(r)){
-  return '<article class="timeline-row outbound timeline-note"><div class="timeline-card note-event"><div class="timeline-card-head">'+timelineAuthorHeader(r,kind)+'</div><div class="timeline-body">'+esc(r.message)+'</div>'+timelineMeta(entry)+'</div></article>'
+  return '<article class="timeline-row outbound timeline-note"><div class="timeline-card note-event"><div class="timeline-card-head">'+timelineAuthorHeader(r,kind)+'</div><div class="timeline-body">'+formatAIAnnotation(r)+'</div>'+timelineMeta(entry)+'</div></article>'
  }
  if(r.channel==="Email"){
   const secondary=(r.direction||"Email")+(r.recipient?" · To: "+r.recipient:"");
@@ -1708,10 +1715,10 @@ function threadDetails(t){
  const notes=editable?'<div class="profile-inline-notes"><label class="profile-field-label">Private notes</label>'+input("notes","Private notes","textarea")+'</div>':"";
  const activity=contactDirectoryActivity(t.name)[0],lastActivity=info("Last activity","clock","No activity yet","",activity?directoryActivityRelativeMarkup(activity):"");
  const contactContent='<div class="profile-contact-methods">'+contactMethods+'</div>';
- const generalContent='<div class="profile-accordion-fields">'+info("Area of law","briefcase",p.service||lead?.service,"",(!p.service&&leadEditable&&lead.service?profileEditField("leads",lead,"service","Area of law","text",[],"required"):input("service","Area of law","text",[],kind==="leads"?"required":"")))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div><div class="profile-progress-list">'+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+'</button>')+stage("Consultation","calendar",appt?appointmentMarkup:'<span class="profile-empty-status">Not booked</span>')+'</div>';
- const intakeContent='<div class="profile-accordion-fields">'+[["legal_timing","When looking to obtain legal advice?","clock"],["separated","Have you and your partner separated?","users"],["enquiry_reason","Reason for enquiry","note"],["preferred_contact","Preferred contact method","message"],["intake_details","Other intake details","clipboard"]].map(([key,label,icon])=>info(label,icon,p[key]||lead?.[key],"",(!p[key]&&leadEditable&&lead[key]?profileEditField("leads",lead,key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text"):input(key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text")))).join("")+'</div>';
+ const generalContent='<div class="profile-accordion-fields">'+info("Area of law","briefcase",p.service||lead?.service,"",(!p.service&&leadEditable&&lead.service?profileEditField("leads",lead,"service","Area of law","text",[],"required"):input("service","Area of law","text",[],kind==="leads"?"required":"")))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div>';
+ const intakeContent='<div class="profile-accordion-fields">'+[["legal_timing","When are you looking to obtain legal assistance?","clock"],["separated","Have you and your partner separated?","users"],["enquiry_reason","Reason for enquiry","note"],["preferred_contact","Preferred contact method","message"],["intake_details","Other intake details","clipboard"]].map(([key,label,icon])=>info(label,icon,p[key]||lead?.[key],"",(!p[key]&&leadEditable&&lead[key]?profileEditField("leads",lead,key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text"):input(key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text")))).join("")+'</div>';
  const additionalContent='<div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><div class="profile-accordion-fields">'+lastActivity+'</div>'+notes;
- return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile accordion-profile minimal-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+stickyIdentity+'<div class="profile-body" id="profile-detail-scroll">'+profileSection("contact","Contact","users",contactContent)+profileSection("general","General Info","clipboard",generalContent)+profileSection("intake-details","Intake answers","clipboard",intakeContent)+profileSection("work","My Work","tasks",conversationWorkSummary(t))+profileSection("additional","Additional Info","note",additionalContent)+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>'
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile accordion-profile minimal-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+stickyIdentity+'<div class="profile-body" id="profile-detail-scroll">'+profileSection("contact","Contact","users",contactContent)+profileSection("general","General Info","clipboard",generalContent)+profileSection("intake-details","Request details","clipboard",intakeContent)+profileSection("work","My Work","tasks",conversationWorkSummary(t))+profileSection("additional","Additional Info","note",additionalContent)+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>'
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -1982,7 +1989,7 @@ function syncTeamChat(){
   const near=body.scrollHeight-body.scrollTop-body.clientHeight<100||!body.dataset.signature;
   body.dataset.signature=signature;
   if(!allowed){body.innerHTML='<div class="team-chat-empty"><span class="team-chat-empty-icon">'+ic("shield")+'</span><h3>Private conversation</h3><p>This chat is available only to Cliff and Melissa.</p></div>';body.classList.remove("has-messages")}
-  else if(teamChatMessages.length){body.classList.add("has-messages");body.innerHTML=teamChatMessages.map(m=>{const mine=m.senderUid===state.user.id;return '<div class="team-message-row '+(mine?"is-mine":"")+'"><div class="team-message-bubble"><div class="team-message-text">'+esc(m.text)+'</div><time>'+esc(teamMessageTime(m.created))+'</time></div></div>'}).join("");if(near)body.scrollTop=body.scrollHeight}
+  else if(teamChatMessages.length){body.classList.add("has-messages");body.innerHTML=teamChatMessages.map(m=>{const automated=/^Automation: (?:New lead created for |Lead created for )/.test(m.text||"");const mine=!automated&&m.senderUid===state.user.id;return '<div class="team-message-row '+(mine?"is-mine":"")+'"><div class="team-message-bubble">'+(automated?'<strong style="display:block;font-size:12px;color:#846631;margin-bottom:4px">AI Prevail Family Law · Automation</strong>':'')+'<div class="team-message-text">'+esc(automated?m.text.replace(/^Automation: /,""):m.text)+'</div><time>'+esc(teamMessageTime(m.created))+'</time></div></div>'}).join("");if(near)body.scrollTop=body.scrollHeight}
   else{body.classList.remove("has-messages");body.innerHTML='<div class="team-chat-empty"><span class="team-chat-empty-icon">'+ic("message")+'</span><h3>'+(teamChatReady?"Start a conversation":teamChatError?"Unable to connect":"Connecting to chat…")+'</h3><p>'+esc(teamChatReady?"Send a private message to "+teamChatPeer()+".":teamChatError||"Loading your private messages.")+'</p></div>'}
  }
  input.disabled=!allowed||!teamChatReady;send.disabled=!allowed||!teamChatReady||teamChatSending||!input.value.trim();
@@ -2336,7 +2343,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.45");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.46");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
