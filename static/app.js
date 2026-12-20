@@ -2057,10 +2057,10 @@ function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatu
 function phoneAutoNotice(){
  return ({
   paused:"Automatic connection is paused. Click Connect to resume.",
-  "missing-config":"Connect once and select Remember this device to reconnect after a refresh.",
+  "missing-config":"Account auto-connect is not configured. Remember this device for local use, or link the Crazytel connection once for all computers.",
   "invalid-config":"Connect once and select Remember this device. The optional Cloudflare configuration is invalid.",
-  "not-linked":"Connect once and select Remember this device. No cloud connection is linked to this account.",
-  "device-saved":"Remembered on this device. Automatically reconnects when the CRM opens.",
+  "not-linked":"This CRM account is not linked to a cloud phone connection yet. Remembering a device does not transfer to another computer.",
+  "device-saved":"Automatically reconnects on this browser. Link your account for automatic connection on other computers.",
   "device-unavailable":"Could not read the saved connection on this device. Connect again to replace it.",
   "device-save-failed":"Connected for this tab only. Your browser could not save the connection. Try again on your trusted browser.",
   "device-forgotten":"Remembered connection removed from this device.",
@@ -2068,7 +2068,7 @@ function phoneAutoNotice(){
   "membership-denied":"Saved connection is not available for this CRM membership.",
   "registration-failed":"Saved connection could not register with Crazytel. Check its WebRTC password.",
   "unavailable":"Could not load the saved connection. Retry or connect manually.",
-  configured:"Automatic sign-in connection configured."
+  configured:"Account auto-connect is configured for authorized sign-ins on any computer."
  })[phoneAutoStatus]||""
 }
 async function restorePhoneConnection(manual=false){
@@ -2096,8 +2096,8 @@ async function restorePhoneConnection(manual=false){
    try{credentials=await (await phoneDeviceVault()).readRememberedPhone(uid)}catch{deviceError=true}
    if(!current())return false;
    phoneDeviceSaved=Boolean(credentials);
-   if(credentials)phoneAutoStatus="device-saved";
-   else if(result.configured&&result.credentials){phoneAutoStatus="configured";credentials=result.credentials}
+   if(result.configured&&result.credentials){phoneAutoStatus="configured";credentials=result.credentials}
+   else if(credentials)phoneAutoStatus="device-saved";
    else{phoneAutoStatus=deviceError?"device-unavailable":["missing-config","invalid-config","not-linked"].includes(result?.reason)?result.reason:"unavailable";return false}
    const controller=await ensurePhone();
    if(!current())return false;
@@ -2238,7 +2238,7 @@ function crazytelIntegrationContents(){
  const label=phonePhaseLabel(phase);
  const color=connected?"green":connecting||reconnecting?"gold":failed?"red":"gray";
  const automatic=phoneAutoNotice();
- const description=connected?"Crazytel WebRTC registered. "+(phoneAutoStatus==="configured"?"Automatically connects after CRM sign-in.":phoneDeviceSaved?"Remembered on this device. Automatically reconnects after refresh or browser restart.":"Connected for this tab. "+automatic):connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again.")+(automatic?" "+automatic:""):"Connect your Hybrid SIP trunk using its WebRTC credentials."+(automatic?" "+automatic:"");
+ const description=connected?"Crazytel WebRTC registered. "+(phoneAutoStatus==="configured"?"Automatically connects on authorized CRM sign-in across computers.":phoneDeviceSaved?"Remembered on this device. Automatically reconnects after refresh or browser restart.":"Connected for this tab. "+automatic):connecting?"Connecting to Crazytel and registering the phone…":reconnecting?(snap.message||"Automatically restoring your connection…"):failed?(snap.message||"Connection failed. Check your WebRTC settings and try again.")+(automatic?" "+automatic:""):"Connect your Hybrid SIP trunk using its WebRTC credentials."+(automatic?" "+automatic:"");
  return ic("settings")+'<div class="record-main"><strong>Crazytel / VoIP</strong><small aria-live="polite">'+esc(description)+'</small></div><span role="status" class="pill '+color+'">'+esc(label)+'</span>'+button(connected||reconnecting?"Disconnect":connecting?"Connecting…":failed?"Retry":"Connect","phone-setup","phone","small",connecting||snap.active?"disabled":"")+(phoneDeviceSaved||phoneAutoStatus==="device-unavailable"?button("Forget this device","phone-forget","trash","small",connecting||snap.active?"disabled":""):"");
 }
 function refreshPhoneUI(){
@@ -2260,9 +2260,9 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.28"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.29"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
-  return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
+  return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI,onAudioIssue:message=>toast(message,true)})
  });
  const loading=phoneLoading;
  try{const controller=await loading;if(epoch!==phoneAutoEpoch)throw Error("Your CRM session changed. Sign in again.");phoneController=controller;if(!phoneTimer)phoneTimer=setInterval(updatePhoneTimers,1000);return phoneController}finally{if(phoneLoading===loading)phoneLoading=null}
@@ -2278,7 +2278,7 @@ function phoneSetup(){
 }
 function showPhoneSetupForm(){
  if(!state||busy)return;
- const fields=(phoneAutoNotice()&&phoneAutoStatus!=="configured"?'<div class="section-note" role="status">'+esc(phoneAutoNotice())+'</div>':"")+'<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><label class="phone-remember-option"><input type="checkbox" name="rememberDevice" value="yes"><span><strong>Remember this device</strong><small>Connect automatically after refresh or browser restart. Only select on your private, trusted work computer.</small></span></label><p class="hint">Stored encrypted in your browser profile, not in Firebase or GitHub. A compromised browser or device can still access it. Signing out, Forget this device, or clearing site data removes it. Confirm private caller ID before calling.</p>';
+ const fields=(phoneAutoNotice()&&phoneAutoStatus!=="configured"?'<div class="section-note" role="status">'+esc(phoneAutoNotice())+'</div>':"")+'<div class="phone-setup-provider">'+ic("phone")+'<div><strong>Crazytel Hybrid SIP</strong><small>Secure WebRTC connection · Australian business calling</small></div></div><div class="form-grid">'+field({...F("username","Hybrid trunk username","text",true),full:true},"")+field({...F("password","WebRTC password","password",true),full:true},"")+'</div><p class="hint">Use the separate WebRTC password in Crazytel → Hybrid SIP → Manage → Settings → WebRTC, not your normal CrazyPhone login.</p><details class="turn-details"><summary>Advanced audio relay (optional)</summary><p class="hint">Only enter TURN credentials if provided by Crazytel. Leave blank otherwise.</p><div class="form-grid">'+field(F("turnUsername","TURN username"),"")+field(F("turnPassword","TURN password","password"),"")+'</div></details><label class="phone-remember-option"><input type="checkbox" name="rememberDevice" value="yes"><span><strong>Remember this device</strong><small>Connect automatically after refresh or browser restart. Only select on your private, trusted work computer.</small></span></label><div class="section-note"><strong>Connect on any computer</strong><p>Account-wide automatic connection requires the administrator to link this CRM account securely in Cloudflare once. CRM user ID: <strong>'+esc(state.user.id)+'</strong></p><p>Audio follows your system’s default input and output. Allow microphone access once on each browser when prompted.</p></div><p class="hint">Stored encrypted in your browser profile, not in Firebase or GitHub. A compromised browser or device can still access it. Signing out, Forget this device, or clearing site data removes it. Confirm private caller ID before calling.</p>';
  openOverlay("Connect Crazytel","Browser-based business calling",fields,cancel()+submit("Connect phone"),true,true,"phone");
  const setupForm=$("#dialog-form");setupForm.setAttribute("autocomplete","off");$$("input[type=password]",setupForm).forEach(input=>input.setAttribute("autocomplete","new-password"));
  $("#dialog-form").addEventListener("submit",async e=>{

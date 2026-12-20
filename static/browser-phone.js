@@ -15,7 +15,7 @@ export function connectionOptions({username,password,turnUsername="",turnPasswor
  const iceServers=[{urls:"stun:"+TURN_HOST+":3478"}];
  if(turnUsername&&turnPassword)iceServers.push({urls:["turn:"+TURN_HOST+":3478?transport=udp","turns:"+TURN_HOST+":5349?transport=tcp"],username:turnUsername,credential:turnPassword});
  return {aor:"sip:"+name+"@"+SIP_HOST,delegate,reconnectionAttempts:0,sendDTMFUsingSessionDescriptionHandler:true,
-  media:{constraints:{audio:true,video:false},remote:{audio}},
+  media:{constraints:{audio:{deviceId:{ideal:"default"},echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false},remote:{audio}},
   userAgentOptions:{authorizationUsername:name,authorizationPassword:password,logBuiltinEnabled:false,logLevel:"error",transportOptions:{server:SIP_WSS,traceSip:false},sessionDescriptionHandlerFactoryOptions:{peerConnectionConfiguration:{iceServers}}}};
 }
 export function registrationError(response){
@@ -24,16 +24,64 @@ export function registrationError(response){
  const detail=status===401||status===407?"Authentication failed. Copy the current WebRTC password and confirm the trunk username.":status===403?"Registration forbidden. Verify WebRTC is saved and active; test Live → Softphone in Crazytel and contact Crazytel if it also fails.":status===404?"SIP account/domain not found. Verify the exact SIP address in Crazytel.":status===408?"Registration request timed out. Check your network and try again.":status===423?"Registration interval rejected. Contact Crazytel support.":status===429||status===503?"Provider is rate-limiting or unavailable. Wait before retrying.":status>=500?"Provider server error. Try the portal Softphone or contact Crazytel.":"Verify the WebRTC settings are saved and test the portal Softphone.";
  return prefix+detail;
 }
-export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000]}){
+export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000],mediaDevices=globalThis.navigator?.mediaDevices,onAudioIssue=()=>{}}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
  let hasRegistered=false,retryTimer=null,retryIndex=0,retryInFlight=false,retryNotBefore=0;
  let dtmfTail=Promise.resolve();
+ let audioTimer=null,audioSwitchBusy=false,audioSwitchAgain=false,audioListening=false;
+ const replacementTracks=new Set();
  const busy=()=>!!call&&!call.endedAt;
  const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt?Math.max(0,Math.floor(((call.endedAt||now())-call.answeredAt)/1000)):0}:null,active:busy()});
  function emit(){onChange(snapshot())}
  function setPhase(next,info=""){if(phase===next&&message===info)return;phase=next;message=info;emit()}
  function clearRetry(){clearTimeout(retryTimer);retryTimer=null;retryIndex=0;retryInFlight=false;retryNotBefore=0}
+ // Do not request microphone access until a user has started or answered a call.
+ // Follow the OS default speaker/headset. Keep a working mic if switching fails.
+ function useDefaultOutput(){
+  if(!audio||typeof audio.setSinkId!=="function"||!audio.sinkId||audio.sinkId==="default")return;
+  try{Promise.resolve(audio.setSinkId("default")).catch(()=>{})}catch{}
+ }
+ function scheduleAudioSwitch(){
+  useDefaultOutput();
+  if(!busy()||call.state!=="active"||!mediaDevices?.getUserMedia)return;
+  if(audioSwitchBusy){audioSwitchAgain=true;return}
+  clearTimeout(audioTimer);audioTimer=setTimeout(()=>{audioTimer=null;void switchDefaultMic()},250)
+ }
+ async function switchDefaultMic(){
+  if(audioSwitchBusy||!busy()||call.state!=="active"||!mediaDevices?.getUserMedia)return;
+  const currentCall=call,client=user,pc=client?.session?.sessionDescriptionHandler?.peerConnection;
+  const sender=pc?.getSenders?.().find(s=>s.track?.kind==="audio");if(!sender?.replaceTrack)return;
+  audioSwitchBusy=true;let stream=null,next=null,installed=false;
+  try{
+   stream=await mediaDevices.getUserMedia({audio:{deviceId:{ideal:"default"},echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+   next=stream.getAudioTracks()[0];if(!next)throw Error("No microphone");
+   if(call!==currentCall||user!==client||!busy()||call.state!=="active")return;
+   const previous=sender.track;next.enabled=!currentCall.muted;
+   await sender.replaceTrack(next);
+   if(call!==currentCall||user!==client||!busy()||call.state!=="active")return;
+   next.enabled=!currentCall.muted;installed=true;replacementTracks.add(next);
+   const local=client.localMediaStream;
+   if(local&&previous){try{local.removeTrack(previous);local.addTrack(next)}catch{}}
+   if(previous&&previous!==next){replacementTracks.delete(previous);previous.stop()}
+  }catch{
+   if(call===currentCall&&busy()&&call.state==="active")onAudioIssue("Could not switch microphone automatically. Check your system audio settings.");
+  }finally{
+   for(const t of stream?.getTracks?.()||[]){if(!installed||t!==next)t.stop()}
+   audioSwitchBusy=false;
+   if(audioSwitchAgain){audioSwitchAgain=false;scheduleAudioSwitch()}
+  }
+ }
+ function startAudioRouting(){
+  useDefaultOutput();
+  if(!audioListening&&mediaDevices?.addEventListener){mediaDevices.addEventListener("devicechange",scheduleAudioSwitch);audioListening=true}
+ }
+ function stopAudioRouting(){
+  clearTimeout(audioTimer);audioTimer=null;audioSwitchAgain=false;
+  if(audioListening){mediaDevices?.removeEventListener?.("devicechange",scheduleAudioSwitch);audioListening=false}
+  for(const t of replacementTracks){try{t.stop()}catch{}}replacementTracks.clear()
+ }
  function stopMedia(client=user){
+  stopAudioRouting();
   try{for(const track of client?.localMediaStream?.getTracks()||[])track.stop()}catch{}
   if(audio){try{audio.pause();audio.srcObject=null}catch{}}
  }
@@ -118,7 +166,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
     onServerDisconnect(){if(!current()||closing)return;if(busy())endCall("Connection lost");if(hasRegistered)recovering();else failure("Connection lost. Check internet and reconnect.")},
     onCallCreated(){if(current()&&busy())emit()},
     onCallReceived(){if(!current())return;call={direction:"Inbound",number:"",contact:"",state:"incoming",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit()},
-    onCallAnswered(){if(!current()||!busy())return;call.answeredAt=now();call.state="active";call.muted=false;emit();try{audio.play()?.catch(()=>{})}catch{}},
+    onCallAnswered(){if(!current()||!busy())return;call.answeredAt=now();call.state="active";call.muted=false;startAudioRouting();emit();try{audio.play()?.catch(()=>{})}catch{}},
     onCallHangup(){if(current())endCall(call?.reason||"Call ended")}
    };
    user=new SimpleUser(SIP_WSS,connectionOptions(credentials,audio,delegate));
