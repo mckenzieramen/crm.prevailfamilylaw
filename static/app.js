@@ -2170,7 +2170,7 @@ function positionNotifications(){const panel=$("#notification-panel"),bell=$('[d
 function updateNotificationUI(){
  if(!state||solicitorPortal)return;
  const items=notificationItems(),unread=items.filter(x=>!notificationRead.has(x.key)).length,bell=$('[data-action="notifications"]');
- const sections=notificationUnreadSections(items);$("[data-notification-nav]").forEach(el=>el.hidden=!sections.has(el.dataset.notificationNav));$("[data-lead-notification]").forEach(el=>{el.style.display=notificationRead.has(el.dataset.leadNotification)?"none":"inline-block"});
+ const sections=notificationUnreadSections(items);$$("[data-notification-nav]").forEach(el=>el.hidden=!sections.has(el.dataset.notificationNav));$$("[data-lead-notification]").forEach(el=>{el.style.display=notificationRead.has(el.dataset.leadNotification)?"none":"inline-block"});
  if(bell){const count=$(".notification-count",bell);if(count){count.hidden=!unread;count.textContent=unread>99?"99+":String(unread)}bell.classList.toggle("is-open",notificationOpen);bell.setAttribute("aria-expanded",String(notificationOpen));bell.setAttribute("aria-label","Notifications"+(unread?", "+unread+" unread":""))}
  if(!notificationOpen||!bell)return;
  let panel=$("#notification-panel");if(!panel){panel=document.createElement("section");panel.id="notification-panel";panel.className="notification-panel";panel.setAttribute("aria-label","Notifications");document.body.appendChild(panel)}
