@@ -8,7 +8,7 @@ const project=encodeURIComponent(firebaseConfig.projectId);
 const originPath="/api/firebase/";
 const firestoreRoot="https://firestore.googleapis.com/v1/projects/"+project+"/databases/(default)/documents";
 const firestoreName="projects/"+firebaseConfig.projectId+"/databases/(default)/documents/";
-const collections=new Set(["users","crmRecords","crmSettings","crmAudit","calendarDays"]);
+const collections=new Set(["users","crmRecords","crmSettings","crmAudit","calendarDays","teamMessages"]);
 const idPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","X-CRM-Firebase-Relay":"1"};
 function reply(message,status=400,code="RELAY_REQUEST_REJECTED"){
