@@ -6,6 +6,7 @@ const solicitorPages=["solicitor-overview","solicitor-leads","solicitor-tasks","
 const solicitorRoutes=[...solicitorPages,"solicitor-desk"];
 const esc=v=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 const icons={
+ refresh:'<path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6m-5 4a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/>',
  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/>',
  userAdd:'<circle cx="9" cy="7" r="3.5"/><path d="M2 21v-2.5a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5V21M19 8v6M16 11h6"/>',
  tag:'<path d="M3 3h8l10 10-8 8L3 11V3z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
@@ -146,11 +147,11 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.20");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.32");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
-async function refresh(){state=await api("state");}
+async function refresh(){state=await api("state");syncNotificationState();}
 let ownerLoading=false;
 async function fetchOwnerData(){
  if(ownerLoading||state?.user?.role!=="Owner")return;
@@ -1957,7 +1958,7 @@ async function refreshWork(manual=false){
  if(manual&&!discardDesk())return;workRefreshing=true;lastWorkRefresh=Date.now();
  const requestedPage=page,uid=state.user.id,form=$("#desk-form");
  if(manual&&form)form.dataset.dirty="false";
- try{const next=await api("state");if(state?.user.id!==uid)return;state=next;directoryReady=false;
+ try{const next=await api("state");if(state?.user.id!==uid)return;state=next;syncNotificationState();directoryReady=false;
   if(page===requestedPage&&!overlay.innerHTML&&!busy&&$("#desk-form")?.dataset.dirty!=="true")render();
   if(manual)toast("Workspace refreshed")
  }catch(e){if(manual)toast(e.message,true)}
@@ -2014,8 +2015,8 @@ function render(){
  const taskcount=d("tasks").filter(t=>!doneTask(t)).length,counts={"my-work":myOpenTasks().length,contacts:directoryRows().length,leads:directoryRows().length,tasks:taskcount,conversations:new Set(d("conversations").map(r=>r.contact)).size};
  const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
  const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(n.icon)+'<span>'+esc(n.title)+'</span>'+(counts[k]?'<span class="nav-count">'+counts[k]+'</span>':"")+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button><button class="icon-btn" data-action="notifications" title="Notifications" aria-label="Notifications">'+ic("bell")+(d("tasks").some(t=>!doneTask(t)&&t.date<=today())?'<i class="dot"></i>':"")+'</button><button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
- renderView();syncDialer();
+ app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button>'+notificationBellMarkup()+'<button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ renderView();syncDialer();updateNotificationUI();
 }
 function renderView(){
  if(page==="conversations")rememberInboxScroll();
@@ -2036,7 +2037,7 @@ function renderResults(kind){
  el.innerHTML=kind==="leads"?(page==="pipeline"?pipeline():'<div class="card table-card">'+table(kind)+'</div>'):table(kind);
 }
 function navigate(p){
- p=workspacePage(p);
+ closeNotifications();p=workspacePage(p);
  if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk()||!discardDirectoryDock())return;
  
  if(page==="conversations"&&p!=="conversations"&&!discardIntakeWorkspace())return;
@@ -2052,12 +2053,68 @@ function bindSettings(){
  const pw=$("#password-form");if(pw)pw.addEventListener("submit",async e=>{e.preventDefault();try{await api("password","POST",formObject(pw));pw.reset();toast("Password changed")}catch(e){toast(e.message,true)}});
 }
 function renderLogin(demoFlag=false,setup="",hasSession=false){
+ resetNotifications();
  inboxScrollPosition=0;legacyTimelineRequestedFor="";
  closeContactWorkflowMenu();closeThreadAssignmentMenu();closeAnnotationCommands();closeOverlay();resetDialer();app.innerHTML='<div class="login '+(solicitorPortal?"solicitor-login":"")+'"><div class="login-hero">'+BRAND+'<div><h1>'+(solicitorPortal?'Solicitor<br><em>portal.</em>':'Client care,<br><em>with clarity.</em>')+'</h1><p>'+(solicitorPortal?'Submit enquiries, delegate follow-ups and monitor progress in your dedicated solicitor workspace.':'One workspace to manage enquiries, consultations, client relationships and your firm’s daily work.')+'</p></div><footer>Prevail Family Law · '+(solicitorPortal?"Solicitor portal":"Client management workspace")+'</footer></div><div class="login-main"><div class="login-card"><div class="eyebrow">'+(solicitorPortal?"Solicitor portal":"Client management workspace")+'</div><h2>Welcome back.</h2><p>'+(solicitorPortal?"Sign in with your authorised solicitor account.":"Sign in to your Prevail Family Law workspace.")+'</p><div class="alert" id="login-error"></div>'+(setup?'<div class="section-note" role="status">'+esc(setup)+'</div>':"")+'<form id="login-form"><div class="field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" autocomplete="username" required placeholder="name@yourfirm.com.au"></div><div class="field"><label for="login-password">Password</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" data-action="show-password" title="Show or hide password">'+ic("eye")+'</button></div></div><button class="btn primary" type="submit">Sign in '+ic("chevron")+'</button></form><div id="retry-workspace" style="margin-top:10px;'+(hasSession?"":"display:none")+'"><button class="btn" data-action="retry-workspace">Reload authenticated workspace</button></div>'+(demoFlag?'<div class="demo-info"><strong>Demo credentials</strong><br>owner@prevail.demo<br>PrevailDemo!2026<br><button class="link-btn" data-action="fill-demo">Fill demo login</button></div>':"")+'</div></div></div>';
  $("#login-form").addEventListener("submit",async e=>{e.preventDefault();const form=e.target,b=$("button[type=submit]",form),el=$("#login-error");el.classList.remove("show");b.disabled=true;b.textContent="Verifying Firebase account…";try{await api("login","POST",formObject(form));$("#login-password").value="";$("#retry-workspace").style.display="";b.textContent="Authenticated · Loading workspace…";await refresh();startWorkspace()}catch(e){el.textContent=e.message;el.classList.add("show");b.disabled=false;b.innerHTML='Sign in '+ic("chevron")}});
 
 }
-function notifications(){let tasks=d("tasks").filter(t=>!doneTask(t)&&t.date<=today()).sort((a,b)=>a.date.localeCompare(b.date)),calls=d("calls").filter(c=>c.next_followup&&c.next_followup<=today());openOverlay("Notifications","Due today or overdue · Sydney timezone",'<h3>Outstanding tasks</h3>'+rowList("tasks",tasks,t=>t.title,t=>t.contact+" · "+fmtDate(t.date),"priority")+'<h3 style="margin-top:26px">Callback reminders</h3>'+rowList("calls",calls,c=>c.contact,c=>fmtDate(c.next_followup),"status"),button("Close","close"),false,true)}
+// Per-account read state lives only in this browser; recent lead data stays in memory.
+const notificationContacts=new Map(),notificationLeads=new Map();
+let notificationUid="",notificationRead=new Set(),notificationOpen=false,notificationFilter="all",notificationFetching=false,notificationLastPoll=0,notificationError=false,notificationEpoch=0;
+const notificationStorageKey=uid=>"prevail-notification-read-v1:"+uid;
+function closeNotifications(focus=false){notificationOpen=false;$("#notification-panel")?.remove();const bell=$('[data-action="notifications"]');if(bell){bell.setAttribute("aria-expanded","false");if(focus)bell.focus({preventScroll:true})}}
+function resetNotifications(){closeNotifications();notificationContacts.clear();notificationLeads.clear();notificationRead=new Set();notificationUid="";notificationFilter="all";notificationLastPoll=0;notificationError=false;notificationFetching=false;notificationEpoch++}
+function syncNotificationState(){
+ if(!state?.user?.id){resetNotifications();return}
+ const uid=state.user.id;if(notificationUid!==uid){resetNotifications();notificationUid=uid;try{const saved=JSON.parse(localStorage.getItem(notificationStorageKey(uid))||"[]");if(Array.isArray(saved))notificationRead=new Set(saved.filter(x=>typeof x==="string").slice(-500))}catch{}}
+ notificationContacts.clear();notificationLeads.clear();
+ for(const r of d("contacts"))notificationContacts.set(String(r.id),r);
+ for(const r of d("leads"))notificationLeads.set(String(r.id),r);
+ updateNotificationUI();
+}
+function notificationItems(now=Date.now()){
+ if(!state||notificationUid!==state.user.id)return [];
+ const contacts=[...notificationContacts.values()],leads=[...notificationLeads.values()],paired=new Set(),items=[],cutoff=now-7*86400000,byName=rows=>{const groups=new Map();for(const r of rows){const name=String(r.name||"").trim().toLowerCase();if(!groups.has(name))groups.set(name,[]);groups.get(name).push(r)}return groups},contactGroups=byName(contacts),leadGroups=byName(leads);
+ function addPerson(r,kind,linked){
+  const created=[r.created,linked?.created].filter(Boolean).sort().at(-1)||"",ms=Date.parse(created);if(!Number.isFinite(ms)||ms<cutoff)return;
+  const lead=kind==="leads"||!!linked||r.type==="Prospective client"||r.stage==="New Lead";
+  items.push({key:kind+":"+r.id+":"+created,kind,id:r.id,name:r.name||"Unnamed contact",title:lead?"New lead":"New contact",description:r.name||"Unnamed contact",time:created,ms,icon:"userAdd",group:"lead"});
+ }
+ for(const r of contacts){const name=String(r.name||"").trim().toLowerCase(),matching=(leadGroups.get(name)||[]).filter(l=>stagePersonMatch(r,l)&&(contactGroups.get(name)||[]).filter(c=>stagePersonMatch(c,l)).length===1);const linked=matching.length===1?matching[0]:null;if(linked)paired.add(linked.id);addPerson(r,"contacts",linked)}
+ for(const r of leads)if(!paired.has(r.id))addPerson(r,"leads",null);
+ for(const t of d("tasks"))if(!doneTask(t)&&t.date&&t.date<=today())items.push({key:"tasks:"+t.id+":"+t.date,kind:"tasks",id:t.id,title:"Task due",description:t.title||t.contact||"Outstanding task",time:t.date,ms:Date.parse(t.date)||0,icon:"calendar",group:"reminder"});
+ for(const r of d("calls"))if(r.next_followup&&r.next_followup<=today()&&!(["Finished","Not to proceed"].includes(r.followup_status)))items.push({key:"calls:"+r.id+":"+r.next_followup,kind:"calls",id:r.id,title:"Callback due",description:r.contact||"Scheduled callback",time:r.next_followup,ms:Date.parse(r.next_followup)||0,icon:"phone",group:"reminder"});
+ return items.sort((x,y)=>y.ms-x.ms||x.key.localeCompare(y.key));
+}
+function notificationBellMarkup(){const unread=notificationItems().filter(x=>!notificationRead.has(x.key)).length;return '<button type="button" class="icon-btn notification-bell '+(notificationOpen?"is-open":"")+'" data-action="notifications" aria-label="Notifications'+(unread?", "+unread+" unread":"")+'" title="Notifications" aria-expanded="'+notificationOpen+'" aria-controls="notification-panel">'+ic("bell")+'<span class="notification-count" '+(!unread?"hidden":"")+'>'+esc(unread>99?"99+":unread)+'</span></button>'}
+function notificationTime(item){if(item.group==="reminder")return item.time===today()?"Due today":"Due "+fmtDate(item.time);const clock=directorySydneyClock(item.ms);return directoryRelativeActivity(clock.day,clock.time)}
+function positionNotifications(){const panel=$("#notification-panel"),bell=$('[data-action="notifications"]');if(!panel||!bell)return;const rect=bell.getBoundingClientRect(),width=Math.min(416,window.innerWidth-16),left=Math.max(8,Math.min(window.innerWidth-width-8,rect.right-width));panel.style.setProperty("--notify-left",left+"px");panel.style.setProperty("--notify-top",Math.max(8,rect.bottom+10)+"px")}
+function updateNotificationUI(){
+ if(!state||solicitorPortal)return;
+ const items=notificationItems(),unread=items.filter(x=>!notificationRead.has(x.key)).length,bell=$('[data-action="notifications"]');
+ if(bell){const count=$(".notification-count",bell);if(count){count.hidden=!unread;count.textContent=unread>99?"99+":String(unread)}bell.classList.toggle("is-open",notificationOpen);bell.setAttribute("aria-expanded",String(notificationOpen));bell.setAttribute("aria-label","Notifications"+(unread?", "+unread+" unread":""))}
+ if(!notificationOpen||!bell)return;
+ let panel=$("#notification-panel");if(!panel){panel=document.createElement("section");panel.id="notification-panel";panel.className="notification-panel";panel.setAttribute("aria-label","Notifications");document.body.appendChild(panel)}
+ const shown=notificationFilter==="unread"?items.filter(x=>!notificationRead.has(x.key)):items,signature=JSON.stringify([notificationFilter,unread,notificationError,shown.map(x=>[x.key,x.title,x.description,notificationRead.has(x.key),notificationTime(x)])]);
+ if(panel.dataset.signature!==signature){const scroll=$(".notification-list",panel)?.scrollTop||0;panel.dataset.signature=signature;panel.innerHTML='<header class="notification-heading"><div><h2>Notifications</h2><small>'+unread+' unread</small></div><button type="button" class="notification-mark-all" data-action="notification-read-all" '+(!unread?"disabled":"")+'>Mark all as read</button><button type="button" class="icon-btn notification-close" data-action="notification-close" title="Close notifications" aria-label="Close notifications">'+ic("close")+'</button></header><div class="notification-tabs"><button type="button" data-action="notification-filter" data-value="all" aria-pressed="'+(notificationFilter==="all")+'">All</button><button type="button" data-action="notification-filter" data-value="unread" aria-pressed="'+(notificationFilter==="unread")+'">Unread'+(unread?' <span>'+unread+'</span>':"")+'</button></div>'+(notificationError?'<div class="notification-error">Could not check new notifications. <button data-action="notification-retry" type="button">Retry</button></div>':"")+'<div class="notification-list">'+(shown.length?shown.map(x=>'<button type="button" class="notification-row '+(!notificationRead.has(x.key)?"is-unread":"")+'" data-action="notification-item" data-key="'+esc(x.key)+'" aria-label="'+esc(x.title+": "+x.description+(!notificationRead.has(x.key)?", unread":""))+'"><span class="notification-event-icon '+x.group+'">'+ic(x.icon)+'</span><span class="notification-copy"><strong>'+esc(x.title)+'</strong><span>'+esc(x.description)+'</span><small>'+esc(notificationTime(x))+'</small></span>'+(!notificationRead.has(x.key)?'<i class="notification-unread-dot" aria-hidden="true"></i>':"")+ic("chevron")+'</button>').join(""):'<div class="notification-empty">'+ic("bell")+'<strong>'+(notificationFilter==="unread"?"You’re all caught up":"No notifications yet")+'</strong><span>'+(notificationFilter==="unread"?"No unread notifications.":"New leads and reminders will appear here.")+'</span></div>')+'</div><footer class="notification-footer"><span>Recent leads · last 7 days</span><button type="button" data-action="notification-retry" title="Check for new notifications">'+ic("refresh")+'</button></footer>';const list=$(".notification-list",panel);if(list)list.scrollTop=scroll}
+ positionNotifications();
+}
+function saveNotificationReads(){try{localStorage.setItem(notificationStorageKey(notificationUid),JSON.stringify([...notificationRead].slice(-500)))}catch{}}
+function markNotificationRead(key){notificationRead.add(key);saveNotificationReads();updateNotificationUI()}
+function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
+async function pollNotifications(force=false){
+ if(!state?.user?.id||solicitorPortal||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<30000))return;
+ const uid=state.user.id,epoch=notificationEpoch;notificationFetching=true;notificationLastPoll=Date.now();
+ try{const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;for(const r of result.records||[]){if(r.kind==="contacts")notificationContacts.set(String(r.id),r);else if(r.kind==="leads")notificationLeads.set(String(r.id),r)}notificationError=false}
+ catch{if(epoch===notificationEpoch)notificationError=true}
+ finally{if(epoch===notificationEpoch){notificationFetching=false;updateNotificationUI()}}
+}
+function notifications(){if(notificationOpen){closeNotifications(true);return}notificationOpen=true;notificationFilter="all";updateNotificationUI();void pollNotifications(true)}
+async function openNotificationItem(key){
+ if(busy||!state)return;const item=notificationItems().find(x=>x.key===key);if(!item)return;
+ try{if(!record(item.kind,item.id))await refresh();const r=record(item.kind,item.id);if(!r){toast("This record is no longer available.",true);return}if(item.group==="lead"){if(page!=="contacts"){navigate("leads");if(page!=="contacts")return}markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}else{markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}}catch(err){toast(err.message||"Unable to open notification.",true)}
+}
 function globalSearch(){openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).filter(k=>k!=="leads").flatMap(k=>(k==="contacts"?directoryRows():d(k)).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))||k==="contacts"&&contactStage(r).toLowerCase().includes(q)).map(r=>({k:k==="contacts"?directoryKind(r):k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(["contacts","leads"].includes(k)?contactStage(r):r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
 function phoneSnapshot(){
  const snap=phoneController?.snapshot()||{phase:"disconnected",message:"",call:null,active:false};
@@ -2103,7 +2160,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.20");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.32");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -2491,6 +2548,7 @@ function exportCSV(kind){
 }
 function newUser(){const firebase=state.authProvider==="firebase";const fields=[F("name","Full name","text",true),F("email","Email address","email",true),F("role","Role","select",true,["Owner","Solicitor","Staff"]),firebase?F("firebase_uid","Firebase user UID","text",true):F("password","Temporary password (14+ characters)","password",true)];openOverlay("Add team member","Only invite authorised staff.",'<div class="form-grid">'+fields.map(f=>field(f,f.key==="role"?"Staff":"")).join("")+'</div><div class="section-note">'+(firebase?"Create the user in Firebase Authentication first, then paste the exact UID and email. ":"")+'All active team members can access CRM records. Owners also manage users and settings.</div>',cancel()+submit("Add user"),true,true);$("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("users","POST",formObject(e.target));await refresh();closeOverlay();render();fetchOwnerData();directoryReady=false;toast("Team member created")}catch(e){errorMessage(e.message);setBusy(false)}})}
 document.addEventListener("click",async e=>{
+ if(notificationOpen&&!e.target.closest?.("#notification-panel,[data-action=notifications]"))closeNotifications();
  const assignmentTrigger=e.target.closest?.("button[data-thread-assignee]");if(assignmentTrigger){openThreadAssignmentMenu(assignmentTrigger);return}
  if(threadAssignmentMenu&&!e.target.closest?.("#thread-assignment-menu"))closeThreadAssignmentMenu();
  if(e.target.closest?.("#thread-assignment-menu"))return;
@@ -2504,7 +2562,7 @@ document.addEventListener("click",async e=>{
  const el=e.target.closest("[data-action]");if(!el){if(e.target.dataset.backdrop==="true")dismissOverlay();return}
  const {action,kind,id}=el.dataset;
  const autoCtx=activeDirectoryAutosave(),fromDirectory=!!el.closest(".contact-directory-drawer");
- if(autoCtx&&["nav","close","contact-directory-open","contact-directory-conversation","new","edit","detail","related","dial-from","delete","search","account","help","notifications","logout","top-add-contact","top-new-conversation","phone-setup","global-dialer-toggle","dialer"].includes(action)){
+ if(autoCtx&&["nav","close","contact-directory-open","contact-directory-conversation","new","edit","detail","related","dial-from","delete","search","account","help","notification-item","logout","top-add-contact","top-new-conversation","phone-setup","global-dialer-toggle","dialer"].includes(action)){
   if(action==="contact-directory-open"&&String(id)===autoCtx.id)return;
   if(!(await prepareDirectoryLeave(autoCtx)))return;
   const latest=state&&record("contacts",autoCtx.id);
@@ -2515,7 +2573,7 @@ document.addEventListener("click",async e=>{
    if(el.dataset.service!==undefined)el.dataset.service=latest.service||"";
   }
  }
- if(directoryDock()&&!fromDirectory&&["new","edit","detail","related","search","account","help","notifications","logout","top-add-contact","top-new-conversation","phone-setup","global-dialer-toggle","dialer"].includes(action)){
+ if(directoryDock()&&!fromDirectory&&["new","edit","detail","related","search","account","help","notification-item","logout","top-add-contact","top-new-conversation","phone-setup","global-dialer-toggle","dialer"].includes(action)){
   if(!discardDirectoryDock())return;
   closeOverlay();
  }
@@ -2576,6 +2634,11 @@ document.addEventListener("click",async e=>{
  case "toggle-user":if(confirm("Change this user's access?")){await api("users/"+id,"PUT",{active:Number(el.dataset.active)});await refresh();render();fetchOwnerData();directoryReady=false;toast("Access updated")}break;
  case "search":globalSearch();break;
  case "notifications":notifications();break;
+ case "notification-filter":notificationFilter=el.dataset.value==="unread"?"unread":"all";updateNotificationUI();break;
+ case "notification-read-all":markAllNotificationsRead();break;
+ case "notification-close":closeNotifications(true);break;
+ case "notification-retry":await pollNotifications(true);break;
+ case "notification-item":await openNotificationItem(el.dataset.key);break;
  case "top-add-contact":{if(busy)break;const p=page==="conversations"&&selectedThread?person(selectedThread):null;editor("contacts",null,p&&!p.id?{name:p.name,phone:p.phone||"",email:p.email||""}:{});break}
  case "top-new-conversation":{if(busy)break;const p=page==="conversations"&&selectedThread?person(selectedThread):null;editor("conversations",null,p?{contact:p.name,recipient:p.email||""}:{});break}
  case "global-dialer-toggle":toggleGlobalDialer();break;
@@ -2617,7 +2680,7 @@ document.addEventListener("input",e=>{if(e.target.closest?.('[data-autosave="tru
 document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactStage){await changeContactStage(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target,true)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;syncStagePicker(el);try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;syncStagePicker(el);toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value,...(k==="contacts"&&e.target.value?{quick:"All"}:{})};pages[k]=0;if(k==="contacts")renderView();else renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
-document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||threadAssignmentKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
+document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||threadAssignmentKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"&&notificationOpen){closeNotifications(true);e.preventDefault();return}if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
 document.addEventListener("pointerdown",beginDirectoryColumnResize);
 document.addEventListener("pointermove",moveDirectoryColumnResize);
 document.addEventListener("pointerup",e=>finishDirectoryColumnResize(e,true));
@@ -2644,5 +2707,10 @@ window.addEventListener("resize",positionFloatingDialer,{passive:true});
  window.addEventListener("scroll",positionAnnotationCommands,{capture:true,passive:true});
 window.addEventListener("scroll",positionFloatingDialer,{passive:true});
 window.setInterval?.(refreshDirectoryActivityLabels,30000);
+window.setInterval?.(()=>void pollNotifications(),30000);
+window.addEventListener("focus",()=>void pollNotifications());
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void pollNotifications()});
+window.addEventListener("resize",positionNotifications,{passive:true});
+window.addEventListener("storage",e=>{if(!notificationUid||e.key!==notificationStorageKey(notificationUid))return;try{const saved=JSON.parse(e.newValue||"[]");if(Array.isArray(saved)){notificationRead=new Set(saved.filter(x=>typeof x==="string").slice(-500));updateNotificationUI()}}catch{}});
 window.setInterval?.(refreshDialAustralianClocks,1000);
 window.addEventListener("beforeunload",e=>{if(phoneSnapshot().active||pendingBrowserCalls.length||intakeWorkspace?.dirty||directoryAutosavePending(activeDirectoryAutosave())||directoryDock()&&$("#dialog-form",overlay)?.dataset.dirty==="true"){e.preventDefault();e.returnValue=""}});

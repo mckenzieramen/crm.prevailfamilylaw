@@ -247,6 +247,7 @@ export async function request(path,method="GET",p=null){
   if(path==="owner-state")return await ownerState();
   if(path==="team-directory")return await teamDirectory();
   const u=await current();
+  if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent lead notifications"});return {records:list.map(parseRecord).filter(r=>r&&["contacts","leads"].includes(r.kind)).map(({id,kind,name,created,type,stage,status,email,phone})=>({id,kind,name,created,type,stage,status,email,phone}))}}
   if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
    owner(u);let next=cleanSettings(p,await config());
