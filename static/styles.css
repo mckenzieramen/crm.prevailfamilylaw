@@ -111,6 +111,46 @@ tbody tr:hover{background:#f7f9fc}
 .subtabs{gap:5px;flex-wrap:wrap;margin-bottom:14px}.quick-tabs button{border:1px solid transparent;background:transparent;padding:9px 11px;font-weight:550;color:#657183;font-size:12px;border-radius:8px;min-height:34px}
 .quick-tabs button:hover{background:#eef1f6}.subtabs button.active,.quick-tabs button.active{background:#fff0c1;border-color:#f1d88a;color:#382b0f;font-weight:700}
 .quick-tabs span{font-size:10px;opacity:.8}
+/* Contact category switcher — one responsive navigation group. */
+.view-contacts>.contact-category-tabs{
+ display:flex;align-self:flex-start;align-items:center;flex-wrap:wrap;gap:5px;
+ max-width:100%;min-width:0;margin:0 0 16px;padding:5px;
+ background:#fff;border:1px solid #dfe4eb;border-radius:12px;
+ box-shadow:0 2px 6px #16233308;
+}
+.view-contacts>.contact-category-tabs button{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ flex:0 0 auto;max-width:100%;min-height:40px;padding:8px 13px;
+ border:1px solid transparent;border-radius:8px;white-space:nowrap;
+ background:transparent;color:#536173;font-size:12px;font-weight:600;line-height:1.25;
+ transition:background .15s,border-color .15s,color .15s,box-shadow .15s;
+}
+.view-contacts>.contact-category-tabs button:not(.active):hover{
+ background:#f3f5f8;color:#192b3b;border-color:#e7ebf0;
+}
+.view-contacts>.contact-category-tabs button.active{
+ background:#182838;color:#fff;border-color:#182838;font-weight:650;
+ box-shadow:0 2px 5px #18283826;
+}
+.view-contacts>.contact-category-tabs button span{
+ display:inline-flex;align-items:center;justify-content:center;
+ min-width:23px;height:22px;padding:0 6px;border-radius:6px;
+ background:#edf0f4;color:#556477;font-size:11px;font-weight:700;
+ line-height:1;font-variant-numeric:tabular-nums;opacity:1;
+}
+.view-contacts>.contact-category-tabs button.active span{
+ background:#e9d5a8;color:#382b15;
+}
+.view-contacts>.contact-category-tabs button:focus-visible{
+ outline:2px solid #a17b42;outline-offset:2px;
+}
+@media(max-width:720px){
+ .view-contacts>.contact-category-tabs{align-self:stretch;gap:4px;margin-bottom:12px}
+ .view-contacts>.contact-category-tabs button{flex:1 0 auto;padding:8px 10px;min-height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+ .view-contacts>.contact-category-tabs button{transition:none}
+}
 .drawer-header h2{font-family:inherit;font-size:22px;font-weight:700}.modal .drawer-body{padding-bottom:12px}
 .overlay{background:#0b152980}.toast{background:#19384b}.field input,.field select,.field textarea{border-color:#dce2e9}.field label{color:#536071}
 .day.today .day-number{background:#edc65e;color:#2b2210}.cal-event{background:#e9eafa;color:#524d9c}
