@@ -145,7 +145,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   const list=dataCache?.contacts||[];
   const phone=p.phone.replace(/\D/g,""),email=p.email.toLowerCase();
   if(!list.some(c=>stagePersonMatch(c,p)||(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
-   linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",service:p.service,tags:p.tags||"",notes:"",...Object.fromEntries(AI_INTAKE_FIELDS.map(k=>[k,p[k]||""]))};
+   linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",priority:p.priority==="Normal"?"Medium":p.priority||"",service:p.service,tags:p.tags||"",notes:"",...Object.fromEntries(AI_INTAKE_FIELDS.map(k=>[k,p[k]||""]))};
  }
  const contactId=linkedContact?newId():null;
  const committed=await retryConcurrent(async()=>{
@@ -268,7 +268,7 @@ async function createAILead(p,u){
  teamChatAccess(u);
  if(!["Owner","Solicitor"].includes(u.role))fail("Solicitor or owner access required.");
  if(p?.consent!==true)fail("Authorised AI processing must be confirmed.");
- const result=await extractLeadImage({image:p.image,consent:true});
+ const result=await extractLeadImage({image:p.image,consent:true,intakeVersion:"5.6.45"});
  const l=result?.lead||{},name=String(l.name||"").trim(),email=String(l.email||"").trim().toLowerCase(),phone=String(l.phone||"").trim();
  const normPhone=v=>String(v||"").replace(/\D/g,"").replace(/^61(?=[2-478])/,"0"),digits=normPhone(phone);
  if(!name||(!email&&!phone)||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone&&(digits.length<6||digits.length>16))fail("AI could not identify valid contact details. No lead created.");
@@ -294,6 +294,7 @@ async function createAILead(p,u){
     const doc=await getDoc("crmRecords",match.id,"AI intake enrichment");
     if(!doc||doc.data.kind!==match.kind||doc.data.data.name!==duplicate.name||!sameIdentity(doc.data.data))fail("The contact changed during intake. Try again.");
     const prior=doc.data.data,patch=Object.fromEntries(Object.entries(fields).filter(([k,v])=>v&&(!String(prior[k]||"").trim()||k==="service"&&["Other","Not specified"].includes(prior[k]))));
+    if(priority==="Urgent"&&/^(?:asap|as soon as possible|urgent|immediately)\b/i.test(intakeFields.legal_timing.trim())&&prior.priority!=="Urgent")patch.priority="Urgent";
     if(Object.keys(patch).length)writes.push(put("crmRecords",doc.id,{data:patch},{prior:doc,mask:Object.keys(patch).map(k=>"data."+k),timestamps:["updated"]}));
    }
    if(!existing&&!await getDoc("crmRecords",annotationId,"AI annotation duplicate check"))writes.push(put("crmRecords",annotationId,{kind:"conversations",data:aiAnnotation({name:duplicate.name,message:annotationMessage,date},u)},{prior:null,timestamps:["created","updated"]}));
