@@ -1434,21 +1434,21 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .thread-task-indicator{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:9px;line-height:1.3;font-weight:650;color:#926c29;background:#fff2d6;border-radius:12px;padding:2px 5px;flex:none}
 .thread-task-indicator i{width:6px;height:6px;background:#b58a3b;border-radius:50%;flex:none}
 .thread-task-indicator.is-new{color:#b42323;background:#fee7e7}.thread-task-indicator.is-new i{background:#dc2626}
-#thread-related-tasks{flex:none;min-width:0;max-height:min(40%,300px);overflow:hidden;display:flex;flex-direction:column}
+#thread-related-tasks{flex:none;min-width:0;display:flex;flex-direction:column}
 #thread-related-tasks:empty{display:none}
 .thread-tasks-panel{padding:10px 16px;background:#fbfaf7;border-bottom:1px solid #e3ddd2;display:flex;flex-direction:column;gap:8px;min-height:0;max-height:100%;box-sizing:border-box}
 .thread-tasks-panel>header,.thread-tasks-panel>header>div,.thread-task-card-heading,.thread-task-card-heading>div,.thread-task-card-meta,.thread-task-card-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .thread-tasks-panel>header{justify-content:space-between}.thread-tasks-panel>header>div>.icon{color:#9d773d}
 .thread-task-count{font-size:11px;color:#746c5a}
-.thread-task-list{display:grid;gap:8px;max-height:200px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:1px;align-content:start}
-.thread-task-card{background:#fff;border:1px solid #e7dfd1;border-radius:10px;padding:10px 12px;display:grid;gap:6px}
+.thread-task-list{display:flex;flex-direction:column;min-width:0;padding:1px;flex:none}
+.thread-task-card{background:#fff;border:1px solid #e7dfd1;border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .thread-task-card.is-focused{border-color:#b69a60;box-shadow:0 0 0 1px #b69a6030}
 .thread-task-card.is-completed{border-left:3px solid #248657}
 .thread-task-card-heading{justify-content:space-between}.thread-task-card-heading>strong{font-size:13px;overflow-wrap:anywhere}
 .thread-task-card-meta{font-size:11px;color:#70695f}.thread-task-card-meta .icon{width:13px;height:13px}
-.thread-task-instructions{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.5;color:#413c34;max-height:130px;overflow:auto;background:#faf9f6;padding:7px 9px;border-radius:6px}
+.thread-task-instructions{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.5;color:#413c34;max-height:clamp(34px,calc(24dvh - 70px),110px);overflow:auto;overscroll-behavior:contain;background:#faf9f6;padding:7px 9px;border-radius:6px}
 .thread-task-card-actions{justify-content:flex-end}
-@media(max-width:760px){.thread-tasks-panel{padding:8px 10px}.thread-task-list{max-height:170px}.thread-task-instructions{max-height:95px}.thread-task-card{padding:8px}.thread-task-indicator{font-size:8px}}
+@media(max-width:760px){.thread-tasks-panel{padding:8px 10px}.thread-task-instructions{max-height:clamp(34px,calc(24dvh - 70px),85px)}.thread-task-card{padding:8px}.thread-task-indicator{font-size:8px}}
 
 .thread-name-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
@@ -1482,3 +1482,17 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 /* Invisible scrollbars: preserve all native scrolling and eliminate reserved scrollbar space. */
 *{scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto}
 *::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* A single selected related task keeps its actions visible; only the instructions scroll. */
+.thread-task-card-heading,.thread-task-card-meta,.thread-task-card-footer{flex:none}
+.thread-task-card-heading>strong{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.thread-task-card-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:2px}
+.thread-task-card-actions{margin-left:auto;flex:none;gap:6px}
+.thread-task-card-actions .btn{white-space:nowrap;flex:none}
+.thread-task-pager{display:flex;align-items:center;gap:5px;font-size:11px;color:#746c5a;font-variant-numeric:tabular-nums;flex:none}
+.thread-task-step{width:25px;height:25px;border:1px solid #e4ddd1;background:white;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.thread-task-step>.icon{width:13px;height:13px}
+.thread-task-step:hover:not(:disabled){background:#f5eddd}
+.annotation-task-prompt{display:grid;gap:12px}
+.annotation-task-prompt p{margin:0;color:#52606d;line-height:1.5}
+@media(max-height:650px){.thread-tasks-panel{padding-block:6px;gap:5px}.thread-task-card{padding-block:7px;gap:4px}.thread-task-instructions{max-height:48px}}

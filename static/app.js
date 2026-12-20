@@ -1167,11 +1167,13 @@ function conversationTaskMarkup(name,now=Date.now()){
  const open=sortTasks(all.filter(t=>!doneTask(t))),completed=all.filter(doneTask).sort((a,b)=>taskCompletionTime(b)-taskCompletionTime(a));
  const mode=conversationTaskModes.get(name)||"auto",expanded=mode==="history"||(mode==="auto"&&open.length>0);
  const visible=mode==="history"?[...open,...completed]:open,selected=visible.find(t=>t.id===focusedConversationTask);
- const items=selected?[selected,...visible.filter(t=>t.id!==selected.id)]:visible;
+ const active=selected||visible[0],index=visible.indexOf(active),items=active?[active]:[];
+ const step=(offset,icon,label)=>{const target=visible[index+offset];return '<button type="button" class="thread-task-step" data-action="thread-task-page" data-id="'+esc(target?.id||"")+'" aria-label="'+label+'" title="'+label+'"'+(target?"":" disabled")+'>'+ic(icon)+'</button>';};
+ const pager=visible.length>1?'<nav class="thread-task-pager" aria-label="Related task navigation">'+step(-1,"left","Previous task")+'<span>'+(index+1)+' / '+visible.length+'</span>'+step(1,"chevron","Next task")+'</nav>':"";
  const recent=mode==="history"?[]:completed.filter(t=>taskCompletionTime(t)>0&&taskCompletionTime(t)+3600000>now);
  const expiry=recent.length?Math.min(...recent.map(t=>taskCompletionTime(t)+3600000)):0;
  const recentMarkup=recent.length?'<button type="button" class="thread-task-recent" data-action="task-open-conversation" data-id="'+esc(recent[0].id)+'" data-task-completed-until="'+expiry+'" title="View completed task">'+ic("check")+'<strong>Completed</strong><span>'+esc(recent[0].title||"Task")+(recent.length>1?' · +'+(recent.length-1)+' more':'')+'</span>'+ic("chevron")+'</button>':"";
- return '<section class="thread-tasks-panel" aria-label="Related tasks"><header><button type="button" class="thread-task-toggle" data-action="thread-task-toggle" aria-expanded="'+expanded+'" aria-controls="related-task-list">'+ic("tasks")+'<strong>Related tasks</strong><span class="thread-task-count">'+open.length+' pending</span>'+ic("down")+'</button><div class="thread-task-header-actions">'+(completed.length&&open.length&&mode!=="history"&&expanded?button("Completed ("+completed.length+")","thread-task-history","clock","small"):"")+button("Add task","related","plus","small",'data-kind="tasks" data-name="'+esc(name)+'"')+'</div></header>'+recentMarkup+(expanded?'<div id="related-task-list" class="thread-task-list">'+items.map(t=>'<article class="thread-task-card '+(t.id===focusedConversationTask?"is-focused ":"")+(doneTask(t)?"is-completed":"")+'" data-conversation-task-id="'+esc(t.id)+'" tabindex="-1"><div class="thread-task-card-heading"><strong>'+esc(t.title||"Task")+'</strong><div>'+pill(t.priority)+pill(t.status)+'</div></div><div class="thread-task-card-meta">'+ic("calendar")+'<span>'+esc(t.date?fmtDate(t.date):"No due date")+'</span>'+ic("users")+'<span>'+esc(t.assigned||"Unassigned")+'</span>'+(t.assigned_by?'<span>Assigned by '+esc(t.assigned_by)+'</span>':"")+'</div>'+(t.notes?'<div class="thread-task-instructions">'+esc(t.notes)+'</div>':"")+'<div class="thread-task-card-actions">'+button("Details","detail","eye","small",'data-kind="tasks" data-id="'+esc(t.id)+'"')+(state.user.role==="Owner"||assignedToMe(t)?button(doneTask(t)?"Reopen":"Complete","conversation-task-state",doneTask(t)?"refresh":"check","small "+(doneTask(t)?"":"primary"),'data-id="'+esc(t.id)+'" data-status="'+(doneTask(t)?"To do":"Completed")+'"'):"")+'</div></article>').join("")+'</div>':"")+'</section>'
+ return '<section class="thread-tasks-panel" aria-label="Related tasks"><header><button type="button" class="thread-task-toggle" data-action="thread-task-toggle" aria-expanded="'+expanded+'" aria-controls="related-task-list">'+ic("tasks")+'<strong>Related tasks</strong><span class="thread-task-count">'+open.length+' pending</span>'+ic("down")+'</button><div class="thread-task-header-actions">'+(completed.length&&open.length&&mode!=="history"&&expanded?button("Completed ("+completed.length+")","thread-task-history","clock","small"):"")+button("Add task","related","plus","small",'data-kind="tasks" data-name="'+esc(name)+'"')+'</div></header>'+recentMarkup+(expanded?'<div id="related-task-list" class="thread-task-list">'+items.map(t=>'<article class="thread-task-card '+(t.id===focusedConversationTask?"is-focused ":"")+(doneTask(t)?"is-completed":"")+'" data-conversation-task-id="'+esc(t.id)+'" tabindex="-1"><div class="thread-task-card-heading"><strong>'+esc(t.title||"Task")+'</strong><div>'+pill(t.priority)+pill(t.status)+'</div></div><div class="thread-task-card-meta">'+ic("calendar")+'<span>'+esc(t.date?fmtDate(t.date):"No due date")+'</span>'+ic("users")+'<span>'+esc(t.assigned||"Unassigned")+'</span>'+(t.assigned_by?'<span>Assigned by '+esc(t.assigned_by)+'</span>':"")+'</div>'+(t.notes?'<div class="thread-task-instructions" tabindex="0" aria-label="Task instructions">'+esc(t.notes)+'</div>':"")+'<div class="thread-task-card-footer">'+pager+'<div class="thread-task-card-actions">'+button("Details","detail","eye","small",'data-kind="tasks" data-id="'+esc(t.id)+'"')+(state.user.role==="Owner"||assignedToMe(t)?button(doneTask(t)?"Reopen":"Complete","conversation-task-state",doneTask(t)?"refresh":"check","small "+(doneTask(t)?"":"primary"),'data-id="'+esc(t.id)+'" data-status="'+(doneTask(t)?"To do":"Completed")+'"'):"")+'</div></div></article>').join("")+'</div>':"")+'</section>'
 }
 function refreshConversationTaskPanel(){
  if(page!=="conversations"||!selectedThread)return;
@@ -1205,15 +1207,15 @@ function openTaskConversation(id){
  const all=directoryRows().filter(r=>r.name===t.contact);if(all.length>1){toast("More than one contact has this name. Resolve the duplicate contacts before opening this task.",true);return}
  if(!canNavigate("conversations")){detail("tasks",id);return}
  if(doneTask(t))conversationTaskModes.set(t.contact,"history");else conversationTaskModes.delete(t.contact);
- if(page==="conversations"&&selectedThread===t.contact&&!intakeActiveFor(t.contact)&&!overlay.innerHTML){focusedConversationTask=id;markTaskNotificationsRead(t.contact);refreshConversationTasks();const el=$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===id);el?.focus({preventScroll:true});el?.scrollIntoView({block:"nearest"});return}
+ if(page==="conversations"&&selectedThread===t.contact&&!intakeActiveFor(t.contact)&&!overlay.innerHTML){focusedConversationTask=id;markTaskNotificationsRead(t.contact);refreshConversationTasks();const el=$$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===id);el?.focus({preventScroll:true});el?.scrollIntoView({block:"nearest"});return}
  navigate("conversations",{name:t.contact,taskId:id});
 }
 async function changeConversationTask(id,status,el){
  const task=record("tasks",id);if(!task||!(state.user.role==="Owner"||assignedToMe(task))||busy)return;
  if(!["To do","Completed","In progress"].includes(status))return;
  const previous=$("#view [data-task-progress]")?Number($("#view [data-task-progress]").dataset.taskProgress):null;busy=true;if(el)el.disabled=true;
- try{const result=await api("records/tasks/"+id,"PUT",{status});if(!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();conversationTaskModes.delete(task.contact);if(page==="conversations"){focusedConversationTask=status==="Completed"?"":id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated")}
- catch(err){toast(err.message,true)}
+ try{const result=await api("records/tasks/"+id,"PUT",{status});if(!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();conversationTaskModes.delete(task.contact);if(page==="conversations"){focusedConversationTask=status==="Completed"?"":id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated");return true}
+ catch(err){toast(err.message,true);return false}
  finally{busy=false;if(el?.isConnected)el.disabled=false}
 }
 function threadPeople(){
@@ -1957,6 +1959,14 @@ function syncThreadComposer(form){
  form.elements.message.placeholder=note?"Write an internal note… type / for commands":"Log "+(email?"an email":mode==="Other"?"a communication":mode+" message")+"…";
  $("#compose-hint",form).textContent=note?"Internal notes are saved to this contact’s history.":"Logs communication only; does not send a message.";
 }
+function offerAnnotationTaskCompletion(contact){
+ if(page!=="conversations"||selectedThread!==contact||overlay.innerHTML||intakeActiveFor(contact))return;
+ const eligible=sortTasks(matching("tasks",contact).filter(t=>!doneTask(t)&&(state.user.role==="Owner"||assignedToMe(t))));
+ if(!eligible.length)return;
+ const options=(eligible.length>1?'<option value="">Select a task</option>':"")+eligible.map(t=>'<option value="'+esc(t.id)+'">'+esc((t.title||"Task")+(t.date?" · "+fmtDate(t.date):"")+(t.priority?" · "+t.priority:""))+'</option>').join("");
+ openOverlay("Mark a task as complete?","Annotation saved for "+contact,'<div class="annotation-task-prompt"><p>Did this annotation finish a related task? You can mark it as completed now, or keep it pending.</p><div class="field"><label for="annotation-task-select">Related task</label><select id="annotation-task-select" name="task_id" required>'+options+'</select></div></div>',button("Keep pending","close","","")+submit("Mark complete"),true,true,"tasks");
+ const dialog=$("#dialog-form",overlay);dialog.addEventListener("submit",async e=>{e.preventDefault();if(busy)return;const t=record("tasks",dialog.elements.task_id.value);if(!t||t.contact!==contact||doneTask(t)||!(state.user.role==="Owner"||assignedToMe(t))){errorMessage("This task is no longer available. Keep it pending or close this dialog.");return}const ok=await changeConversationTask(t.id,"Completed",$("button[type=submit]",dialog));if(ok&&dialog.isConnected)closeOverlay();else if(!ok&&dialog.isConnected)errorMessage("Unable to complete the task. Your annotation is already saved.");});
+}
 function bindConversations(){
  bindConversationResizers();
  loadTimelineDirectory();
@@ -1970,7 +1980,7 @@ function bindConversations(){
   noteInput.addEventListener("compositionend",()=>showAnnotationCommands(noteInput));
   form.addEventListener("submit",async e=>{e.preventDefault();closeAnnotationCommands();if(!selectedThread||busy)return;const payload=formObject(form),note=payload.channel==="Note",msg=String(payload.message||"").trim();if(!msg)return;const btn=$("button[type=submit]",form),contact=selectedThread;busy=true;btn.disabled=true;try{
    const response=await api("records/conversations","POST",{contact,channel:note?"Other":payload.channel,direction:note?"Outbound":payload.direction||"Outbound",subject:note?NOTE_SUBJECT:payload.channel==="Email"?payload.subject||"":"",message:msg,date:today(),status:!note&&payload.direction==="Inbound"?"Received":"Logged",recipient:!note&&payload.channel==="Email"&&payload.direction!=="Inbound"?person(contact).email||"":""});
-   if(applyAcknowledgedRecord("conversations",response)){if(form.isConnected&&selectedThread===contact&&form.elements.channel.value===payload.channel&&form.elements.message.value.trim()===msg&&String(form.elements.subject.value||"")===String(payload.subject||"")){form.elements.message.value="";form.elements.subject.value=""}paintSavedConversation(contact);btn.disabled=false}else{await refresh();render()}toast(note?"Note saved":"Communication logged")
+   if(applyAcknowledgedRecord("conversations",response)){if(form.isConnected&&selectedThread===contact&&form.elements.channel.value===payload.channel&&form.elements.message.value.trim()===msg&&String(form.elements.subject.value||"")===String(payload.subject||"")){form.elements.message.value="";form.elements.subject.value=""}paintSavedConversation(contact);btn.disabled=false}else{await refresh();render()}toast(note?"Note saved":"Communication logged");if(note)offerAnnotationTaskCompletion(contact)
   }catch(err){toast(err.message,true);btn.disabled=false}finally{busy=false}});
  }
  const scroll=$("#thread-scroll");if(scroll)scroll.scrollTop=scroll.scrollHeight;
@@ -2282,7 +2292,7 @@ function renderView(){
  view.innerHTML=page==="automation-chat"?automationChatPage():page==="dashboard"?dashboard():page==="solicitor-overview"?solicitorOverviewPage():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
  view.className="view-"+page;
  if(["settings","team","integrations"].includes(page))bindSettings();
- if(page==="conversations"){bindConversations();restoreInboxScroll();if(focusedConversationTask){const el=$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===focusedConversationTask);el?.scrollIntoView({block:"nearest"})}}
+ if(page==="conversations"){bindConversations();restoreInboxScroll();if(focusedConversationTask){const el=$$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===focusedConversationTask);el?.scrollIntoView({block:"nearest"})}}
  if(page==="solicitor-desk")bindDesk();
  if(page==="automation-chat")bindTeamChat();
 }
@@ -2878,6 +2888,7 @@ document.addEventListener("click",async e=>{
  case "stage-overview":filters.contacts={query:"",status:"",quick:el.dataset.stage};pages.contacts=0;navigate("leads");break;
  case "work-open-conversation":navigate("conversations",{name:el.dataset.name});break;
  case "task-open-conversation":openTaskConversation(id);break;
+ case "thread-task-page":{const t=record("tasks",id);if(t&&t.contact===selectedThread){focusedConversationTask=id;refreshConversationTaskPanel();$(".thread-task-card")?.focus({preventScroll:true})}break;}
  case "thread-task-toggle":toggleConversationTaskPanel();break;
  case "thread-task-history":toggleConversationTaskPanel(true);break;
  case "conversation-task-state":await changeConversationTask(id,el.dataset.status,el);break;
