@@ -237,6 +237,24 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
  const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
  return {id,ok:true,...(confirmedRecord&&stamp?{record:{...confirmedRecord,updated:stamp}}:{})}
 }
+const teamChatEmails=new Set(["cliffjandee@prevailfamilylaw.com.au","melissa@prevailfamilylaw.com.au"]);
+function teamChatAccess(u){if(!teamChatEmails.has(String(u.email||"").toLowerCase()))fail("This private chat is available only to Cliff and Melissa.")}
+async function teamMessages(u){
+ teamChatAccess(u);
+ const rows=await listDocs("teamMessages",{maximum:100,orderBy:"created desc",stage:"private team chat"});
+ return {messages:rows.map(r=>({id:r.id,senderUid:r.data.senderUid,senderEmail:r.data.senderEmail,text:r.data.text,created:r.data.created})).reverse()}
+}
+async function sendTeamMessage(p,u){
+ teamChatAccess(u);
+ const id=p?.id,text=typeof p?.text==="string"?p.text.trim():"";
+ if(!validId(id)||!text||Array.from(text).length>4000)fail("Enter a message of 1–4,000 characters.");
+ const old=await getDoc("teamMessages",id,"private team chat");
+ if(old){if(old.data.senderUid===u.id&&old.data.text===text)return {message:{id,...old.data}};fail("This message ID is already in use.")}
+ let result;
+ try{result=await commit([put("teamMessages",id,{senderUid:u.id,senderEmail:u.email,text},{prior:null,timestamps:["created"]})])}
+ catch(error){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(error.code))throw error;const saved=await getDoc("teamMessages",id,"private team chat");if(saved?.data.senderUid===u.id&&saved.data.text===text)return {message:{id,...saved.data}};throw error}
+ return {message:{id,senderUid:u.id,senderEmail:u.email,text,created:result.commitTime||result.writeResults?.[0]?.updateTime||""}}
+}
 export async function request(path,method="GET",p=null){
  try{
   if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase",hasSession:hasSession()};
@@ -247,6 +265,8 @@ export async function request(path,method="GET",p=null){
   if(path==="owner-state")return await ownerState();
   if(path==="team-directory")return await teamDirectory();
   const u=await current();
+  if(path==="team-messages"&&method==="GET")return await teamMessages(u);
+  if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
   if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:{id,kind,name,created,type,stage,status,email,phone})}}
   if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
