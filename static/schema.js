@@ -30,7 +30,12 @@ export const SCHEMA={
     "assigned_by_uid": "text",
     "next_followup": "date",
     "tags": "text",
-    "notes": "text"
+    "notes": "text",
+    "legal_timing": "text",
+    "separated": "text",
+    "enquiry_reason": "text",
+    "preferred_contact": "text",
+    "intake_details": "text"
   },
   "contacts": {
     "name": "required",
@@ -52,7 +57,12 @@ export const SCHEMA={
     "assigned_by": "text",
     "assigned_by_uid": "text",
     "tags": "text",
-    "notes": "text"
+    "notes": "text",
+    "legal_timing": "text",
+    "separated": "text",
+    "enquiry_reason": "text",
+    "preferred_contact": "text",
+    "intake_details": "text"
   },
   "calls": {
     "contact": "required",
