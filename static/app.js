@@ -1159,14 +1159,42 @@ function markTaskNotificationsRead(name){
  let changed=false;for(const t of matching("tasks",name))if(taskIsNew(t)){notificationRead.add(taskNoticeKey(t));changed=true}
  if(changed){saveNotificationReads();updateNotificationUI()}
 }
-function conversationTaskMarkup(name){
- const all=matching("tasks",name),selected=all.find(t=>t.id===focusedConversationTask),open=sortTasks(all.filter(t=>!doneTask(t))),items=selected?[selected,...open.filter(t=>t.id!==selected.id)]:open;
- if(!items.length)return "";
- return '<section class="thread-tasks-panel" aria-label="Related tasks"><header><div>'+ic("tasks")+'<strong>Related tasks</strong><span class="thread-task-count">'+open.length+' pending</span></div>'+button("Add task","related","plus","small",'data-kind="tasks" data-name="'+esc(name)+'"')+'</header><div class="thread-task-list">'+items.map(t=>'<article class="thread-task-card '+(t.id===focusedConversationTask?"is-focused ":"")+(doneTask(t)?"is-completed":"")+'" data-conversation-task-id="'+esc(t.id)+'" tabindex="-1"><div class="thread-task-card-heading"><strong>'+esc(t.title||"Task")+'</strong><div>'+pill(t.priority)+pill(t.status)+'</div></div><div class="thread-task-card-meta">'+ic("calendar")+'<span>'+esc(t.date?fmtDate(t.date):"No due date")+'</span>'+ic("users")+'<span>'+esc(t.assigned||"Unassigned")+'</span>'+(t.assigned_by?'<span>Assigned by '+esc(t.assigned_by)+'</span>':"")+'</div>'+(t.notes?'<div class="thread-task-instructions">'+esc(t.notes)+'</div>':"")+'<div class="thread-task-card-actions">'+button("Details","detail","eye","small",'data-kind="tasks" data-id="'+esc(t.id)+'"')+(state.user.role==="Owner"||assignedToMe(t)?button(doneTask(t)?"Reopen":"Complete","conversation-task-state",doneTask(t)?"refresh":"check","small "+(doneTask(t)?"":"primary"),'data-id="'+esc(t.id)+'" data-status="'+(doneTask(t)?"To do":"Completed")+'"'):"")+'</div></article>').join("")+'</div></section>'
+const conversationTaskModes=new Map();
+const taskCompletionTime=t=>Date.parse(t.completed_at||t.updated||t.created||"")||0;
+function conversationTaskMarkup(name,now=Date.now()){
+ const all=matching("tasks",name);
+ if(!all.length)return "";
+ const open=sortTasks(all.filter(t=>!doneTask(t))),completed=all.filter(doneTask).sort((a,b)=>taskCompletionTime(b)-taskCompletionTime(a));
+ const mode=conversationTaskModes.get(name)||"auto",expanded=mode==="history"||(mode==="auto"&&open.length>0);
+ const visible=mode==="history"?[...open,...completed]:open,selected=visible.find(t=>t.id===focusedConversationTask);
+ const items=selected?[selected,...visible.filter(t=>t.id!==selected.id)]:visible;
+ const recent=mode==="history"?[]:completed.filter(t=>taskCompletionTime(t)>0&&taskCompletionTime(t)+3600000>now);
+ const expiry=recent.length?Math.min(...recent.map(t=>taskCompletionTime(t)+3600000)):0;
+ const recentMarkup=recent.length?'<button type="button" class="thread-task-recent" data-action="task-open-conversation" data-id="'+esc(recent[0].id)+'" data-task-completed-until="'+expiry+'" title="View completed task">'+ic("check")+'<strong>Completed</strong><span>'+esc(recent[0].title||"Task")+(recent.length>1?' · +'+(recent.length-1)+' more':'')+'</span>'+ic("chevron")+'</button>':"";
+ return '<section class="thread-tasks-panel" aria-label="Related tasks"><header><button type="button" class="thread-task-toggle" data-action="thread-task-toggle" aria-expanded="'+expanded+'" aria-controls="related-task-list">'+ic("tasks")+'<strong>Related tasks</strong><span class="thread-task-count">'+open.length+' pending</span>'+ic("down")+'</button><div class="thread-task-header-actions">'+(completed.length&&open.length&&mode!=="history"&&expanded?button("Completed ("+completed.length+")","thread-task-history","clock","small"):"")+button("Add task","related","plus","small",'data-kind="tasks" data-name="'+esc(name)+'"')+'</div></header>'+recentMarkup+(expanded?'<div id="related-task-list" class="thread-task-list">'+items.map(t=>'<article class="thread-task-card '+(t.id===focusedConversationTask?"is-focused ":"")+(doneTask(t)?"is-completed":"")+'" data-conversation-task-id="'+esc(t.id)+'" tabindex="-1"><div class="thread-task-card-heading"><strong>'+esc(t.title||"Task")+'</strong><div>'+pill(t.priority)+pill(t.status)+'</div></div><div class="thread-task-card-meta">'+ic("calendar")+'<span>'+esc(t.date?fmtDate(t.date):"No due date")+'</span>'+ic("users")+'<span>'+esc(t.assigned||"Unassigned")+'</span>'+(t.assigned_by?'<span>Assigned by '+esc(t.assigned_by)+'</span>':"")+'</div>'+(t.notes?'<div class="thread-task-instructions">'+esc(t.notes)+'</div>':"")+'<div class="thread-task-card-actions">'+button("Details","detail","eye","small",'data-kind="tasks" data-id="'+esc(t.id)+'"')+(state.user.role==="Owner"||assignedToMe(t)?button(doneTask(t)?"Reopen":"Complete","conversation-task-state",doneTask(t)?"refresh":"check","small "+(doneTask(t)?"":"primary"),'data-id="'+esc(t.id)+'" data-status="'+(doneTask(t)?"To do":"Completed")+'"'):"")+'</div></article>').join("")+'</div>':"")+'</section>'
 }
+function refreshConversationTaskPanel(){
+ if(page!=="conversations"||!selectedThread)return;
+ const panel=$("#thread-related-tasks");if(!panel)return;
+ const prev=panel.querySelector(".thread-task-list")?.scrollTop||0;panel.innerHTML=conversationTaskMarkup(selectedThread);const list=panel.querySelector(".thread-task-list");if(list)list.scrollTop=prev;
+}
+function toggleConversationTaskPanel(history=false){
+ if(!selectedThread)return;
+ const expanded=$("#thread-related-tasks .thread-task-toggle")?.getAttribute("aria-expanded")==="true";
+ focusedConversationTask="";
+ conversationTaskModes.set(selectedThread,history?"history":expanded?"closed":"history");
+ refreshConversationTaskPanel();
+ $("#thread-related-tasks .thread-task-toggle")?.focus({preventScroll:true});
+}
+function expireConversationTaskPreview(){
+ const preview=$("[data-task-completed-until]");
+ if(preview&&Number(preview.dataset.taskCompletedUntil)<=Date.now())refreshConversationTaskPanel();
+}
+setInterval(expireConversationTaskPreview,10000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)expireConversationTaskPreview()});
 function refreshConversationTasks(){
  if(page!=="conversations"||!selectedThread)return;
- const panel=$("#thread-related-tasks");if(panel){const prev=panel.querySelector(".thread-task-list")?.scrollTop||0;panel.innerHTML=conversationTaskMarkup(selectedThread);const list=panel.querySelector(".thread-task-list");if(list)list.scrollTop=prev}
+ refreshConversationTaskPanel();
  refreshThreadInbox();
  const t={name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))};
  const history=$("#thread-history-content"),scroll=$("#thread-scroll");if(history){const previous=scroll?.scrollTop||0,near=scroll&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;history.innerHTML=threadTimeline(t);history.dataset.empty=String(timelineItems(t).length===0);history.hidden=timelineItems(t).length===0&&contactBrowserDrafts(t.name).length>0;if(scroll)scroll.scrollTop=near?scroll.scrollHeight:previous}
@@ -1176,14 +1204,15 @@ function openTaskConversation(id){
  const t=record("tasks",id);if(!t||!t.contact){toast("This task has no linked contact.",true);return}
  const all=directoryRows().filter(r=>r.name===t.contact);if(all.length>1){toast("More than one contact has this name. Resolve the duplicate contacts before opening this task.",true);return}
  if(!canNavigate("conversations")){detail("tasks",id);return}
- if(page==="conversations"&&selectedThread===t.contact&&!intakeActiveFor(t.contact)&&!overlay.innerHTML){focusedConversationTask=id;markTaskNotificationsRead(t.contact);refreshConversationTasks();const el=[...$("[data-conversation-task-id]")].find(x=>x.dataset.conversationTaskId===id);el?.focus({preventScroll:true});el?.scrollIntoView({block:"nearest"});return}
+ if(doneTask(t))conversationTaskModes.set(t.contact,"history");else conversationTaskModes.delete(t.contact);
+ if(page==="conversations"&&selectedThread===t.contact&&!intakeActiveFor(t.contact)&&!overlay.innerHTML){focusedConversationTask=id;markTaskNotificationsRead(t.contact);refreshConversationTasks();const el=$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===id);el?.focus({preventScroll:true});el?.scrollIntoView({block:"nearest"});return}
  navigate("conversations",{name:t.contact,taskId:id});
 }
 async function changeConversationTask(id,status,el){
  const task=record("tasks",id);if(!task||!(state.user.role==="Owner"||assignedToMe(task))||busy)return;
  if(!["To do","Completed","In progress"].includes(status))return;
  const previous=$("#view [data-task-progress]")?Number($("#view [data-task-progress]").dataset.taskProgress):null;busy=true;if(el)el.disabled=true;
- try{const result=await api("records/tasks/"+id,"PUT",{status});if(!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();if(page==="conversations"){focusedConversationTask=id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated")}
+ try{const result=await api("records/tasks/"+id,"PUT",{status});if(!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();conversationTaskModes.delete(task.contact);if(page==="conversations"){focusedConversationTask=status==="Completed"?"":id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated")}
  catch(err){toast(err.message,true)}
  finally{busy=false;if(el?.isConnected)el.disabled=false}
 }
@@ -2253,7 +2282,7 @@ function renderView(){
  view.innerHTML=page==="automation-chat"?automationChatPage():page==="dashboard"?dashboard():page==="solicitor-overview"?solicitorOverviewPage():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
  view.className="view-"+page;
  if(["settings","team","integrations"].includes(page))bindSettings();
- if(page==="conversations"){bindConversations();restoreInboxScroll();if(focusedConversationTask){const el=[...$("[data-conversation-task-id]")].find(x=>x.dataset.conversationTaskId===focusedConversationTask);el?.scrollIntoView({block:"nearest"})}}
+ if(page==="conversations"){bindConversations();restoreInboxScroll();if(focusedConversationTask){const el=$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===focusedConversationTask);el?.scrollIntoView({block:"nearest"})}}
  if(page==="solicitor-desk")bindDesk();
  if(page==="automation-chat")bindTeamChat();
 }
@@ -2849,6 +2878,8 @@ document.addEventListener("click",async e=>{
  case "stage-overview":filters.contacts={query:"",status:"",quick:el.dataset.stage};pages.contacts=0;navigate("leads");break;
  case "work-open-conversation":navigate("conversations",{name:el.dataset.name});break;
  case "task-open-conversation":openTaskConversation(id);break;
+ case "thread-task-toggle":toggleConversationTaskPanel();break;
+ case "thread-task-history":toggleConversationTaskPanel(true);break;
  case "conversation-task-state":await changeConversationTask(id,el.dataset.status,el);break;
  case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;focusedConversationTask="";if(el.dataset.name!==selectedThread){profileSectionsOpen.clear();for(const section of defaultProfileSections)profileSectionsOpen.add(section)}selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;markConversationNotificationsRead(selectedThread);markTaskNotificationsRead(selectedThread);renderView();break;
  case "thread-back":if(!discardIntakeWorkspace())break;threadMobileOpen=false;renderView();break;
