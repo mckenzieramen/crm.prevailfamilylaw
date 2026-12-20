@@ -1374,3 +1374,15 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .stage-choice-menu .workflow-menu-option[aria-selected=true]{background:#f5eedc;border-color:#e7d8b4;color:#534421;font-weight:650}
 .stage-choice-menu .workflow-menu-option[aria-selected=true].is-active{background:#f1e4c4;border-color:#d5bb81}
 @media(max-width:720px){.stage-picker-filter{flex:1 1 auto}.stage-picker-filter .stage-picker-trigger{width:100%}}
+
+/* One shared lead-stage navigation column for conversations. */
+.inbox-stage-rail{box-sizing:border-box;display:flex;flex-direction:column;flex:none;width:136px;gap:5px;padding:9px 6px;border-right:1px solid #e4e8ed;background:#fcfdfe;overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin}
+.inbox-stage-rail.is-collapsed{width:48px;padding-inline:5px}
+.inbox-stage-button,.inbox-stage-toggle{appearance:none;display:flex;align-items:center;gap:7px;width:100%;min-height:37px;flex-shrink:0;padding:7px 6px;border:1px solid transparent;border-radius:8px;background:transparent;color:#526375;font:inherit;font-size:11px;font-weight:600;text-align:left;cursor:pointer;box-shadow:none}
+.inbox-stage-toggle{justify-content:center;color:#718095;margin-bottom:6px}
+.inbox-stage-button .icon{width:16px;height:16px;flex:0 0 16px;color:#7d8b99}.inbox-stage-button.gold .icon{color:#aa8436}.inbox-stage-button.green .icon{color:#4a9167}.inbox-stage-button.red .icon{color:#b65f70}.inbox-stage-button.blue .icon{color:#5784b6}
+.inbox-stage-label{flex:1;min-width:0;white-space:nowrap}.inbox-stage-count{font-size:10px;font-weight:700;min-width:19px;text-align:center;padding:3px 4px;border-radius:5px;background:#edf0f3;color:#617184;font-variant-numeric:tabular-nums}
+.inbox-stage-button:hover,.inbox-stage-toggle:hover{background:#f0f3f6;border-color:#e2e7ed}.inbox-stage-button.is-active{background:#172938;border-color:#203747;color:#fff;box-shadow:0 2px 5px #182b3d20}.inbox-stage-button.is-active .icon{color:#efdca4}.inbox-stage-button.is-active .inbox-stage-count{color:#493914;background:#f3dfa5}
+.inbox-stage-button:focus-visible,.inbox-stage-toggle:focus-visible{outline:2px solid #b79b5f;outline-offset:-2px}.inbox-stage-rail.is-collapsed .inbox-stage-button{justify-content:center;padding:7px 0}.inbox-stage-rail.is-collapsed .inbox-stage-label,.inbox-stage-rail.is-collapsed .inbox-stage-count{display:none}
+.stage-picker-header .stage-picker-trigger,.profile-progress-value .stage-picker-trigger{background:var(--stage-bg,#f1f4f7);color:var(--stage-ink,#637181);border-color:var(--stage-edge,#e4e8ed);min-height:31px;padding:5px 8px}.stage-picker-header .stage-picker-trigger .contact-workflow-text,.profile-progress-value .stage-picker-trigger .contact-workflow-text{font-size:11px}.stage-picker-header{flex:0 1 auto;min-width:86px;max-width:140px}
+@media(min-width:1051px){.unified-conversations .conversation-grid.conversation-compact:has(.inbox-stage-rail.is-expanded){grid-template-columns:minmax(285px,.9fr) minmax(0,2fr)}}

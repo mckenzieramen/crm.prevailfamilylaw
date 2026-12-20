@@ -625,9 +625,9 @@ async function changeThreadPriority(el){
 
 function threadWorkflowControl(t){
  if(!t)return "";
- const r=d("contacts").find(c=>c.name===t.name);
- if(r)return contactWorkflowControl(r,"header");
- return '<button type="button" class="btn small thread-workflow-add" data-action="related" data-kind="contacts" data-name="'+esc(t.name)+'" data-phone="'+esc(t.p?.phone||"")+'" data-email="'+esc(t.p?.email||"")+'" title="Add a contact to enable conversation status">'+ic("userAdd")+' Add contact</button>'
+ const r=threadStageRecord(t);
+ if(r)return contactStageControl(r,"header");
+ return '<button type="button" class="btn small thread-workflow-add" data-action="related" data-kind="contacts" data-name="'+esc(t.name)+'" data-phone="'+esc(t.p?.phone||"")+'" data-email="'+esc(t.p?.email||"")+'" title="Add a contact to enable stage editing">'+ic("userAdd")+' Add contact</button>'
 }
 function syncContactWorkflowControls(id,repaint=true){
  const r=state&&record("contacts",id);if(!r)return;
@@ -661,10 +661,10 @@ async function changeContactWorkflow(el){
 }
 
 function directoryStatus(r){return pill(stageDisplay(contactStage(r)))}
-function contactStageControl(r){
+function contactStageControl(r,where="table"){
  const current=contactStage(r),kind=directoryKind(r),stages=kind==="leads"?CONTACT_STAGES.filter(s=>CONTACT_LEAD_STAGE[s]||s===current):CONTACT_STAGES;
  const native='<select data-contact-stage="'+esc(r.id)+'" data-stage-kind="'+kind+'" aria-label="Change stage for '+esc(r.name)+'">'+stages.map(s=>'<option value="'+esc(s)+'"'+(s===current?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
- return stagePickerMarkup(native,current,"Change stage for "+r.name,"table");
+ return stagePickerMarkup(native,current,"Change stage for "+r.name,where);
 }
 async function changeContactStage(el){
  const id=el.dataset.contactStage,kind=el.dataset.stageKind==="leads"?"leads":"contacts",r=record(kind,id),next=el.value;if(!r||!CONTACT_STAGES.includes(next)||kind==="leads"&&!CONTACT_LEAD_STAGE[next])return;
@@ -673,7 +673,7 @@ async function changeContactStage(el){
   const field=ctx.form.elements.namedItem("stage");if(field){field.value=next;syncStagePicker(field);el.disabled=true;syncStagePicker(el);const ok=await flushDirectoryAutosave(ctx,true);if(!ok&&el.isConnected){el.value=prior;el.disabled=false;syncStagePicker(el)}return}
  }
  el.disabled=true;syncStagePicker(el);
- try{await api("records/"+kind+"/"+id,"PUT",kind==="leads"?{status:CONTACT_LEAD_STAGE[next]}:{stage:next});await refresh();if(page==="contacts"){renderResults("contacts");refreshContactStageCounts()}toast("Stage updated")}
+ try{await api("records/"+kind+"/"+id,"PUT",kind==="leads"?{status:CONTACT_LEAD_STAGE[next]}:{stage:next});await refresh();if(page==="contacts"){renderResults("contacts");refreshContactStageCounts()}else if(page==="conversations"){if(selectedThread===r.name){const latest=threadStageRecord({name:selectedThread});if(latest){const target=inboxStageGroup(latest);if(!threadQuery.trim())inboxStatus=target;const header=$(".thread-header .stage-picker-header");if(header)header.outerHTML=contactStageControl(latest,"header");refreshInlineProfile()}}refreshThreadInbox()}toast("Stage updated")}
  catch(err){el.value=prior;el.disabled=false;syncStagePicker(el);toast(err.message||"Unable to update stage",true)}
 }
 
@@ -1104,15 +1104,24 @@ function groupedByContact(rows,key){
  for(const r of rows){const name=key(r);if(!name)continue;if(!groups.has(name))groups.set(name,[]);groups.get(name).push(r)}
  return groups
 }
-let inboxStatus="Open",inboxRailCollapsed=true;
+let inboxStatus="New Lead",inboxRailCollapsed=true;
 try{inboxRailCollapsed=localStorage.getItem("prevail-inbox-rail-v2")!=="expanded"}catch{}
-function inboxThreadStatus(t){const v=String(t.contact?.status||"").toLowerCase();return CONTACT_WORKFLOW_STATUSES.find(x=>x.toLowerCase()===v)||"Open"}
+const INBOX_STAGE_ITEMS=[["New Lead","userAdd"],["On Hold","clock"],["In Progress","pipeline"],["Client","briefcase"],["Closed","check"],["Lost Lead","close"]];
+function threadStageRecord(t){
+ if(!t)return null;
+ return t.contact?.id?t.contact:d("contacts").find(c=>c.name===t.name)||t.lead||d("leads").find(l=>l.name===t.name)||null;
+}
+function inboxStageGroup(r){
+ const stage=r?stageDisplay(contactStage(r)):"New Lead";
+ return INBOX_STAGE_ITEMS.some(([v])=>v===stage)?stage:"Other";
+}
+function inboxThreadStatus(t){return inboxStageGroup(threadStageRecord(t))}
 function inboxVisibleThreads(threads){return threadQuery.trim()?threads:threads.filter(t=>inboxThreadStatus(t)===inboxStatus)}
 function inboxStatusRail(threads){
- const paths=['<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2" fill="currentColor"/>','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>','<circle cx="12" cy="12" r="9"/><path d="M10 8v8m4-8v8"/>','<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9m-9 4h4"/>'];
- const svg=p=>'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';
- const base='appearance:none;border:0;box-shadow:none;background:transparent;border-radius:7px;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:36px;padding:7px;color:#777b79;font:inherit;font-size:11px;';
- return '<nav aria-label="Conversation status" style="box-sizing:border-box;flex:none;width:'+(inboxRailCollapsed?'48':'132')+'px;display:flex;flex-direction:column;gap:5px;padding:8px 5px;border-right:1px solid #e6e4df;overflow:hidden"><button type="button" data-action="inbox-rail-toggle" title="Toggle status navigation" aria-expanded="'+!inboxRailCollapsed+'" style="'+base+'justify-content:center;margin-bottom:7px">'+svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/>')+'</button>'+CONTACT_WORKFLOW_STATUSES.map((v,i)=>{const count=threads.filter(t=>inboxThreadStatus(t)===v).length,label=v==="On hold"?"On Hold":v,active=v===inboxStatus;return '<button type="button" data-action="inbox-status" data-status="'+esc(v)+'" aria-pressed="'+active+'" title="'+esc(label+' · '+count)+'" style="'+base+(active?'background:#eee8db;color:#92743e;':'')+'justify-content:'+(inboxRailCollapsed?'center':'flex-start')+'">'+svg(paths[i])+(inboxRailCollapsed?'':'<span style="flex:1;text-align:left;white-space:nowrap">'+label+'</span><small>'+count+'</small>')+'</button>'}).join("")+'</nav>'
+ const counts=new Map();for(const t of threads){const k=inboxThreadStatus(t);counts.set(k,(counts.get(k)||0)+1)}
+ const items=counts.get("Other")||inboxStatus==="Other"?[...INBOX_STAGE_ITEMS,["Other","tag"]]:INBOX_STAGE_ITEMS;
+ const toggle='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/></svg>';
+ return '<nav class="inbox-stage-rail '+(inboxRailCollapsed?'is-collapsed':'is-expanded')+'" aria-label="Conversation stages"><button type="button" class="inbox-stage-toggle" data-action="inbox-rail-toggle" title="'+(inboxRailCollapsed?'Expand':'Collapse')+' stage navigation" aria-label="'+(inboxRailCollapsed?'Expand':'Collapse')+' stage navigation" aria-expanded="'+!inboxRailCollapsed+'">'+toggle+'</button>'+items.map(([v,icon])=>{const count=counts.get(v)||0,active=v===inboxStatus;return '<button type="button" class="inbox-stage-button '+stageTone(v)+(active?' is-active':'')+'" data-action="inbox-status" data-status="'+esc(v)+'" aria-pressed="'+active+'" aria-label="'+esc(v+' · '+count)+'" title="'+esc(v+' · '+count)+'">'+ic(icon)+'<span class="inbox-stage-label">'+esc(v)+'</span><span class="inbox-stage-count">'+count+'</span></button>'}).join("")+'</nav>'
 }
 function threadPeople(){
  const contacts=groupedByContact(d("contacts"),r=>r.name),leads=groupedByContact(d("leads"),r=>r.name),messagesBy=groupedByContact(d("conversations"),r=>r.contact),callsBy=groupedByContact(d("calls"),r=>r.contact),draftsBy=groupedByContact(allBrowserDrafts(),r=>String(r.contact||"").trim()),tasksBy=threadChannel==="Follow-up"?groupedByContact(d("tasks"),r=>r.contact):new Map();
@@ -1137,12 +1146,12 @@ function inboxPriorityMarkup(kind,id,value){
  return '<span class="inbox-priority-chip '+priorityColor(value)+'" data-inbox-priority-kind="'+esc(kind||"")+'" data-inbox-priority-id="'+esc(id||"")+'" title="Priority: '+esc(value||"Not set")+'" aria-label="Priority: '+esc(value||"Not set")+'">'+ic("flag")+'<span class="inbox-chip-value">'+esc(value||"No priority")+'</span></span>'
 }
 function inboxStatusMarkup(id,value){
- return '<span class="inbox-status-chip '+statusColor(value)+'" data-inbox-status-id="'+esc(id||"")+'" title="Status: '+esc(value||"Not set")+'" aria-label="Status: '+esc(value||"Not set")+'"><span class="inbox-status-dot" aria-hidden="true"></span><span class="inbox-chip-value">'+esc(value||"No status")+'</span></span>'
+ return '<span class="inbox-status-chip '+stageTone(value)+'" data-inbox-stage-id="'+esc(id||"")+'" title="Stage: '+esc(value)+'" aria-label="Stage: '+esc(value)+'"><span class="inbox-status-dot" aria-hidden="true"></span><span class="inbox-chip-value">'+esc(value)+'</span></span>'
 }
 function inboxRowBadges(t){
- const contact=t.contact,priorityRecord=t.lead?.id?t.lead:contact,kind=t.lead?.id?"leads":"contacts",id=priorityRecord?.id,key=kind+":"+id;
- const priority=id?(threadPriorityPending.get(key)??normalizedPriority(priorityRecord.priority)):"",status=contact?(contactWorkflowPending.get(String(contact.id))??contact.status??""):"";
- return '<div class="thread-row-badges">'+inboxPriorityMarkup(kind,id,priority)+inboxStatusMarkup(contact?.id,status)+'</div>'
+ const contact=t.contact,priorityRecord=t.lead?.id?t.lead:contact,kind=t.lead?.id?"leads":"contacts",id=priorityRecord?.id,key=kind+":"+id,stageRecord=threadStageRecord(t);
+ const priority=id?(threadPriorityPending.get(key)??normalizedPriority(priorityRecord.priority)):"",stage=stageRecord?stageDisplay(contactStage(stageRecord)):"New Lead";
+ return '<div class="thread-row-badges">'+inboxPriorityMarkup(kind,id,priority)+inboxStatusMarkup(stageRecord?.id,stage)+'</div>'
 }
 function syncInboxChip(el,value,label,color,colors,fallback){
  for(const c of colors)el.classList.toggle(c,c===color);
@@ -1646,14 +1655,13 @@ async function saveInlineProfile(form){
 }
 function threadDetails(t){
  if(!t)return '<aside class="thread-aside" id="conversation-contact-details"><section class="card">'+empty("Contact details","Select a conversation to view a contact.")+'</section></aside>';
- const p=t.p,lead=t.lead,intake=sortRecent(matching("intakes",t.name))[0],appointments=matching("appointments",t.name),appt=appointments.filter(r=>["Scheduled","Confirmed"].includes(r.status)&&r.date>=today()).sort((a,b)=>(a.date+"T"+(a.time||"")).localeCompare(b.date+"T"+(b.time||"")))[0]||sortRecent(appointments)[0];
+ const p=t.p,lead=t.lead,stageRecord=threadStageRecord(t),intake=sortRecent(matching("intakes",t.name))[0],appointments=matching("appointments",t.name),appt=appointments.filter(r=>["Scheduled","Confirmed"].includes(r.status)&&r.date>=today()).sort((a,b)=>(a.date+"T"+(a.time||"")).localeCompare(b.date+"T"+(b.time||"")))[0]||sortRecent(appointments)[0];
  const kind=d("contacts").includes(p)?"contacts":"leads",attr='data-name="'+esc(t.name)+'"',service='data-service="'+esc(p.service||lead?.service||"")+'"';
  const edit=p.id?"":button("Add contact","related","userAdd","small",'data-kind="contacts" '+attr+' data-phone="'+esc(p.phone||"")+'" data-email="'+esc(p.email||"")+'"');
  const editable=!!p.id,leadEditable=lead?.id&&kind==="contacts",leadForm=leadEditable?profileForm("leads",lead):"";
- const types=CONTACT_TYPES;
  const input=(key,label,type="text",options=[],extra="")=>profileEditField(kind,p,key,label,type,options,extra);
  const info=(label,icon,value,action="",control="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div class="profile-field-value"><span class="profile-field-label">'+esc(label)+'</span>'+(control||'<strong class="'+(!value?"profile-value-empty":"")+'">'+esc(value||"Not recorded")+'</strong>')+'</div>'+action+'</div>';
- const sel=(r,kind,values,key)=>r?stagePickerMarkup('<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change lead stage">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>',r[key],"Change lead stage","profile","Not recorded"):'<span class="profile-empty-status">Not recorded</span>';
+
  const appointmentMarkup=appt?'<button class="profile-appointment" type="button" data-action="detail" data-kind="appointments" data-id="'+esc(appt.id)+'">'+pill(appt.status)+'<span>'+esc([appt.date?fmtDate(appt.date):"",appt.time?fmtTime(appt.time):""].filter(Boolean).join(" · "))+'</span>'+ic("chevron")+'</button>':button("Book","related","calendar","small profile-progress-action",'data-kind="appointments" '+attr+' '+service);
  const stage=(label,icon,content)=>'<div class="profile-progress-row"><span class="profile-progress-icon">'+ic(icon)+'</span><span class="profile-progress-label">'+esc(label)+'</span><div class="profile-progress-value">'+content+'</div></div>';
  const email=editable?String(p.email||""):p.email||lead?.email||"",phone=editable?String(p.phone||""):p.phone||lead?.phone||"",type=p.type||(lead?"Lead":"Contact");
@@ -1661,9 +1669,9 @@ function threadDetails(t){
  const tagContent=editable?input("tags","Tags (comma-separated)","text",[],'maxlength="1000"'):(contactTagList(p,lead).length?contactTagList(p,lead).map(tag=>'<span class="contact-tag">'+ic("tag")+esc(tag)+'</span>').join(""):'<span class="profile-no-tags">No tags yet</span>');
  const leadInput=(key,label,options,required=false)=>kind==="leads"?input(key,label,"select",options,required?"required":""):leadEditable?profileEditField("leads",lead,key,label,"select",options,required?"required":""):"";
  const assigned=threadAssigneeRecord(t)?.r.assigned||"Unassigned";
- const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+(kind==="contacts"?input("type","Contact type","select",types,"required"):'<span class="profile-type">Lead</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(contactTypeLabel(type))+'</span></div>';
+ const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+('<span class="profile-type">'+esc(contactTypeLabel(type))+'</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(contactTypeLabel(type))+'</span></div>';
  const notes=editable?'<details class="profile-private-notes" '+(Object.hasOwn(profileDraft(kind,p.id),"notes")?"open":"")+'><summary>'+ic("note")+' Private '+(kind==="leads"?"lead":"contact")+' notes '+ic("down")+'</summary>'+input("notes","Private notes","textarea")+'</details>':"";
- return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead stage","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Stage","pipeline",stageRecord?contactStageControl(stageRecord,"profile"): '<span class="profile-empty-status">New Lead</span>')+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -1676,7 +1684,8 @@ function editThreadTags(kind,id){
 // or client-data writes are needed, so in-progress notes/forms are preserved.
 const CONVERSATION_SPLIT_KEY="prevail-crm-conversation-widths-v1";
 const CONVERSATION_SPLIT_SIZE=14,CONVERSATION_MIN_LEFT=180,CONVERSATION_MIN_CENTER=310,CONVERSATION_MIN_RIGHT=230;
-const CONVERSATION_MIN_WIDTH=CONVERSATION_MIN_LEFT+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT+2*CONVERSATION_SPLIT_SIZE;
+const conversationMinLeft=()=>inboxRailCollapsed?CONVERSATION_MIN_LEFT:285;
+const conversationMinWidth=()=>conversationMinLeft()+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT+2*CONVERSATION_SPLIT_SIZE;
 let conversationWidthPrefs=null,conversationResizeCleanup=null;
 function conversationSplitter(side){
  const name=side==="left"?"Inbox":"Contact details";
@@ -1693,18 +1702,18 @@ function rememberConversationWidths(widths){
 }
 function fitConversationWidths(width,prefs={}){
  const available=Math.max(0,Math.floor(width)-2*CONVERSATION_SPLIT_SIZE);
- if(available<CONVERSATION_MIN_LEFT+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT)return null;
- const spare=available-CONVERSATION_MIN_LEFT-CONVERSATION_MIN_CENTER-CONVERSATION_MIN_RIGHT;
- let leftExtra=Math.max(0,(Number.isFinite(prefs.left)?prefs.left:Math.round(available*.22))-CONVERSATION_MIN_LEFT);
+ if(available<conversationMinLeft()+CONVERSATION_MIN_CENTER+CONVERSATION_MIN_RIGHT)return null;
+ const spare=available-conversationMinLeft()-CONVERSATION_MIN_CENTER-CONVERSATION_MIN_RIGHT;
+ let leftExtra=Math.max(0,(Number.isFinite(prefs.left)?prefs.left:Math.round(available*.22))-conversationMinLeft());
  let rightExtra=Math.max(0,(Number.isFinite(prefs.right)?prefs.right:Math.round(available*.255))-CONVERSATION_MIN_RIGHT);
  if(leftExtra+rightExtra>spare){const ratio=spare/(leftExtra+rightExtra);leftExtra*=ratio;rightExtra*=ratio}
- const left=CONVERSATION_MIN_LEFT+Math.floor(leftExtra),right=CONVERSATION_MIN_RIGHT+Math.floor(rightExtra);
+ const left=conversationMinLeft()+Math.floor(leftExtra),right=CONVERSATION_MIN_RIGHT+Math.floor(rightExtra);
  return {left,right,center:available-left-right}
 }
 function resizeConversationWidth(width,current,side,requested){
  if(!current||!["left","right"].includes(side)||!Number.isFinite(requested))return current;
  const available=Math.floor(width)-2*CONVERSATION_SPLIT_SIZE;
- const opposite=side==="left"?"right":"left",min=side==="left"?CONVERSATION_MIN_LEFT:CONVERSATION_MIN_RIGHT;
+ const opposite=side==="left"?"right":"left",min=side==="left"?conversationMinLeft():CONVERSATION_MIN_RIGHT;
  const max=available-CONVERSATION_MIN_CENTER-current[opposite];
  if(max<min)return fitConversationWidths(width,current);
  const value=Math.max(min,Math.min(max,Math.round(requested))),next={...current,[side]:value};
@@ -1723,7 +1732,7 @@ function bindConversationResizers(){
   current=widths;if(!widths)return;
   grid.style.setProperty("--inbox-width",widths.left+"px");grid.style.setProperty("--contact-width",widths.right+"px");
   for(const handle of handles){
-   const side=handle.dataset.conversationSplit,min=side==="left"?CONVERSATION_MIN_LEFT:CONVERSATION_MIN_RIGHT,other=side==="left"?widths.right:widths.left;
+   const side=handle.dataset.conversationSplit,min=side==="left"?conversationMinLeft():CONVERSATION_MIN_RIGHT,other=side==="left"?widths.right:widths.left;
    handle.setAttribute("aria-valuemin",String(min));handle.setAttribute("aria-valuemax",String(Math.max(min,grid.clientWidth-2*CONVERSATION_SPLIT_SIZE-CONVERSATION_MIN_CENTER-other)));
    handle.setAttribute("aria-valuenow",String(widths[side]));handle.setAttribute("aria-valuetext",widths[side]+" pixels")
   }
@@ -1735,7 +1744,7 @@ function bindConversationResizers(){
   try{if(drag.handle.hasPointerCapture?.(drag.pointer))drag.handle.releasePointerCapture(drag.pointer)}catch{}
  }
  function fit(){
-  const width=grid.clientWidth,enabled=desktop()&&width>=CONVERSATION_MIN_WIDTH;
+  const width=grid.clientWidth,enabled=desktop()&&width>=conversationMinWidth();
   if(active&&(width!==observedWidth||!enabled))stopDrag(false);
   grid.classList.toggle("conversation-resizable",enabled);
   grid.classList.toggle("conversation-compact",desktop()&&!enabled);
@@ -1771,7 +1780,7 @@ function bindConversationResizers(){
    paint(resizeConversationWidth(grid.clientWidth,current,side,target));rememberConversationWidths(current)
   })
  }
- const onResize=()=>{if(!grid.isConnected){observer?.disconnect();return}if(grid.clientWidth!==observedWidth||desktop()!==grid.classList.contains("conversation-resizable")&&grid.clientWidth>=CONVERSATION_MIN_WIDTH)fit()};
+ const onResize=()=>{if(!grid.isConnected){observer?.disconnect();return}if(grid.clientWidth!==observedWidth||desktop()!==grid.classList.contains("conversation-resizable")&&grid.clientWidth>=conversationMinWidth())fit()};
  if(typeof ResizeObserver==="function"){observer=new ResizeObserver(onResize);observer.observe(grid)}
  window.addEventListener("resize",fit,{passive:true});
  conversationResizeCleanup=()=>{stopDrag(false);observer?.disconnect();window.removeEventListener?.("resize",fit)};
@@ -2509,7 +2518,7 @@ document.addEventListener("click",async e=>{
  case "stage-overview":filters.contacts={query:"",status:"",quick:el.dataset.stage};pages.contacts=0;navigate("leads");break;
  case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;renderView();break;
  case "thread-back":if(!discardIntakeWorkspace())break;threadMobileOpen=false;renderView();break;
- case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail-v2",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();break;
+ case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail-v2",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();bindConversationResizers();break;
  case "inbox-status":inboxStatus=el.dataset.status;refreshThreadInbox(true);break;
  case "thread-channel":if(!discardIntakeWorkspace())break;threadChannel=el.dataset.channel;selectedThread="";renderView();break;
  case "thread-tags":editThreadTags(kind,id);break;
