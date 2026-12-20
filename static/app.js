@@ -151,7 +151,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.44");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.45");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -1708,8 +1708,8 @@ function threadDetails(t){
  const notes=editable?'<div class="profile-inline-notes"><label class="profile-field-label">Private notes</label>'+input("notes","Private notes","textarea")+'</div>':"";
  const activity=contactDirectoryActivity(t.name)[0],lastActivity=info("Last activity","clock","No activity yet","",activity?directoryActivityRelativeMarkup(activity):"");
  const contactContent='<div class="profile-contact-methods">'+contactMethods+'</div>';
- const generalContent='<div class="profile-accordion-fields">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","text",[],kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div><div class="profile-progress-list">'+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+'</button>')+stage("Consultation","calendar",appt?appointmentMarkup:'<span class="profile-empty-status">Not booked</span>')+'</div>';
- const intakeContent='<div class="profile-accordion-fields">'+[["legal_timing","When looking to obtain legal advice?","clock"],["separated","Have you and your partner separated?","users"],["enquiry_reason","Reason for enquiry","note"],["preferred_contact","Preferred contact method","message"],["intake_details","Other intake details","clipboard"]].map(([key,label,icon])=>info(label,icon,p[key]||lead?.[key],"",input(key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text"))).join("")+'</div>';
+ const generalContent='<div class="profile-accordion-fields">'+info("Area of law","briefcase",p.service||lead?.service,"",(!p.service&&leadEditable&&lead.service?profileEditField("leads",lead,"service","Area of law","text",[],"required"):input("service","Area of law","text",[],kind==="leads"?"required":"")))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div><div class="profile-progress-list">'+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+'</button>')+stage("Consultation","calendar",appt?appointmentMarkup:'<span class="profile-empty-status">Not booked</span>')+'</div>';
+ const intakeContent='<div class="profile-accordion-fields">'+[["legal_timing","When looking to obtain legal advice?","clock"],["separated","Have you and your partner separated?","users"],["enquiry_reason","Reason for enquiry","note"],["preferred_contact","Preferred contact method","message"],["intake_details","Other intake details","clipboard"]].map(([key,label,icon])=>info(label,icon,p[key]||lead?.[key],"",(!p[key]&&leadEditable&&lead[key]?profileEditField("leads",lead,key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text"):input(key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text")))).join("")+'</div>';
  const additionalContent='<div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><div class="profile-accordion-fields">'+lastActivity+'</div>'+notes;
  return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile accordion-profile minimal-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+stickyIdentity+'<div class="profile-body" id="profile-detail-scroll">'+profileSection("contact","Contact","users",contactContent)+profileSection("general","General Info","clipboard",generalContent)+profileSection("intake-details","Intake answers","clipboard",intakeContent)+profileSection("work","My Work","tasks",conversationWorkSummary(t))+profileSection("additional","Additional Info","note",additionalContent)+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>'
 }
@@ -2336,7 +2336,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.44");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.45");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
