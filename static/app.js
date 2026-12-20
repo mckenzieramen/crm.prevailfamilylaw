@@ -1963,7 +1963,7 @@ function deskQueueContent(all=false){
  return '<div class="work-tabs desk-queue-tabs">'+[["open","Open",open.length],["completed","Completed",complete.length],["all","All",rows.length]].map(([key,label,count])=>'<button type="button" data-action="desk-queue" data-queue="'+key+'" class="'+(key===deskQueue?"active":"")+'">'+label+' <span>'+count+'</span></button>').join("")+'</div>'+handoffTaskRows(all?sortTasks(shown):sortTasks(shown).slice(0,10))
 }
 function solicitorOverviewPage(){
- const leads=d("leads").filter(delegatedByMe),tasks=d("tasks").filter(delegatedByMe),open=tasks.filter(t=>!doneTask(t)),due=open.filter(t=>t.date&&t.date<=today()),completed=tasks.filter(doneTask),progress=tasks.length?Math.round(completed.length/tasks.length*100):0;
+ const leads=d("leads").filter(r=>state.user.role==="Owner"||delegatedByMe(r)),tasks=d("tasks").filter(r=>state.user.role==="Owner"||delegatedByMe(r)),open=tasks.filter(t=>!doneTask(t)),due=open.filter(t=>t.date&&t.date<=today()),completed=tasks.filter(doneTask),progress=tasks.length?Math.round(completed.length/tasks.length*100):0;
  return '<section style="background:#24231f;color:#fff;border-radius:16px;padding:28px;margin-bottom:22px"><div style="color:#d9bc80;font-size:12px;letter-spacing:2px;text-transform:uppercase">Prevail Family Law · Solicitor workspace</div><h1 style="font-size:28px;margin:12px 0 6px;color:#fff">Welcome, '+esc(state.user.name.split(" ")[0])+'.</h1><p style="color:#ded8cc;margin:0 0 20px">Manage your enquiries and delegated work in one place.</p><div style="display:flex;flex-wrap:wrap;gap:10px">'+button("Add enquiry","portal-new","plus","primary",'data-mode="lead-only"')+button("Assign task","portal-new","tasks","",'data-mode="task"')+button("Refresh","refresh-work","clock")+'</div></section>'+
  '<div class="desk-stat-grid portal-overview-stats">'+metric("Submitted leads",leads.length,"Total enquiries","users")+metric("Open tasks",open.length,due.length+" due or overdue","tasks")+metric("Completed tasks",completed.length,"Recorded outcomes","check",true)+'</div>'+
  '<section class="card" style="margin:18px 0;padding:20px;border-radius:14px"><div style="display:flex;justify-content:space-between;align-items:center"><strong>Delegated work progress</strong><strong>'+progress+'%</strong></div><div role="progressbar" aria-label="Task completion" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100" style="height:8px;background:#e9e5dd;border-radius:8px;margin:14px 0;overflow:hidden"><div style="height:100%;background:#ad8b49;width:'+progress+'%"></div></div><span class="muted">'+completed.length+' of '+tasks.length+' tasks completed</span></section>'+
@@ -2020,18 +2020,18 @@ function canNavigate(p){
  return (Object.hasOwn(definitions,p)||Object.hasOwn(other,p))&&!(p!=="settings"&&solicitorRoutes.includes(p))&&!(p==="team"&&state?.user?.role!=="Owner")
 }
 function portalLeadsPage(){
- const leads=d("leads").filter(delegatedByMe);
+ const leads=d("leads").filter(r=>state.user.role==="Owner"||delegatedByMe(r));
  return pageHeader("Submitted leads","Track the enquiries you have handed over to your team.",button("Refresh","refresh-work","clock")+button("Add lead","portal-new","plus","primary",'data-mode="lead-only"'))+
  '<section class="card portal-list-card"><div class="card-header"><h2>Your submitted leads</h2><span class="muted">'+leads.length+' records</span></div><div class="card-body">'+workLeadRows(leads)+'</div></section>'
 }
 function portalTasksPage(){
- const tasks=d("tasks").filter(delegatedByMe),open=tasks.filter(t=>!doneTask(t)),complete=tasks.filter(doneTask);
+ const tasks=d("tasks").filter(r=>state.user.role==="Owner"||delegatedByMe(r)),open=tasks.filter(t=>!doneTask(t)),complete=tasks.filter(doneTask);
  return pageHeader("Delegated tasks","Review task progress and instructions you have sent to your team.",button("Refresh","refresh-work","clock")+button("Assign task","portal-new","plus","primary",'data-mode="task"'))+
  '<div class="desk-stat-grid">'+metric("Open tasks",open.length,"Awaiting action","tasks")+metric("Due or overdue",open.filter(t=>t.date<=today()).length,"Sydney time","calendar")+metric("Completed",complete.length,"Recorded outcomes","check",true)+'</div><section class="card portal-list-card"><div class="card-header"><h2>Task history</h2></div><div class="card-body" id="desk-queue-list">'+deskQueueContent(true)+'</div></section>'
 }
 function renderPortalDenied(){
  closeOverlay();resetDialer();
- app.innerHTML='<div class="portal-denied"><div class="portal-denied-card">'+BRAND+'<h1>Solicitor access required</h1><p>This portal is available to active Solicitor and Owner accounts. Your current account does not have that role.</p><a class="btn primary" href="/">Open CRM workspace</a>'+button("Sign out","logout","logout")+'</div></div>'
+ app.innerHTML='<div class="portal-denied"><div class="portal-denied-card">'+BRAND+'<h1>Solicitor access required</h1><p>This portal is available to active Solicitor and Owner accounts. Your current account does not have that role.</p><a class="btn primary" href="/">Open Open full CRM</a>'+button("Sign out","logout","logout")+'</div></div>'
 }
 function renderPortal(){
  if(!portalAllowed()){renderPortalDenied();return}
