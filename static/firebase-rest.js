@@ -39,6 +39,7 @@ function validateSession(s){
 // When hosted online, use the same-origin, allowlisted Firebase relay.
 // Local tests can still exercise the official REST endpoint directly.
 export function relayURL(url){
+ if(url==="ai-lead")return "/api/firebase/ai-lead";
  if(url==="phone-credentials")return "/api/firebase/phone-credentials";
  const hosted=typeof location!=="undefined"&&location.protocol==="https:"&&!["localhost","127.0.0.1"].includes(location.hostname);
  if(!hosted)return url;
@@ -70,7 +71,7 @@ async function http(url,{method="GET",body,headers={},stage="data",form=false,al
   let code=String(data?.error?.status||data?.error?.message||"HTTP_"+response.status).split(" : ")[0];
   // Identity Toolkit's status is often INVALID_ARGUMENT while the message has the useful code.
   if(stage==="auth"||stage==="reset")code=String(data?.error?.message||code).split(" : ")[0];
-  fail(stage+" request returned "+response.status+" ("+code+").",{status:response.status,code,stage})
+  fail(stage==="AI lead extraction"&&typeof data?.error?.message==="string"?data.error.message:stage+" request returned "+response.status+" ("+code+").",{status:response.status,code,stage})
  }
  return data
 }
@@ -108,6 +109,7 @@ async function firestore(path,opts={}){
  await authUser();
  return http(FS_URL+path,{...opts,headers:{Authorization:"Bearer "+session.idToken},stage:opts.stage||"firestore"})
 }
+export async function extractLeadImage(payload){await authUser();return http("ai-lead",{method:"POST",body:payload,headers:{Authorization:"Bearer "+session.idToken},stage:"AI lead extraction",signalTimeout:65000})}
 export async function requestReset(email){
  await http(AUTH_URL+"sendOobCode"+key,{method:"POST",body:{requestType:"PASSWORD_RESET",email},stage:"reset"})
 }
