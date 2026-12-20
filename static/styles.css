@@ -1345,3 +1345,32 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .contact-stage-control select{min-width:0;max-width:100%;width:auto;color:inherit;background:transparent;border:0;font:inherit;font-size:11px;font-weight:650;cursor:pointer;outline-offset:1px;padding:4px 1px;box-shadow:none}
 .contact-stage-control option{background:#fff;color:#253447;font-weight:500}
 .contact-stage-control.green{background:#e9f5ec;color:#35734b;border-color:#d5eadb}.contact-stage-control.gold{background:#fff2ce;color:#927022;border-color:#f0e1af}.contact-stage-control.purple{background:#f0eafa;color:#7954a0;border-color:#e8dcf8}.contact-stage-control.red{background:#fcebef;color:#a94c5b;border-color:#f0d6de}.contact-stage-control.blue{background:#e8f1fc;color:#35659a;border-color:#d5e6fa}
+
+/* Premium stage pickers share the existing floating, keyboard-accessible workflow menu. */
+.stage-picker{display:inline-flex;position:relative;align-items:center;min-width:0;max-width:100%;vertical-align:middle}
+.stage-picker select[data-stage-native]{position:absolute!important;clip:rect(0,0,0,0)!important;clip-path:inset(50%)!important;width:1px!important;height:1px!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;white-space:nowrap!important;opacity:0!important;pointer-events:none!important}
+.stage-picker .stage-picker-trigger{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%;border-radius:8px;border:1px solid #dfe5ed;background:#fff;color:#46586b;text-align:left;box-shadow:0 1px 2px #14263a08;min-height:32px;padding:6px 9px}
+.stage-picker .stage-picker-trigger .contact-workflow-text{font-size:12px;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stage-picker .stage-picker-trigger .contact-workflow-dot{flex:0 0 7px;width:7px;height:7px;border-radius:50%;background:var(--stage-dot,#9ba8b7)}
+.stage-picker .stage-picker-trigger .contact-workflow-chevron{margin-left:auto;color:#748396}
+.stage-picker .stage-picker-trigger:hover{border-color:#b9c6d4;background:#f8fafc}
+.stage-picker .stage-picker-trigger[aria-expanded=true]{border-color:#b99b60;box-shadow:0 0 0 3px #c7a96725}
+.stage-picker .stage-picker-trigger:focus-visible{outline:2px solid #a17b42;outline-offset:2px}
+.stage-picker-trigger.blue,.stage-choice-menu .workflow-menu-option.blue{--stage-dot:#5188c5;--stage-ink:#345f91;--stage-bg:#edf4fc;--stage-edge:#d6e6f7}
+.stage-picker-trigger.green,.stage-choice-menu .workflow-menu-option.green{--stage-dot:#4a9b70;--stage-ink:#35734b;--stage-bg:#eaf5ee;--stage-edge:#d4eadb}
+.stage-picker-trigger.purple,.stage-choice-menu .workflow-menu-option.purple{--stage-dot:#9875c5;--stage-ink:#76539b;--stage-bg:#f3edfa;--stage-edge:#e8dcf8}
+.stage-picker-trigger.gold,.stage-choice-menu .workflow-menu-option.gold{--stage-dot:#c49a41;--stage-ink:#896821;--stage-bg:#fff5dc;--stage-edge:#efdfb3}
+.stage-picker-trigger.red,.stage-choice-menu .workflow-menu-option.red{--stage-dot:#c56a79;--stage-ink:#a34e5d;--stage-bg:#fceef0;--stage-edge:#f1d9df}
+.stage-picker-trigger.gray,.stage-choice-menu .workflow-menu-option.gray{--stage-dot:#9ba8b7;--stage-ink:#637181;--stage-bg:#f1f4f7;--stage-edge:#e4e8ed}
+.stage-picker-table .stage-picker-trigger{background:var(--stage-bg,#f1f4f7);color:var(--stage-ink,#637181);border-color:var(--stage-edge,#e4e8ed);min-height:30px;padding:5px 7px}
+.stage-picker-table .stage-picker-trigger .contact-workflow-text{font-size:11px}
+.stage-picker-field,.stage-picker-profile{width:100%}
+.stage-picker-field .stage-picker-trigger,.stage-picker-profile .stage-picker-trigger{width:100%;min-height:40px;padding:9px 11px}
+.stage-picker-filter .stage-picker-trigger{min-width:138px;min-height:36px}
+.stage-choice-menu{z-index:135;border-radius:12px;box-shadow:0 12px 32px #14263a30,0 2px 8px #14263a15}
+.stage-choice-menu .workflow-menu-heading{font-size:12px;color:#536477;font-weight:650;padding:12px 13px}
+.stage-choice-menu .workflow-menu-option{min-height:34px;font-size:12px;font-weight:550}
+.stage-choice-menu .workflow-option-dot{background:var(--stage-dot,#9ba8b7)!important}
+.stage-choice-menu .workflow-menu-option[aria-selected=true]{background:#f5eedc;border-color:#e7d8b4;color:#534421;font-weight:650}
+.stage-choice-menu .workflow-menu-option[aria-selected=true].is-active{background:#f1e4c4;border-color:#d5bb81}
+@media(max-width:720px){.stage-picker-filter{flex:1 1 auto}.stage-picker-filter .stage-picker-trigger{width:100%}}

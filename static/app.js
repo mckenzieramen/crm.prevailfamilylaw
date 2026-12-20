@@ -212,6 +212,27 @@ function openOverlay(title,sub,body,footer="",form=false,modal=false,dialogIcon=
 }
 const cancel=()=>button("Cancel","close","","");
 const submit=(label="Save record")=>'<button class="btn primary" type="submit">'+ic("check")+esc(label)+'</button>';
+function stageTone(value){
+ const stage=LEAD_CONTACT_STAGE[value]||value;
+ if(["New Lead","Contacted","Intake Sent"].includes(stage))return "blue";
+ if(["Intake Completed","Client","Completed"].includes(stage))return "green";
+ if(stage==="Consultation Booked")return "purple";
+ if(stage==="On Hold")return "gold";
+ if(stage==="Lost Lead")return "red";
+ return "gray";
+}
+const stageDisplay=value=>LEAD_CONTACT_STAGE[value]||value;
+function stagePickerMarkup(native,current,label,variant="field",placeholder="Select stage",id=""){
+ const displayed=current?stageDisplay(current):placeholder;
+ return '<span class="stage-picker stage-picker-'+esc(variant)+'">'+native.replace("<select ",'<select data-stage-native="true" tabindex="-1" aria-hidden="true" ')+'<button type="button" '+(id?'id="'+esc(id)+'" ':'')+'class="stage-picker-trigger contact-workflow-control '+stageTone(current)+'" data-stage-picker="true" role="combobox" aria-label="'+esc(label)+'" aria-haspopup="listbox" aria-expanded="false"><span class="contact-workflow-dot" aria-hidden="true"></span><span class="contact-workflow-text">'+esc(displayed)+'</span><span class="contact-workflow-chevron" aria-hidden="true">'+ic("down")+'</span></button></span>';
+}
+function syncStagePicker(select){
+ const wrap=select?.closest?.(".stage-picker"),trigger=wrap&&$("button[data-stage-picker]",wrap);if(!trigger)return;
+ const option=select.selectedOptions?.[0],text=$(".contact-workflow-text",trigger);
+ if(text)text.textContent=select.value?stageDisplay(select.value):option?.textContent||"Select stage";
+ for(const color of ["blue","green","gold","purple","red","gray"])trigger.classList.toggle(color,color===stageTone(select.value));
+ trigger.disabled=select.disabled;trigger.setAttribute("aria-busy",String(select.disabled));if(select.value)trigger.removeAttribute("aria-invalid");
+}
 function field(f,v){
  let id="f-"+f.key,base='id="'+esc(id)+'" name="'+esc(f.key)+'" '+(f.required?"required ":"");
  let html="";
@@ -222,7 +243,9 @@ function field(f,v){
  }else if(f.type==="textarea"){html='<textarea '+base+' placeholder="'+esc(f.label)+'" maxlength="15000">'+esc(v)+'</textarea>'}
  else if(f.type==="contact"){html='<input '+base+' list="contact-list" value="'+esc(v)+'" placeholder="Select or enter a contact"><datalist id="contact-list">'+[...new Set([...d("contacts"),...d("leads")].map(r=>r.name))].sort().map(n=>'<option value="'+esc(n)+'"></option>').join("")+'</datalist>'}
  else {html='<input '+base+' type="'+esc(f.type)+'" value="'+esc(v)+'" '+(f.type==="number"?'min="0" step="any" ':"")+'placeholder="'+esc(f.label)+'">'}
- return '<div class="field '+(f.type==="textarea"||f.full?"full":"")+'"><label for="'+esc(id)+'">'+esc(f.label)+(f.required?' <span>*</span>':"")+'</label>'+html+'</div>';
+ const stageField=f.type==="select"&&(f.key==="stage"||f.label==="Pipeline stage");
+ if(stageField)html=stagePickerMarkup(html,v,"Select "+f.label.toLowerCase(),"field","Select "+f.label.toLowerCase(),id+"-picker");
+ return '<div class="field '+(f.type==="textarea"||f.full?"full":"")+'"><label for="'+esc(stageField?id+"-picker":id)+'">'+esc(f.label)+(f.required?' <span>*</span>':"")+'</label>'+html+'</div>';
 }
 function defaults(kind){const s=state.settings;return {
  leads:{status:"New enquiry",priority:"Medium",source:"Website",assigned:state.user.name},
@@ -303,7 +326,10 @@ function currentFilter(kind){return filters[kind]??{query:"",status:"",quick:kin
 function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();if(kind==="contacts")return directoryRows().filter(r=>{const stage=contactStage(r);return (!f.status||stage===f.status)&&matchesLeadTab(stage,f.quick)&&(!q||stage.toLowerCase().includes(q)||contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q)))});return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
 function toolbar(kind,more=""){
  const f=currentFilter(kind),def=definitions[kind],options=kind==="contacts"?CONTACT_STAGES:def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
- return '<div class="toolbar"><div class="toolbar-left"><label class="filterbox">'+ic("search")+'<input aria-label="Search '+esc(def.title)+'" data-filter="'+kind+'" value="'+esc(f.query)+'" placeholder="Search records..."></label>'+(options.length?'<label class="filterbox">'+ic("filter")+'<select aria-label="'+(kind==="contacts"?"Filter stage":"Filter status")+'" data-filter-status="'+kind+'"><option value="">'+(kind==="contacts"?"All stages":"All statuses")+'</option>'+options.map(s=>'<option '+(f.status===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select></label>':"")+'</div><div class="toolbar-right">'+more+button("Export CSV","export","download","small",'data-kind="'+kind+'"')+'</div></div>'
+ const stages=kind==="contacts"||kind==="leads",label=stages?"Filter stage":"Filter status",placeholder=stages?"All stages":"All statuses";
+ const native='<select aria-label="'+label+'" data-filter-status="'+kind+'"><option value="">'+placeholder+'</option>'+options.map(s=>'<option '+(f.status===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select>';
+ const filter=options.length?stages?stagePickerMarkup(native,f.status,label,"filter",placeholder):'<label class="filterbox">'+ic("filter")+native+'</label>':"";
+ return '<div class="toolbar"><div class="toolbar-left"><label class="filterbox">'+ic("search")+'<input aria-label="Search '+esc(def.title)+'" data-filter="'+kind+'" value="'+esc(f.query)+'" placeholder="Search records..."></label>'+filter+'</div><div class="toolbar-right">'+more+button("Export CSV","export","download","small",'data-kind="'+kind+'"')+'</div></div>'
 }
 
 function contactDirectoryActivity(name){
@@ -352,7 +378,11 @@ function contactWorkflowControl(r,where="table"){
  const current=String(contactWorkflowPending.get(String(r.id))??r.status??""),pending=contactWorkflowSaving.has(String(r.id)),color=statusColor(current);
  return '<button type="button" class="contact-workflow-control contact-workflow-'+esc(where)+' '+esc(color)+(pending?" is-saving":"")+'" role="combobox" aria-label="Change status for '+esc(r.name)+'" aria-haspopup="listbox" aria-expanded="false" data-contact-workflow="'+esc(r.id)+'" value="'+esc(current)+'" '+(pending?"disabled":"")+'><span class="contact-workflow-dot" aria-hidden="true"></span><span class="contact-workflow-text">'+esc(current||"Not set")+'</span><span class="contact-workflow-chevron" aria-hidden="true">'+ic("down")+'</span></button>'
 }
-function workflowMenuMarkup(current,values=["",...CONTACT_WORKFLOW_STATUSES],priority=false){
+function workflowMenuMarkup(current,values=["",...CONTACT_WORKFLOW_STATUSES],priority=false,stageSelect=null){
+ if(stageSelect){
+  const label=stageSelect.dataset.filterStatus?"Filter by stage":"Choose stage",opts=new Map(Array.from(stageSelect.options).map(o=>[o.value,o.textContent]));
+  return '<div class="workflow-menu-heading">'+label+'</div><div id="contact-workflow-options" class="workflow-menu-list" role="listbox" aria-label="'+label+'">'+values.map((v,i)=>'<button type="button" tabindex="-1" class="workflow-menu-option '+stageTone(v)+'" id="workflow-option-'+i+'" data-workflow-option="'+esc(v)+'" role="option" aria-selected="'+(v===current)+'"><span class="workflow-option-dot"></span><span class="workflow-option-label">'+esc(v?stageDisplay(v):opts.get(v)||"All stages")+'</span>'+(v===current?'<span class="workflow-option-check">'+ic("check")+'</span>':"")+'</button>').join("")+'</div>';
+ }
  return '<div class="workflow-menu-heading">'+(priority?"Change priority":"Change status")+'</div><div id="contact-workflow-options" class="workflow-menu-list" role="listbox" aria-label="'+(priority?"Client priority":"Contact status")+'">'+values.map((s,i)=>'<button type="button" tabindex="-1" class="workflow-menu-option '+(priority?priorityColor(s):statusColor(s))+'" id="workflow-option-'+i+'" data-workflow-option="'+esc(s)+'" role="option" aria-selected="'+(s===current)+'"><span class="workflow-option-dot"></span><span class="workflow-option-label">'+esc(s||"Not set")+'</span>'+(s===current?'<span class="workflow-option-check">'+ic("check")+'</span>':"")+'</button>').join("")+'</div>'
 }
 function closeContactWorkflowMenu(focus=false){
@@ -365,9 +395,9 @@ function positionContactWorkflowMenu(){
  if(!m.trigger.isConnected||m.trigger.disabled){closeContactWorkflowMenu();return}
  const rect=m.trigger.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight,gap=7,margin=9;
  if(!rect.width||rect.bottom<margin||rect.top>h-margin){closeContactWorkflowMenu();return}
- const width=Math.min(214,w-2*margin),below=h-rect.bottom-gap-margin,above=rect.top-gap-margin,down=below>=230||below>=above;
+ const width=Math.min(m.stageSelect?Math.max(220,Math.min(320,rect.width)):214,w-2*margin),below=h-rect.bottom-gap-margin,above=rect.top-gap-margin,down=below>=230||below>=above;
  m.panel.style.width=width+"px";m.panel.style.left=Math.max(margin,Math.min(rect.left,w-width-margin))+"px";
- m.panel.style.maxHeight=Math.max(90,Math.min(300,down?below:above))+"px";
+ m.panel.style.maxHeight=Math.max(90,Math.min(m.stageSelect?430:300,down?below:above))+"px";
  const height=m.panel.getBoundingClientRect().height;
  m.panel.style.top=Math.max(margin,Math.min(h-height-margin,down?rect.bottom+gap:rect.top-height-gap))+"px";
  m.panel.dataset.placement=down?"below":"above"
@@ -382,24 +412,28 @@ function setWorkflowActive(index,scroll=false){
 }
 function selectWorkflowOption(value){
  const m=contactWorkflowMenu;if(!m||!m.values.includes(value))return;
- const trigger=m.trigger,priority=m.priority;closeContactWorkflowMenu(true);trigger.value=value;if(priority)void changeThreadPriority(trigger);else void changeContactWorkflow(trigger)
+ const trigger=m.trigger,priority=m.priority,stageSelect=m.stageSelect;closeContactWorkflowMenu(true);
+ if(stageSelect){if(stageSelect.disabled||stageSelect.value===value)return;stageSelect.value=value;syncStagePicker(stageSelect);stageSelect.dispatchEvent(new Event("change",{bubbles:true}));return}
+ trigger.value=value;if(priority)void changeThreadPriority(trigger);else void changeContactWorkflow(trigger)
 }
 function openContactWorkflowMenu(trigger){
  if(!trigger||trigger.disabled||!state)return;
  if(contactWorkflowMenu?.trigger===trigger){closeContactWorkflowMenu(true);return}
  closeAnnotationCommands();closeContactWorkflowMenu();closeThreadAssignmentMenu();
  const priority=!!trigger.dataset.threadPriority,kind=priority?trigger.dataset.threadPriority:"contacts",id=priority?trigger.dataset.recordId:trigger.dataset.contactWorkflow;
- const r=record(kind,id);if(!r)return;
- const values=priority?priorityValues(kind):["",...CONTACT_WORKFLOW_STATUSES],current=priority?normalizedPriority(r.priority):String(r.status||""),panel=document.createElement("div");
- panel.className="contact-workflow-menu"+(priority?" thread-priority-menu":"");panel.id="contact-workflow-menu";panel.innerHTML=workflowMenuMarkup(current,values,priority);
+ const stageSelect=trigger.dataset.stagePicker?trigger.closest(".stage-picker")?.querySelector("select[data-stage-native]"):null;
+ const r=stageSelect?null:record(kind,id);if(!stageSelect&&!r||stageSelect?.disabled)return;
+ const values=stageSelect?Array.from(stageSelect.options).filter(o=>!o.disabled&&(!stageSelect.required||o.value)).map(o=>o.value):priority?priorityValues(kind):["",...CONTACT_WORKFLOW_STATUSES],current=stageSelect?stageSelect.value:priority?normalizedPriority(r.priority):String(r.status||""),panel=document.createElement("div");
+ if(!values.length)return;
+ panel.className="contact-workflow-menu"+(priority?" thread-priority-menu":"")+(stageSelect?" stage-choice-menu":"");panel.id="contact-workflow-menu";panel.innerHTML=workflowMenuMarkup(current,values,priority,stageSelect);
  panel.addEventListener("mousedown",e=>{if(e.target.closest?.(".workflow-menu-option"))e.preventDefault()});
  panel.addEventListener("click",e=>{const option=e.target.closest?.("[data-workflow-option]");if(option){e.preventDefault();e.stopPropagation();selectWorkflowOption(option.dataset.workflowOption)}});
- document.body.appendChild(panel);contactWorkflowMenu={trigger,panel,priority,values,index:Math.max(0,values.indexOf(current))};
+ document.body.appendChild(panel);contactWorkflowMenu={trigger,panel,priority,stageSelect,values,index:Math.max(0,values.indexOf(current))};
  trigger.setAttribute("aria-controls","contact-workflow-options");trigger.setAttribute("aria-expanded","true");
  positionContactWorkflowMenu();setWorkflowActive(contactWorkflowMenu?.index||0)
 }
 function contactWorkflowKeydown(e){
- const trigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority]"),m=contactWorkflowMenu;
+ const trigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority],button[data-stage-picker]"),m=contactWorkflowMenu;
  if(!trigger||e.isComposing)return false;
  if(m?.trigger!==trigger){
   if(["Enter"," ","ArrowDown","ArrowUp"].includes(e.key)){e.preventDefault();openContactWorkflowMenu(trigger);return true}
@@ -613,17 +647,18 @@ async function changeContactWorkflow(el){
 function directoryStatus(r){return pill(contactStage(r))}
 function contactStageControl(r){
  const current=contactStage(r),kind=directoryKind(r),stages=kind==="leads"?CONTACT_STAGES.filter(s=>CONTACT_LEAD_STAGE[s]||s===current):CONTACT_STAGES;
- return '<span class="contact-stage-control '+statusColor(current)+'"><i aria-hidden="true"></i><select data-contact-stage="'+esc(r.id)+'" data-stage-kind="'+kind+'" aria-label="Change stage for '+esc(r.name)+'">'+stages.map(s=>'<option value="'+esc(s)+'"'+(s===current?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select></span>';
+ const native='<select data-contact-stage="'+esc(r.id)+'" data-stage-kind="'+kind+'" aria-label="Change stage for '+esc(r.name)+'">'+stages.map(s=>'<option value="'+esc(s)+'"'+(s===current?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
+ return stagePickerMarkup(native,current,"Change stage for "+r.name,"table");
 }
 async function changeContactStage(el){
  const id=el.dataset.contactStage,kind=el.dataset.stageKind==="leads"?"leads":"contacts",r=record(kind,id),next=el.value;if(!r||!CONTACT_STAGES.includes(next)||kind==="leads"&&!CONTACT_LEAD_STAGE[next])return;
  const prior=contactStage(r),ctx=activeDirectoryAutosave();if(next===prior)return;
  if(kind==="contacts"&&ctx?.id===String(id)){
-  const field=ctx.form.elements.namedItem("stage");if(field){field.value=next;el.disabled=true;const ok=await flushDirectoryAutosave(ctx,true);if(!ok&&el.isConnected){el.value=prior;el.disabled=false}return}
+  const field=ctx.form.elements.namedItem("stage");if(field){field.value=next;syncStagePicker(field);el.disabled=true;syncStagePicker(el);const ok=await flushDirectoryAutosave(ctx,true);if(!ok&&el.isConnected){el.value=prior;el.disabled=false;syncStagePicker(el)}return}
  }
- el.disabled=true;
+ el.disabled=true;syncStagePicker(el);
  try{await api("records/"+kind+"/"+id,"PUT",kind==="leads"?{status:CONTACT_LEAD_STAGE[next]}:{stage:next});await refresh();if(page==="contacts"){renderResults("contacts");refreshContactStageCounts()}toast("Stage updated")}
- catch(err){el.value=prior;el.disabled=false;toast(err.message||"Unable to update stage",true)}
+ catch(err){el.value=prior;el.disabled=false;syncStagePicker(el);toast(err.message||"Unable to update stage",true)}
 }
 
 const directorySydneyParts=new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -800,6 +835,7 @@ function refreshDirectoryAutosaveUI(ctx,r){
   refreshContactStageCounts();
  }
  if(activeDirectoryAutosave()!==ctx)return;
+ $$("select[data-stage-native]",ctx.form).forEach(syncStagePicker);
  const hero=$(".directory-profile-hero",ctx.form),actions=$(".directory-profile-actions",ctx.form);
  if(hero)hero.innerHTML=directoryProfileHero(r);
  if(actions)actions.innerHTML=directoryProfileActions(r);
@@ -1601,7 +1637,7 @@ function threadDetails(t){
  const types=CONTACT_TYPES;
  const input=(key,label,type="text",options=[],extra="")=>profileEditField(kind,p,key,label,type,options,extra);
  const info=(label,icon,value,action="",control="")=>'<div class="contact-detail-row"><span class="contact-field-icon">'+ic(icon)+'</span><div class="profile-field-value"><span class="profile-field-label">'+esc(label)+'</span>'+(control||'<strong class="'+(!value?"profile-value-empty":"")+'">'+esc(value||"Not recorded")+'</strong>')+'</div>'+action+'</div>';
- const sel=(r,kind,values,key)=>r?'<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change '+esc(kind)+' status">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>':'<span class="profile-empty-status">Not recorded</span>';
+ const sel=(r,kind,values,key)=>r?stagePickerMarkup('<select data-thread-status="'+kind+'" data-record-id="'+esc(r.id)+'" data-status-key="'+key+'" aria-label="Change lead stage">'+(!values.includes(r[key])?'<option value="" selected disabled>Not recorded</option>':"")+values.map(v=>'<option '+(r[key]===v?"selected":"")+'>'+esc(v)+'</option>').join("")+'</select>',r[key],"Change lead stage","profile","Not recorded"):'<span class="profile-empty-status">Not recorded</span>';
  const appointmentMarkup=appt?'<button class="profile-appointment" type="button" data-action="detail" data-kind="appointments" data-id="'+esc(appt.id)+'">'+pill(appt.status)+'<span>'+esc([appt.date?fmtDate(appt.date):"",appt.time?fmtTime(appt.time):""].filter(Boolean).join(" · "))+'</span>'+ic("chevron")+'</button>':button("Book","related","calendar","small profile-progress-action",'data-kind="appointments" '+attr+' '+service);
  const stage=(label,icon,content)=>'<div class="profile-progress-row"><span class="profile-progress-icon">'+ic(icon)+'</span><span class="profile-progress-label">'+esc(label)+'</span><div class="profile-progress-value">'+content+'</div></div>';
  const email=editable?String(p.email||""):p.email||lead?.email||"",phone=editable?String(p.phone||""):p.phone||lead?.phone||"",type=p.type||(lead?"Lead":"Contact");
@@ -2414,7 +2450,7 @@ document.addEventListener("click",async e=>{
  if(threadAssignmentMenu&&!e.target.closest?.("#thread-assignment-menu"))closeThreadAssignmentMenu();
  if(e.target.closest?.("#thread-assignment-menu"))return;
  if(annotationMenu&&e.target!==annotationMenu.input&&!e.target.closest?.("#annotation-command-popover,.annotation-command-trigger"))closeAnnotationCommands();
- const workflowTrigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority]");
+ const workflowTrigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority],button[data-stage-picker]");
  if(workflowTrigger){openContactWorkflowMenu(workflowTrigger);return}
  if(contactWorkflowMenu&&!e.target.closest?.("#contact-workflow-menu"))closeContactWorkflowMenu();
  if(e.target.closest?.(".contact-workflow-control,#contact-workflow-menu,.contact-stage-control"))return;
@@ -2529,9 +2565,10 @@ document.addEventListener("click",async e=>{
  }
  }catch(err){errorMessage(err.message)}
 });
+document.addEventListener("invalid",e=>{if(e.target.matches?.("select[data-stage-native]")){const trigger=e.target.closest(".stage-picker")?.querySelector("button[data-stage-picker]");if(trigger){e.preventDefault();trigger.focus({preventScroll:true});trigger.setAttribute("aria-invalid","true");toast("Choose a stage.",true)}}},true);
 document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}else if(e.target.hasAttribute?.("data-inline-profile")){e.preventDefault();void saveInlineProfile(e.target)}else if(e.target.id==="inline-intake-form"){e.preventDefault();void saveInlineIntake(e.target)}});
 document.addEventListener("input",e=>{if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;refreshThreadInbox(true);return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactStage){await changeContactStage(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value,...(k==="contacts"&&e.target.value?{quick:"All"}:{})};pages[k]=0;if(k==="contacts")renderView();else renderResults(k)}});
+document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactStage){await changeContactStage(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;syncStagePicker(el);try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;syncStagePicker(el);toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value,...(k==="contacts"&&e.target.value?{quick:"All"}:{})};pages[k]=0;if(k==="contacts")renderView();else renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||threadAssignmentKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
