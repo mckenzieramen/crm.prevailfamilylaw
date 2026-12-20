@@ -715,7 +715,7 @@ function directoryActivityRelativeMarkup(a){
 }
 function refreshDirectoryActivityLabels(){
  if(!["contacts","conversations"].includes(page)||!state)return;
- $("[data-last-activity-day]").forEach(el=>{const day=el.dataset.lastActivityDay,time=el.dataset.lastActivityTime;el.textContent=directoryRelativeActivity(day,time);el.title=directoryActivityTooltip(day,time)})
+ $$("[data-last-activity-day]").forEach(el=>{const day=el.dataset.lastActivityDay,time=el.dataset.lastActivityTime;el.textContent=directoryRelativeActivity(day,time);el.title=directoryActivityTooltip(day,time)})
 }
 function directoryCreatedMarkup(r){
  const value=String(r.created||""),ms=Date.parse(value);if(!value||!Number.isFinite(ms))return '<span class="directory-muted">—</span>';
@@ -2130,7 +2130,7 @@ function positionNotifications(){const panel=$("#notification-panel"),bell=$('[d
 function updateNotificationUI(){
  if(!state||solicitorPortal)return;
  const items=notificationItems(),unread=items.filter(x=>!notificationRead.has(x.key)).length,bell=$('[data-action="notifications"]');
- const sections=notificationUnreadSections(items);$("[data-notification-nav]").forEach(el=>el.hidden=!sections.has(el.dataset.notificationNav));
+ const sections=notificationUnreadSections(items);$$("[data-notification-nav]").forEach(el=>el.hidden=!sections.has(el.dataset.notificationNav));
  if(bell){const count=$(".notification-count",bell);if(count){count.hidden=!unread;count.textContent=unread>99?"99+":String(unread)}bell.classList.toggle("is-open",notificationOpen);bell.setAttribute("aria-expanded",String(notificationOpen));bell.setAttribute("aria-label","Notifications"+(unread?", "+unread+" unread":""))}
  if(!notificationOpen||!bell)return;
  let panel=$("#notification-panel");if(!panel){panel=document.createElement("section");panel.id="notification-panel";panel.className="notification-panel";panel.setAttribute("aria-label","Notifications");document.body.appendChild(panel)}
