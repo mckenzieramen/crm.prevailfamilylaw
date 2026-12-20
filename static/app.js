@@ -72,10 +72,10 @@ function contactStage(r){
  return r.type==="Prospective client"?"New Lead":"Other";
 }
 const contactStageCount=key=>key==="All"?directoryRows().length:directoryRows().filter(r=>contactStage(r)===key).length;
-const LEAD_TABS=[["New Lead","New Lead"],["In Progress","progress"],["Clients","clients"],["Referral Partners","Referral Partner"],["Lost Leads","Lost Lead"],["All Leads","All"]];
+const LEAD_TABS=[["All Contacts","All"],["Clients","clients"],["Leads","active-leads"],["Referral Partners","Referral Partner"],["Lost Leads","Lost Lead"]];
 function matchesLeadTab(stage,key){
  if(!key||key==="All")return true;
- if(key==="progress")return ["Contacted","Intake Sent","Intake Completed","Consultation Booked","On Hold"].includes(stage);
+ if(key==="active-leads")return ["New Lead","Contacted","Intake Sent","Intake Completed","Consultation Booked","On Hold"].includes(stage);
  if(key==="clients")return ["Client","Completed"].includes(stage);
  return stage===key;
 }
@@ -299,7 +299,7 @@ function detail(kind,id){
 function displayPlain(k,v){if(v===undefined||v===null||v==="")return "—";if(k==="amount"||k==="fee")return money(v);if(k==="duration")return v+" min";if(k==="time")return fmtTime(v);if(k==="date"||k.endsWith("_date")||k==="next_followup")return fmtDate(v);return String(v)}
 function cell(kind,k,r){let v=r[k];if(["status","priority","type","followup_status"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");if(kind==="calls"&&k==="duration")return esc(timelineCallDuration(r));return esc(displayPlain(k,v))}
 const labels={name:"Name",title:"Title",contact:"Contact",service:"Area of law",next_followup:"Next follow-up",followup_status:"Follow-up decision",date:"Date",sent_date:"Sent date",completed_date:"Completed date",fee:"Fee (AUD)",duration:"Duration",reference:"Reference"};
-function currentFilter(kind){return filters[kind]??{query:"",status:"",quick:kind==="contacts"?"New Lead":"All"}}
+function currentFilter(kind){return filters[kind]??{query:"",status:"",quick:"All"}}
 function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();if(kind==="contacts")return directoryRows().filter(r=>{const stage=contactStage(r);return (!f.status||stage===f.status)&&matchesLeadTab(stage,f.quick)&&(!q||stage.toLowerCase().includes(q)||contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q)))});return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
 function toolbar(kind,more=""){
  const f=currentFilter(kind),def=definitions[kind],options=kind==="contacts"?CONTACT_STAGES:def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
