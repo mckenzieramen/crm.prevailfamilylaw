@@ -14,7 +14,7 @@ export function connectionOptions({username,password,turnUsername="",turnPasswor
  if(Boolean(turnUsername)!==Boolean(turnPassword))throw Error("Enter both TURN credentials or leave both empty.");
  const iceServers=[{urls:"stun:"+TURN_HOST+":3478"}];
  if(turnUsername&&turnPassword)iceServers.push({urls:["turn:"+TURN_HOST+":3478?transport=udp","turns:"+TURN_HOST+":5349?transport=tcp"],username:turnUsername,credential:turnPassword});
- return {aor:"sip:"+name+"@"+SIP_HOST,delegate,reconnectionAttempts:0,
+ return {aor:"sip:"+name+"@"+SIP_HOST,delegate,reconnectionAttempts:0,sendDTMFUsingSessionDescriptionHandler:true,
   media:{constraints:{audio:true,video:false},remote:{audio}},
   userAgentOptions:{authorizationUsername:name,authorizationPassword:password,logBuiltinEnabled:false,logLevel:"error",transportOptions:{server:SIP_WSS,traceSip:false},sessionDescriptionHandlerFactoryOptions:{peerConnectionConfiguration:{iceServers}}}};
 }
@@ -27,6 +27,7 @@ export function registrationError(response){
 export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000]}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
  let hasRegistered=false,retryTimer=null,retryIndex=0,retryInFlight=false,retryNotBefore=0;
+ let dtmfTail=Promise.resolve();
  const busy=()=>!!call&&!call.endedAt;
  const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt?Math.max(0,Math.floor(((call.endedAt||now())-call.answeredAt)/1000)):0}:null,active:busy()});
  function emit(){onChange(snapshot())}
@@ -143,6 +144,20 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  async function answer(){if(!busy()||call.state!=="incoming")return;call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
  async function hangup(){if(!busy())return;const ending=call,incoming=call.state==="incoming";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(incoming?"Call rejected":"Call ended")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
  function toggleMute(){if(!busy()||call.state!=="active"||!user)return;call.muted=!call.muted;if(call.muted)user.mute();else user.unmute();emit()}
+ // Use negotiated RTP telephone-event tones for IVR, not the dial input.
+ // Space fast successive presses so RTCDTMFSender does not replace a pending tone.
+ async function sendDTMF(value){
+  const digit=String(value||"");if(!/^[0-9*#]$/.test(digit))throw Error("Invalid phone menu digit.");
+  if(!busy()||call.state!=="active"||!user)throw Error("Wait until the call is connected.");
+  const currentCall=call,client=user;
+  const send=dtmfTail.then(async()=>{
+   if(call!==currentCall||user!==client||!busy()||call.state!=="active")throw Error("The call is no longer connected.");
+   if(typeof client.sendDTMF!=="function")throw Error("This browser phone does not support phone menu tones.");
+   try{await client.sendDTMF(digit)}catch{throw Error("Unable to send phone menu tone. Try again.")}
+  });
+  dtmfTail=send.catch(()=>{}).then(()=>new Promise(resolve=>setTimeout(resolve,200)));
+  return send;
+ }
  function clearCall(){if(!busy()){call=null;emit()}}
- return {snapshot,connect,disconnect,networkChanged,dial,answer,hangup,toggleMute,clearCall};
+ return {snapshot,connect,disconnect,networkChanged,dial,answer,hangup,toggleMute,sendDTMF,clearCall};
 }

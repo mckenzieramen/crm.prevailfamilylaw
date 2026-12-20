@@ -2213,6 +2213,10 @@ async function saveBrowserOutcome(form){
  }catch(err){if(state?.user.id===uid)toast(err.message||"Unable to save call outcome.",true)}
  finally{browserOutcomeSaving=false;if(state?.user.id===uid)syncDialer()}
 }
+function activeCallKeypad(snap){
+ const ready=snap.active&&snap.call?.state==="active",keys=[["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0",""],["#",""]];
+ return '<section class="active-call-keypad" aria-label="In-call dial pad"><div class="active-keypad-heading"><strong>Dial pad</strong><small>'+ (ready?"Phone menu":"Available when connected")+'</small></div><div class="dialpad">'+keys.map(([n,abc])=>'<button type="button" class="dial-tile" data-action="phone-dtmf" data-key="'+n+'" aria-label="Send '+(n==="*"?"star":n==="#"?"hash":n)+'" '+(ready?"":"disabled")+'><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div></section>'
+}
 function phoneStatusBlock(){
  const snap=phoneSnapshot(),c=snap.call;
  const connected=snap.phase==="registered";
@@ -2256,7 +2260,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.14"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.28"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI})
  });
@@ -2363,7 +2367,7 @@ function syncDialer(){
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  const snap=phoneSnapshot(),live=snap.active?syncActiveBrowserDraft(snap):null,pending=!snap.active?pendingBrowserCalls[0]:null,label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
  const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
- dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+dialAustralianClock()+(pending?browserOutcomeCard(pending):live?phoneStatusBlock()+browserOutcomeCard(live,true):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+dialAustralianClock()+(pending?browserOutcomeCard(pending):snap.active?phoneStatusBlock()+activeCallKeypad(snap):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
  positionFloatingDialer();
  if(caret&&!snap.active&&!dialMinimized){const input=$(".dial-contact-input",dialPanel);if(input){input.focus({preventScroll:true});input.setSelectionRange(...caret)}}
  if(outcomeFocus&&!dialMinimized){const input=$("[id=\""+outcomeFocus.id+"\"]",dialPanel);if(input){input.focus({preventScroll:true});if(typeof input.setSelectionRange==="function"&&outcomeFocus.start!=null)input.setSelectionRange(outcomeFocus.start,outcomeFocus.end)}}
@@ -2569,6 +2573,7 @@ document.addEventListener("click",async e=>{
  case "phone-answer":await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;
  case "phone-mute":phoneController?.toggleMute();break;
+ case "phone-dtmf":if(phoneController&&phoneSnapshot().call?.state==="active"){try{await phoneController.sendDTMF(el.dataset.key)}catch(err){toast(err.message||"Unable to send phone menu digit.",true)}}break;
  case "phone-draft-open":openBrowserDraft(el.dataset.key);break;
  case "browser-clear":case "phone-outcome-later":closeFloatingDialer();break;
  case "browser-log":captureBrowserOutcome(phoneSnapshot());dialPanelOpen=true;dialMinimized=false;syncDialer();break;
