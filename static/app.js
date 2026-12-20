@@ -1189,7 +1189,10 @@ function conversationTaskMarkup(name,now=Date.now()){
 function refreshConversationTaskPanel(){
  if(page!=="conversations"||!selectedThread)return;
  const panel=$("#thread-related-tasks");if(!panel)return;
- const prev=panel.querySelector(".thread-task-list")?.scrollTop||0;panel.innerHTML=conversationTaskMarkup(selectedThread);const list=panel.querySelector(".thread-task-list");if(list)list.scrollTop=prev;
+ const prev=panel.querySelector(".thread-task-list")?.scrollTop||0;
+ const signature=()=>[panel.querySelector(".thread-task-toggle")?.getAttribute("aria-expanded"),panel.querySelector("[data-conversation-task-id]")?.dataset.conversationTaskId,panel.querySelector("[data-task-completed-until]")?.dataset.id].join("|");
+ const before=signature();panel.innerHTML=conversationTaskMarkup(selectedThread);const list=panel.querySelector(".thread-task-list");if(list)list.scrollTop=prev;
+ if(before!==signature())workspaceEnter(panel,3);
 }
 function toggleConversationTaskPanel(history=false){
  if(!selectedThread)return;
@@ -1295,7 +1298,9 @@ function paintSavedConversation(contact){
  if(selectedThread===contact){
   const t={name:contact,p:person(contact),lead:d("leads").find(r=>r.name===contact),messages:sortRecent(matching("conversations",contact)),calls:sortRecent(matching("calls",contact))};
   const history=$("#thread-history-content"),scroll=$("#thread-scroll");
-  if(history){history.innerHTML=threadTimeline(t);history.dataset.empty="false";history.hidden=false}
+  if(history){const prior=new Set($$("[data-timeline-author-id]",history).map(n=>n.dataset.timelineAuthorKind+":"+n.dataset.timelineAuthorId));history.innerHTML=threadTimeline(t);history.dataset.empty="false";history.hidden=false;
+  for(const n of $$("[data-timeline-author-id]",history)){if(!prior.has(n.dataset.timelineAuthorKind+":"+n.dataset.timelineAuthorId))workspaceEnter(n.closest("article"),5)}
+ }
   refreshConversationDraftPreview(false);if(scroll)scroll.scrollTop=scroll.scrollHeight;
  }
  const badge=$('.nav [data-page="conversations"] .nav-count');if(badge)badge.textContent=String(new Set(d("conversations").map(r=>r.contact)).size)
@@ -1926,7 +1931,7 @@ function conversationsPage(){
  const all=threadPeople(),threads=inboxVisibleThreads(all),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>callContactName(r)),...d("tasks").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(selectedThread&&!allNames.has(selectedThread))clearInboxSelection();
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
- return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list" id="conversation-inbox" style="display:flex;flex-direction:row;min-width:0"><div id="inbox-status-rail" style="display:flex;flex:none">'+inboxStatusRail(all)+'</div><div style="display:flex;flex-direction:column;flex:1;min-width:0;min-height:0"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList(threads)+'</div></div></section>'+conversationSplitter("left")+threadPanel(t)+conversationSplitter("right")+threadDetails(t)+'</div></div>'
+ return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'" data-inbox-stage="'+esc(inboxStatus)+'" data-selected-thread="'+esc(selectedThread)+'" data-thread-channel="'+esc(threadChannel)+'"><div class="conversation-grid"><section class="card thread-list" id="conversation-inbox" style="display:flex;flex-direction:row;min-width:0"><div id="inbox-status-rail" style="display:flex;flex:none">'+inboxStatusRail(all)+'</div><div style="display:flex;flex-direction:column;flex:1;min-width:0;min-height:0"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList(threads)+'</div></div></section>'+conversationSplitter("left")+threadPanel(t)+conversationSplitter("right")+threadDetails(t)+'</div></div>'
 }
 // Sydney office time. Browser's locale or current location must not change this clock.
 const dialSydneyTimeFormat=new Intl.DateTimeFormat("en-AU",{timeZone:"Australia/Sydney",hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true,timeZoneName:"short"});
@@ -2294,10 +2299,25 @@ function render(){
  app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="workspace-footer-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div class="user-info"><strong>Prevail Family Law</strong><small>Workspace</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button>'+notificationBellMarkup()+'<button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();updateNotificationUI();
 }
+// Animate intentional navigation, not every background repaint or keystroke.
+function workspaceMotionAllowed(){return !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
+function workspaceEnter(el,offset=4){
+ if(!el?.animate||!workspaceMotionAllowed())return;
+ el.animate([{opacity:.72,transform:"translateY("+offset+"px)"},{opacity:1,transform:"none"}],{duration:180,easing:"cubic-bezier(.2,.7,.25,1)"});
+}
+function inboxRowSignature(root){return root?Array.from(root.querySelectorAll("[data-action='select-thread']")).map(el=>el.dataset.name).join("\u0001"):""}
+function workspaceTransition(view,previous){
+ const inbox=view.querySelector(".unified-conversations");
+ if(!inbox){if(previous.page!==view.className)workspaceEnter(view,3);return}
+ const group=inbox.dataset.inboxStage,selection=inbox.dataset.selectedThread,channel=inbox.dataset.threadChannel;
+ if(previous.page!==view.className||previous.group!==group||previous.channel!==channel||previous.rows!==inboxRowSignature(inbox))workspaceEnter(inbox.querySelector("#thread-list-items"),4);
+ if(previous.page!==view.className||previous.selection!==selection||previous.group!==group||previous.channel!==channel){workspaceEnter(inbox.querySelector(".thread-panel"),5);workspaceEnter(inbox.querySelector(".thread-aside"),3)}
+}
 function renderView(){
  if(page==="conversations")rememberInboxScroll();
  finishDirectoryColumnResize(null,true);closeContactWorkflowMenu();closeThreadAssignmentMenu();closeAnnotationCommands();cleanupConversationResizers();
  const view=$("#view");if(!view)return;
+ const prevInbox=view.querySelector(".unified-conversations"),previous={page:view.className,group:prevInbox?.dataset.inboxStage,selection:prevInbox?.dataset.selectedThread,channel:prevInbox?.dataset.threadChannel,rows:inboxRowSignature(prevInbox)};
  if(solicitorPortal&&!portalAllowed()){renderPortalDenied();return}
  if(page==="team"&&!(state.user.role==="Owner"))page="settings";
  if(page==="pipeline")leadView="board";else if(page==="leads")leadView="table";
@@ -2307,6 +2327,7 @@ function renderView(){
  if(page==="conversations"){bindConversations();restoreInboxScroll();if(focusedConversationTask){const el=$$("[data-conversation-task-id]").find(x=>x.dataset.conversationTaskId===focusedConversationTask);el?.scrollIntoView({block:"nearest"})}}
  if(page==="solicitor-desk")bindDesk();
  if(page==="automation-chat")bindTeamChat();
+ workspaceTransition(view,previous);
 }
 function renderResults(kind){
  if(kind==="contacts"){finishDirectoryColumnResize(null,true);closeContactWorkflowMenu()}

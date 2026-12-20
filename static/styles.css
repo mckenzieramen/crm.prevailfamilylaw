@@ -1505,3 +1505,9 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .inbox-empty-conversation span:not(.icon){font-size:12px}
 .empty-contact-profile{min-height:100%;display:flex;flex-direction:column}
 .empty-contact-body{flex:1;min-height:0;background:#fff}
+
+/* Quick, subtle motion without slowing down input or background updates. */
+@media(prefers-reduced-motion:no-preference){
+ .inbox-stage-button,.inbox-stage-toggle,.thread-row,.thread-task-toggle,.thread-task-step,.thread-task-recent,.thread-task-card-actions .btn{transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease}
+ .thread-task-card-actions .btn:active,.thread-task-step:active{filter:brightness(.96)}
+}
