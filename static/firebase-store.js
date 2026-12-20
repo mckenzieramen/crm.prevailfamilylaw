@@ -313,7 +313,7 @@ async function createAILead(p,u){
  let saved;
  try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date}})}
  catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const old=await getDoc("crmRecords",id,"lead duplicate check");if(old?.data?.kind==="leads"&&sameIdentity(old.data.data))return {status:"duplicate",name:old.data.data.name};throw err}
- let acknowledgement=false;try{await sendTeamMessage({id:newId(),text:"Automation: New lead created for "+name+". Follow-up assigned to Cliff."},u);acknowledgement=true}catch{}
+ let acknowledgement=false;try{await sendTeamMessage({id:newId(),text:"Automation: Lead created for "+name+". Cliff will call the client as soon as he sees the task."},u);acknowledgement=true}catch{}
  return {status:"created",name,id:saved.id,taskId:saved.taskId,acknowledgement}
 }
 export async function request(path,method="GET",p=null){
