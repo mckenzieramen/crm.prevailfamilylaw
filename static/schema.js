@@ -12,6 +12,9 @@ export const SCHEMA={
       "Intake completed",
       "Consultation booked",
       "Retained",
+      "On hold",
+      "Completed",
+      "Lost lead",
       "Closed"
     ],
     "priority": [
@@ -34,6 +37,7 @@ export const SCHEMA={
     "email": "email",
     "phone": "text",
     "status": ["", "Open", "Pending", "On hold", "Solved", "Closed"],
+    "stage": ["", "New Lead", "Contacted", "Consultation Booked", "Client", "Completed", "On Hold", "Lost Lead", "Referral Partner", "Other"],
     "priority": ["", "Low", "Medium", "High", "Urgent"],
     "type": [
       "Prospective client",

@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.16";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.16";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.19";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.19";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials} from "./firebase-rest.js";
 const fail=message=>{throw Error(message)};
@@ -115,7 +115,27 @@ function communicationAuthor(kind,p,u,previous=null){
  if(previous)return {...p,...(typeof previous.author_name==="string"&&previous.author_name?{author_name:previous.author_name}:{}),...(typeof previous.author_uid==="string"&&previous.author_uid?{author_uid:previous.author_uid}:{})};
  return {...p,author_name:String(u.name||u.email||"").slice(0,254),author_uid:u.id}
 }
+const CONTACT_STAGES=["New Lead","Contacted","Consultation Booked","Client","Completed","On Hold","Lost Lead","Referral Partner","Other"];
+const LEAD_CONTACT_STAGE={"New enquiry":"New Lead","Contacted":"Contacted","Intake sent":"Contacted","Intake completed":"Contacted","Consultation booked":"Consultation Booked","Retained":"Client","On hold":"On Hold","Completed":"Completed","Lost lead":"Lost Lead"};
+function stagePersonMatch(a,b){
+ if(String(a.name||"").trim().toLowerCase()!==String(b.name||"").trim().toLowerCase())return false;
+ const email=x=>String(x.email||"").trim().toLowerCase(),phone=x=>String(x.phone||"").replace(/\D/g,"").replace(/^61(?=4)/,"0");
+ return !(email(a)&&email(b)&&email(a)!==email(b)&&!(phone(a)&&phone(a)===phone(b)))&&!(phone(a)&&phone(b)&&phone(a)!==phone(b)&&!(email(a)&&email(a)===email(b)));
+}
+const STAGE_LEAD_STATUS={"New Lead":"New enquiry","Contacted":"Contacted","Consultation Booked":"Consultation booked","Client":"Retained","Completed":"Completed","On Hold":"On hold","Lost Lead":"Lost lead"};
+function stageType(s){return s==="Client"||s==="Completed"?"Client":s==="Lost Lead"?"Not Proceeding":s==="Referral Partner"?"Referral partner":s==="Other"?"Other":"Prospective client"}
+const typeStage=t=>t==="Client"?"Client":t==="Not Proceeding"?"Lost Lead":t==="Referral partner"?"Referral Partner":t==="Other"?"Other":"New Lead";
+function linkedStageRecord(list,kind,p){
+ const matches=list.filter(x=>x.data.kind===kind&&stagePersonMatch(p,x.data.data));return matches.length===1?matches[0]:null
+}
 async function makeRecord(kind,p,u,handoffOptions=null){
+ if(kind==="contacts"){
+  const existingLeads=(dataCache?.leads||[]).filter(l=>stagePersonMatch(p,l));
+  const linkedStage=existingLeads.length===1?LEAD_CONTACT_STAGE[existingLeads[0].status]:"";
+  const stage=linkedStage&&(!p.stage||p.stage==="New Lead")?linkedStage:CONTACT_STAGES.includes(p.stage)?p.stage:typeStage(p.type||"Prospective client");
+  p={...p,stage,type:stageType(stage),status:p.status||"Open"};
+ }
+
  p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=newId();
  const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
  const taskId=followup?newId():null;
@@ -124,7 +144,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   const list=dataCache?.contacts||[];
   const phone=p.phone.replace(/\D/g,""),email=p.email.toLowerCase();
   if(!list.some(c=>(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
-   linkedContact={name:p.name,email:p.email,phone:p.phone,type:"Prospective client",status:"Open",service:p.service,tags:p.tags||"",notes:""};
+   linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",service:p.service,tags:p.tags||"",notes:""};
  }
  const contactId=linkedContact?newId():null;
  const committed=await retryConcurrent(async()=>{
@@ -177,7 +197,13 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
   if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
-  const previous=old.data.data,writes=[],next=remove?null:communicationAuthor(kind,assignmentFields(kind,clean(kind,{...previous,...p}),u,previous,trustedAssignment),u,previous);if(next)validateRecord(kind,next,cfg);
+  const previous=old.data.data,writes=[];
+  let patch={...p};
+  if(!remove&&kind==="contacts"){
+   if(Object.hasOwn(patch,"stage")&&CONTACT_STAGES.includes(patch.stage))patch.type=stageType(patch.stage);
+   else if(Object.hasOwn(patch,"type")&&patch.type!==previous.type)patch.stage=typeStage(patch.type);
+  }
+  const next=remove?null:communicationAuthor(kind,assignmentFields(kind,clean(kind,{...previous,...patch}),u,previous,trustedAssignment),u,previous);if(next)validateRecord(kind,next,cfg);
   if(kind==="appointments"){
    const dates=[...new Set([...(activeBooking(previous)?[previous.date]:[]),...(activeBooking(next)?[next.date]:[])])];
    const docs=await Promise.all(dates.map(date=>getDoc("calendarDays",date,"booking calendar")));
@@ -186,11 +212,21 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
    if(activeBooking(next)){const d=days.get(next.date);d.slots=updateDay(d.slots,id,next)}
    for(const [date,d] of days)writes.push(put("calendarDays",date,{slots:d.slots},{prior:d.doc,timestamps:["updated"]}));
   }
-  if(next&&["contacts","leads"].includes(kind)&&next.name!==previous.name){
-   const list=await listDocs("crmRecords",{stage:"linked contact records"});
-   for(const {doc,key} of profileRenameLinks(list,kind,id,previous.name,next.name)){
-    // Update name/contact only, not historical content or recorded phone numbers.
-    writes.push(put("crmRecords",doc.id,{data:{[key]:next.name}},{prior:doc,mask:["data."+key],timestamps:["updated"]}))
+  if(next&&["contacts","leads"].includes(kind)){
+   const renamed=next.name!==previous.name,stageChanged=kind==="contacts"&&Object.hasOwn(patch,"stage")&&next.stage!==previous.stage,leadChanged=kind==="leads"&&next.status!==previous.status;
+   if(renamed||stageChanged||leadChanged){
+    const list=await listDocs("crmRecords",{stage:"linked contact records"}),updates=new Map();
+    const add=(doc,data)=>updates.set(doc.id,{doc,data:{...updates.get(doc.id)?.data,...data}});
+    if(renamed)for(const {doc,key} of profileRenameLinks(list,kind,id,previous.name,next.name))add(doc,{[key]:next.name});
+    if(stageChanged&&STAGE_LEAD_STATUS[next.stage]){
+     const lead=linkedStageRecord(list,"leads",previous);
+     if(lead&&(LEAD_CONTACT_STAGE[lead.data.data.status]!==next.stage))add(lead,{status:STAGE_LEAD_STATUS[next.stage]});
+    }
+    if(leadChanged&&LEAD_CONTACT_STAGE[next.status]){
+     const contact=linkedStageRecord(list,"contacts",previous),stage=LEAD_CONTACT_STAGE[next.status];
+     if(contact&&contact.data.data.type!=="Referral partner")add(contact,{stage,type:stageType(stage)});
+    }
+    for(const {doc,data} of updates.values())writes.push(put("crmRecords",doc.id,{data},{prior:doc,mask:Object.keys(data).map(k=>"data."+k),timestamps:["updated"]}));
    }
   }
   if(remove)writes.push(del("crmRecords",id,old));

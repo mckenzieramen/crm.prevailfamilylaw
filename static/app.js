@@ -41,7 +41,34 @@ Object.assign(icons,{
 const ic=n=>'<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24">'+(icons[n]||icons.info)+'</svg></span>';
 const ASSET_ROOT=document.currentScript?.src?new URL(".",document.currentScript.src).href:"";
 const BRAND='<div class="brand"><div class="logo-panel"><img class="brand-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"></div></div>';
-const STAGES=["New enquiry","Contacted","Intake sent","Intake completed","Consultation booked","Retained","Closed"];
+const STAGES=["New enquiry","Contacted","Intake sent","Intake completed","Consultation booked","Retained","On hold","Completed","Lost lead","Closed"];
+const CONTACT_STAGES=["New Lead","Contacted","Consultation Booked","Client","Completed","On Hold","Lost Lead","Referral Partner","Other"];
+const LEAD_CONTACT_STAGE={"New enquiry":"New Lead","Contacted":"Contacted","Intake sent":"Contacted","Intake completed":"Contacted","Consultation booked":"Consultation Booked","Retained":"Client","On hold":"On Hold","Completed":"Completed","Lost lead":"Lost Lead"};
+function stagePersonMatch(a,b){
+ if(String(a.name||"").trim().toLowerCase()!==String(b.name||"").trim().toLowerCase())return false;
+ const email=x=>String(x.email||"").trim().toLowerCase(),phone=x=>String(x.phone||"").replace(/\D/g,"").replace(/^61(?=4)/,"0");
+ return !(email(a)&&email(b)&&email(a)!==email(b)&&!(phone(a)&&phone(a)===phone(b)))&&!(phone(a)&&phone(b)&&phone(a)!==phone(b)&&!(email(a)&&email(a)===email(b)));
+}
+function contactStage(r){
+ if(CONTACT_STAGES.includes(r.stage))return r.stage;
+ if(r.type==="Client")return "Client";
+ if(r.type==="Not Proceeding")return "Lost Lead";
+ if(r.type==="Referral partner")return "Referral Partner";
+ const matches=d("leads").filter(l=>stagePersonMatch(r,l));
+ if(matches.length===1&&LEAD_CONTACT_STAGE[matches[0].status])return LEAD_CONTACT_STAGE[matches[0].status];
+ return r.type==="Prospective client"?"New Lead":"Other";
+}
+const contactStageCount=key=>key==="All"?d("contacts").length:d("contacts").filter(r=>contactStage(r)===key).length;
+const contactStageTabs=()=>[...CONTACT_STAGES.filter(s=>s!=="Other"||contactStageCount(s)>0||currentFilter("contacts").quick==="Other").map(s=>[s==="Lost Lead"?"Lost Leads":s==="Referral Partner"?"Referral Partners":s,s,contactStageCount(s)]),["All Contacts","All",contactStageCount("All")]];
+function refreshContactStageCounts(){
+ const tabs=$(".view-contacts .contact-category-tabs");if(!tabs)return;
+ const items=contactStageTabs(),buttons=$$("[data-kind=contacts]",tabs);
+ // Keep a selected legacy Other tab visible until the user switches away.
+ if(currentFilter("contacts").quick==="Other"&&!items.some(x=>x[1]==="Other"))items.splice(items.length-1,0,["Other","Other",0]);
+ if(buttons.length!==items.length||buttons.some((el,i)=>el.dataset.value!==items[i][1])){tabs.outerHTML=quickTabs("contacts",items);return}
+ buttons.forEach(el=>{const count=$("span",el);if(count)count.textContent=String(contactStageCount(el.dataset.value))});
+}
+
 const SERVICES=["Divorce & separation","Parenting & children","Property settlement","Spousal maintenance","Family violence","Litigation","Family law advice","Other"];
 const SOURCES=["Google Ads","Website","Facebook","Instagram","TikTok","Referral","Organic search","Phone","Other"];
 const PRIORITIES=["Normal","High","Urgent"];
@@ -59,7 +86,7 @@ const cap=v=>v.replaceAll("_"," ").replace(/^./,a=>a.toUpperCase());
 const F=(key,label,type="text",required=false,options=[],extra={})=>({key,label,type,required,options,...extra});
 const definitions={
  leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","select",true,SERVICES),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,LEAD_PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("notes","Enquiry and follow-up notes","textarea")]},
- contacts:{title:"Contacts",singular:"Contact",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","phone","email","status","priority","created","last_activity","notes"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("status","Status","select",false,["Open","Pending","On hold","Solved","Closed"]),F("type","Contact type","select",true,CONTACT_TYPES),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
+ contacts:{title:"Contacts",singular:"Contact",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","phone","email","stage","priority","created","last_activity","notes"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("stage","Stage","select",true,CONTACT_STAGES),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
  conversations:{title:"Conversations",singular:"Conversation",icon:"message",description:"Record emails, messages and communication history in one place.",columns:["contact","channel","subject","direction","status","date"],fields:[F("contact","Contact","contact",true),F("channel","Channel","select",true,["Email","SMS","WhatsApp","Other"]),F("direction","Direction","select",true,["Outbound","Inbound"]),F("recipient","Recipient email","email"),F("subject","Subject"),F("message","Message or communication notes","textarea",true),F("date","Date","date"),F("status","Status","select",true,["Logged","Draft","Received"])]},
  calls:{title:"Phone System",singular:"Call log",icon:"phone",description:"Capture call outcomes, notes and scheduled callbacks.",columns:["contact","phone","direction","status","followup_status","date","time","duration","next_followup"],fields:[F("contact","Contact","contact",true),F("phone","Phone number","tel"),F("direction","Direction","select",true,["Outbound","Inbound"]),F("status","Call outcome","select",true,[...CALL_OUTCOMES,"Voicemail"]),F("followup_status","Follow-up decision","select",false,CALL_FOLLOWUP),F("date","Date","date"),F("time","Time","time"),F("duration","Duration (minutes)","number"),F("next_followup","Callback date","date"),F("notes","Call notes","textarea")]},
  intakes:{title:"Intake Forms",singular:"Intake record",icon:"clipboard",description:"Track intake invitations, completions and reviews.",columns:["contact","service","status","sent_date","completed_date"],fields:[F("contact","Contact","contact",true),F("service","Area of law","select",true,SERVICES),F("status","Intake status","select",true,["Not sent","Sent","Completed","Needs review"]),F("sent_date","Date sent","date"),F("completed_date","Date completed","date"),F("notes","Internal notes","textarea")]},
@@ -82,7 +109,7 @@ let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,direc
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
 const doneTask=t=>t.status==="Completed";
-const statusColor=v=>["Retained","Paid","Completed","Confirmed","Answered","Finished","Open","Received","Sent","Intake completed","Client","Solved"].includes(v)?"green":["Urgent","Missed","Failed","Rejected","Wrong number","Cancelled","Refunded","Closed","Not Proceeding"].includes(v)?"red":["New enquiry","High","Pending","Voicemail","Left voicemail","Voicemail full","No answer","Busy","Need follow-up","Intake sent","Needs review","To do","Not sent"].includes(v)?"gold":["Contacted","Scheduled","In progress","Intake sent","Prospective client"].includes(v)?"blue":["Consultation booked","On hold"].includes(v)?"purple":"gray";
+const statusColor=v=>["Retained","Paid","Completed","Confirmed","Answered","Finished","Open","Received","Sent","Intake completed","Client","Solved"].includes(v)?"green":["Urgent","Missed","Failed","Rejected","Wrong number","Cancelled","Refunded","Closed","Not Proceeding","Lost Lead","Lost lead"].includes(v)?"red":["New enquiry","High","Pending","Voicemail","Left voicemail","Voicemail full","No answer","Busy","Need follow-up","Intake sent","Needs review","To do","Not sent"].includes(v)?"gold":["Contacted","Scheduled","In progress","Intake sent","Prospective client","New Lead"].includes(v)?"blue":["Consultation booked","On hold","On Hold","Consultation Booked"].includes(v)?"purple":"gray";
 const pill=v=>'<span class="pill '+statusColor(v)+'">'+esc(v==="Not Proceeding"?contactTypeLabel(v):v||"—")+'</span>';
 const button=(label,action,icon="",style="",extra="")=>'<button type="button" class="btn '+style+'" data-action="'+action+'" '+extra+'>'+ (icon?ic(icon):"")+esc(label)+'</button>';
 const link=(label,action,extra="")=>'<button type="button" class="link-btn" data-action="'+action+'" '+extra+'>'+esc(label)+ic("chevron")+'</button>';
@@ -102,7 +129,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.16");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.19");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -182,7 +209,7 @@ function field(f,v){
 }
 function defaults(kind){const s=state.settings;return {
  leads:{status:"New enquiry",priority:"Medium",source:"Website",assigned:state.user.name},
- contacts:{type:"Prospective client",status:"Open"},
+ contacts:{type:"Prospective client",status:"Open",stage:"New Lead"},
  conversations:{channel:"Email",direction:"Outbound",status:"Logged",date:today()},
  calls:{direction:"Outbound",status:"No answer",duration:0,date:today(),time:new Intl.DateTimeFormat("en-GB",{timeZone:"Australia/Sydney",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date())},
  intakes:{status:"Not sent"},appointments:{date:today(),time:s.office_start,duration:s.consultation_duration,fee:s.consultation_fee,status:"Scheduled",location:"Online"},
@@ -195,7 +222,7 @@ function record(kind,id){return d(kind).find(r=>String(r.id)===String(id))}
 function recordFields(kind,rec){
  const groups={
   leads:[["Contact details",["name","email","phone"]],["Enquiry details",["source","service","status"]],["Follow-up & assignment",["priority","assigned","next_followup","tags","notes"]]],
-  contacts:[["Contact details",["name","phone","email","status"]],["Client information",["type","service","tags"]],["Notes",["notes"]]],
+  contacts:[["Contact details",["name","phone","email","stage"]],["Client information",["service","tags"]],["Notes",["notes"]]],
   tasks:[["Task details",["title","contact","notes"]],["Assignment & deadline",["assigned","date","priority","status"]]],
   appointments:[["Consultation details",["contact","service","location"]],["Date, time & fee",["date","time","duration","fee","status"]],["Notes",["notes"]]],
   calls:[["Call details",["contact","phone","direction","status"]],["Timing & follow-up",["date","time","duration","followup_status","next_followup","notes"]]],
@@ -229,7 +256,7 @@ function internalAnnotationEditor(r){
 function editor(kind,id=null,pre={},options={}){
  const def=definitions[kind],existing=id?record(kind,id):null, rec={...defaults(kind),...existing,...pre};
  if(kind==="conversations"&&existing&&noteRecord(existing)){internalAnnotationEditor(existing);return}
- if(kind==="contacts"&&existing&&!Object.hasOwn(existing,"status"))rec.status="";
+ if(kind==="contacts"&&existing)rec.stage=contactStage(existing);
  if(existing?.status==="Sent"&&kind==="conversations"){detail(kind,id);return}
  let body=recordFields(kind,rec);
  if(kind==="conversations")body+='<div class="section-note">Saving logs a communication in the CRM. It does not deliver an email, SMS or WhatsApp message. '+(state.smtp&&!state.demo?"Use Send email to deliver through the configured SMTP service.":"")+'</div>';
@@ -255,10 +282,10 @@ function detail(kind,id){
 function displayPlain(k,v){if(v===undefined||v===null||v==="")return "—";if(k==="amount"||k==="fee")return money(v);if(k==="duration")return v+" min";if(k==="time")return fmtTime(v);if(k==="date"||k.endsWith("_date")||k==="next_followup")return fmtDate(v);return String(v)}
 function cell(kind,k,r){let v=r[k];if(["status","priority","type","followup_status"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");if(kind==="calls"&&k==="duration")return esc(timelineCallDuration(r));return esc(displayPlain(k,v))}
 const labels={name:"Name",title:"Title",contact:"Contact",service:"Area of law",next_followup:"Next follow-up",followup_status:"Follow-up decision",date:"Date",sent_date:"Sent date",completed_date:"Completed date",fee:"Fee (AUD)",duration:"Duration",reference:"Reference"};
-function currentFilter(kind){return filters[kind]??{query:"",status:""}}
-function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
+function currentFilter(kind){return filters[kind]??{query:"",status:"",quick:kind==="contacts"?"New Lead":"All"}}
+function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();if(kind==="contacts")return d(kind).filter(r=>{const stage=contactStage(r);return (!f.status||stage===f.status)&&(!f.quick||f.quick==="All"||stage===f.quick)&&(!q||stage.toLowerCase().includes(q)||contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q)))});return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
 function toolbar(kind,more=""){
- const f=currentFilter(kind),def=definitions[kind],options=def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
+ const f=currentFilter(kind),def=definitions[kind],options=kind==="contacts"?[]:def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
  return '<div class="toolbar"><div class="toolbar-left"><label class="filterbox">'+ic("search")+'<input aria-label="Search '+esc(def.title)+'" data-filter="'+kind+'" value="'+esc(f.query)+'" placeholder="Search records..."></label>'+(options.length?'<label class="filterbox">'+ic("filter")+'<select aria-label="Filter status" data-filter-status="'+kind+'"><option value="">All statuses</option>'+options.map(s=>'<option '+(f.status===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select></label>':"")+'</div><div class="toolbar-right">'+more+button("Export CSV","export","download","small",'data-kind="'+kind+'"')+'</div></div>'
 }
 
@@ -566,7 +593,21 @@ async function changeContactWorkflow(el){
  finally{contactWorkflowPending.delete(id);contactWorkflowSaving.delete(id);syncContactWorkflowControls(id)}
 }
 
-function directoryStatus(r){return pill(r.status||"Not set")}
+function directoryStatus(r){return pill(contactStage(r))}
+function contactStageControl(r){
+ const current=contactStage(r);
+ return '<span class="contact-stage-control '+statusColor(current)+'"><i aria-hidden="true"></i><select data-contact-stage="'+esc(r.id)+'" aria-label="Change stage for '+esc(r.name)+'">'+CONTACT_STAGES.map(s=>'<option value="'+esc(s)+'"'+(s===current?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select></span>';
+}
+async function changeContactStage(el){
+ const id=el.dataset.contactStage,r=record("contacts",id),next=el.value;if(!r||!CONTACT_STAGES.includes(next))return;
+ const prior=contactStage(r),ctx=activeDirectoryAutosave();if(next===prior)return;
+ if(ctx?.id===String(id)){
+  const field=ctx.form.elements.namedItem("stage");if(field){field.value=next;el.disabled=true;const ok=await flushDirectoryAutosave(ctx,true);if(!ok&&el.isConnected){el.value=prior;el.disabled=false}return}
+ }
+ el.disabled=true;
+ try{await api("records/contacts/"+id,"PUT",{stage:next});await refresh();if(page==="contacts"){renderResults("contacts");refreshContactStageCounts()}toast("Stage updated")}
+ catch(err){el.value=prior;el.disabled=false;toast(err.message||"Unable to update stage",true)}
+}
 
 const directorySydneyParts=new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 function directorySydneyClock(ms){
@@ -614,7 +655,7 @@ function directoryCreatedMarkup(r){
 }
 
 
-const DIRECTORY_COLUMNS=["Name","Phone number","Email","Status","Priority","Created","Last activity","Notes"];
+const DIRECTORY_COLUMNS=["Name","Phone number","Email","Stage","Priority","Created","Last activity","Notes"];
 const DIRECTORY_COLUMN_MIN=[90,85,105,78,78,84,95,64];
 const DIRECTORY_COLUMN_STORAGE="prevail-contacts-columns-v2",DIRECTORY_COLUMN_LEGACY="prevail-contacts-columns-v1";
 let directoryColumnPrefs=null,directoryColumnDrag=null;
@@ -692,7 +733,7 @@ function contactDirectoryTable(){
   const activity=contactDirectoryActivity(r.name)[0],notes=String(r.notes||"").trim(),selected=directoryDockId()===String(r.id);
   const attr='data-action="contact-directory-open" data-kind="contacts" data-id="'+esc(r.id)+'"';
   const note=notes?'<span class="directory-note" title="'+esc(notes)+'">'+esc(notes)+'</span>':'<span class="directory-muted">—</span>';
-  return '<tr class="contact-directory-row'+(selected?' is-selected':'')+'" '+attr+'><td data-label="Name"><button type="button" class="directory-name" '+attr+' aria-expanded="'+selected+'" aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(contactTypeLabel(r.type))+'</small></span></button></td><td class="directory-phone" data-label="Phone number">'+esc(r.phone||"—")+'</td><td data-label="Email"><span class="directory-email">'+esc(r.email||"—")+'</span></td><td data-label="Status">'+contactWorkflowControl(r)+'</td><td data-label="Priority">'+threadPriorityControl({name:r.name,p:r},"table")+'</td><td data-label="Created">'+directoryCreatedMarkup(r)+'</td><td data-label="Last activity">'+(activity?directoryActivityPreview(activity):'<span class="directory-muted">No activity yet</span>')+'</td><td data-label="Notes"><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
+  return '<tr class="contact-directory-row'+(selected?' is-selected':'')+'" '+attr+'><td data-label="Name"><button type="button" class="directory-name" '+attr+' aria-expanded="'+selected+'" aria-label="Open contact '+esc(r.name)+'">'+avatar(r.name)+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(contactTypeLabel(r.type))+'</small></span></button></td><td class="directory-phone" data-label="Phone number">'+esc(r.phone||"—")+'</td><td data-label="Email"><span class="directory-email">'+esc(r.email||"—")+'</span></td><td data-label="Stage">'+contactStageControl(r)+'</td><td data-label="Priority">'+threadPriorityControl({name:r.name,p:r},"table")+'</td><td data-label="Created">'+directoryCreatedMarkup(r)+'</td><td data-label="Last activity">'+(activity?directoryActivityPreview(activity):'<span class="directory-muted">No activity yet</span>')+'</td><td data-label="Notes"><div class="directory-note-cell">'+note+'<span class="directory-chevron" aria-hidden="true">'+ic("chevron")+'</span></div></td></tr>';
  }).join("");
  return '<div class="table-wrap directory-table-wrap">'+(count?'<table class="contact-directory-table">'+directoryColumnMarkup()+'<thead><tr>'+directoryHeaderMarkup()+'</tr></thead><tbody>'+contents+'</tbody></table>':empty("No matching contacts","Add a contact or change your filters."))+'</div><div class="table-footer"><span>'+(count?((pg*10+1)+"–"+Math.min(count,pg*10+10)+" of "+count+" contacts"):"0 contacts")+'</span><div class="pager"><button data-action="pager" data-kind="contacts" data-step="-1" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+'</span><button data-action="pager" data-kind="contacts" data-step="1" '+((pg+1)*10>=count?"disabled":"")+'>Next</button></div></div>';
 }
@@ -707,10 +748,10 @@ function contactDirectoryProfileBody(r){
  const lead=sortRecent(d("leads").filter(l=>l.name===r.name))[0];
  const context=lead?'<div class="directory-profile-context"><div><small>Lead stage</small>'+pill(lead.status)+'</div><div><small>Assigned to</small><strong>'+esc(lead.assigned||"Unassigned")+'</strong></div><div><small>Lead source</small><strong>'+esc(lead.source||"Not recorded")+'</strong></div></div>':"";
  const related=button("Log call","related","phone","small",'data-kind="calls" '+attrs+' data-phone="'+esc(r.phone||"")+'"')+button("Book consultation","related","calendar","small",'data-kind="appointments" '+attrs+' '+service)+button("Track intake","related","clipboard","small",'data-kind="intakes" '+attrs+' '+service)+button("Add follow-up","related","tasks","small",'data-kind="tasks" '+attrs);
- return '<div class="directory-profile-hero">'+directoryProfileHero(r)+'</div><div class="directory-profile-actions">'+actions+'</div><div class="directory-priority-field"><span>Priority</span>'+threadPriorityControl({name:r.name,p:r},"profile")+'</div>'+recordFields("contacts",{...r,status:r.status||""})+context+'<section class="dialog-form-section"><h3>Client actions</h3><div class="btn-group">'+related+'</div></section><section class="dialog-form-section"><h3>Activity history <span class="directory-history-count">'+activity.length+'</span></h3>'+(activity.length?'<div class="directory-history">'+activity.map(a=>'<button type="button" class="activity-row" data-action="'+(a.kind==="conversations"&&noteRecord(a.r)?"edit":"detail")+'" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'"><span class="activity-icon activity-'+esc(a.kind)+'">'+ic(a.icon)+'</span><div><strong>'+esc(directoryActivityDescription(a))+'</strong>'+(a.kind==="conversations"&&noteRecord(a.r)?"":'<small>'+esc(a.sub||"")+'</small>')+'</div><time>'+esc(directoryActivityDate(a))+'</time>'+ic("chevron")+'</button>').join("")+'</div>':empty("No activity yet","Calls, messages and follow-ups will appear here."))+'</section>';
+ return '<div class="directory-profile-hero">'+directoryProfileHero(r)+'</div><div class="directory-profile-actions">'+actions+'</div><div class="directory-priority-field"><span>Priority</span>'+threadPriorityControl({name:r.name,p:r},"profile")+'</div>'+recordFields("contacts",{...r,stage:contactStage(r)})+context+'<section class="dialog-form-section"><h3>Client actions</h3><div class="btn-group">'+related+'</div></section><section class="dialog-form-section"><h3>Activity history <span class="directory-history-count">'+activity.length+'</span></h3>'+(activity.length?'<div class="directory-history">'+activity.map(a=>'<button type="button" class="activity-row" data-action="'+(a.kind==="conversations"&&noteRecord(a.r)?"edit":"detail")+'" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'"><span class="activity-icon activity-'+esc(a.kind)+'">'+ic(a.icon)+'</span><div><strong>'+esc(directoryActivityDescription(a))+'</strong>'+(a.kind==="conversations"&&noteRecord(a.r)?"":'<small>'+esc(a.sub||"")+'</small>')+'</div><time>'+esc(directoryActivityDate(a))+'</time>'+ic("chevron")+'</button>').join("")+'</div>':empty("No activity yet","Calls, messages and follow-ups will appear here."))+'</section>';
 }
 
-const DIRECTORY_AUTOSAVE_FIELDS=["name","phone","email","status","type","service","tags","notes"];
+const DIRECTORY_AUTOSAVE_FIELDS=["name","phone","email","stage","service","tags","notes"];
 function directoryAutosaveValues(ctx){
  const out={};
  for(const key of DIRECTORY_AUTOSAVE_FIELDS){
@@ -739,8 +780,7 @@ function refreshDirectoryAutosaveUI(ctx,r){
  if(!state||!r)return;
  if(page==="contacts"){
   renderResults("contacts");
-  const contacts=d("contacts");
-  $$(".view-contacts .quick-tabs [data-kind=contacts]").forEach(el=>{const count=$("span",el);if(count)count.textContent=String(el.dataset.value==="All"?contacts.length:contacts.filter(c=>c.type===el.dataset.value).length)});
+  refreshContactStageCounts();
  }
  if(activeDirectoryAutosave()!==ctx)return;
  const hero=$(".directory-profile-hero",ctx.form),actions=$(".directory-profile-actions",ctx.form);
@@ -796,7 +836,7 @@ function flushDirectoryAutosave(ctx=activeDirectoryAutosave(),forceName=true){
    }
    refreshDirectoryAutosaveUI(ctx,r);
    try{
-    const acknowledged=patch.name&&patch.name!==priorName?null:applyAcknowledgedRecord("contacts",response);
+    const acknowledged=Object.hasOwn(patch,"stage")||patch.name&&patch.name!==priorName?null:applyAcknowledgedRecord("contacts",response);
     if(!acknowledged)await refresh();
     if(activeDirectoryAutosave()!==ctx||!state)return false;
     const saved=record("contacts",ctx.id)||r;
@@ -886,7 +926,7 @@ function pipeline(){
 }
 function quickTabs(kind,items){
  const active=currentFilter(kind).quick||"All",contacts=kind==="contacts";
- return '<div class="subtabs quick-tabs'+(contacts?' contact-category-tabs':'')+'"'+(contacts?' role="group" aria-label="Filter contacts by category"':'')+'>'+items.map(([label,key,count])=>'<button type="button" class="'+(active===key?"active":"")+'"'+(contacts?' aria-pressed="'+String(active===key)+'"':'')+' data-action="quick-filter" data-kind="'+kind+'" data-value="'+esc(key)+'">'+esc(label)+(count!==undefined?' <span>'+count+'</span>':"")+'</button>').join("")+'</div>'
+ return '<div class="subtabs quick-tabs'+(contacts?' contact-category-tabs':'')+'"'+(contacts?' role="group" aria-label="Filter contacts by stage"':'')+'>'+items.map(([label,key,count])=>'<button type="button" class="'+(active===key?"active":"")+'"'+(contacts?' aria-pressed="'+String(active===key)+'"':'')+' data-action="quick-filter" data-kind="'+kind+'" data-value="'+esc(key)+'">'+esc(label)+(count!==undefined?' <span>'+count+'</span>':"")+'</button>').join("")+'</div>'
 }
 function leadPage(board=page==="pipeline"){
  leadView=board?"board":"table";
@@ -918,17 +958,17 @@ function genericPage(kind){
  if(kind==="payments"){metrics=metricGrid([metric("Total received",money(d(kind).filter(p=>p.status==="Paid").reduce((s,p)=>s+Number(p.amount),0)),"Recorded paid transactions","money",true),metric("Pending fees",money(d(kind).filter(p=>p.status==="Pending").reduce((s,p)=>s+Number(p.amount),0)),"Outstanding consultation fees","clock"),metric("Paid records",d(kind).filter(p=>p.status==="Paid").length,"All recorded payment dates","check",true),metric("Consultation fee",money(state.settings.consultation_fee),state.settings.consultation_duration+" minute consultation","calendar")]);}
  if(kind==="calls")metrics=metricGrid([metric("Total calls",d(kind).length,"Manually logged calls","phone"),metric("Answered",d(kind).filter(x=>x.status==="Answered").length,"Successful connections","check",true),metric("Voicemail",d(kind).filter(x=>["Voicemail","Left voicemail","Voicemail full"].includes(x.status)).length,"Voicemail messages","inbox"),metric("Callbacks due",d(kind).filter(x=>x.next_followup&&x.next_followup<=today()).length,"Today or overdue","clock")]);
  if(kind==="tasks")metrics=metricGrid([metric("Open tasks",d(kind).filter(t=>!doneTask(t)).length,"Awaiting action","tasks"),metric("Due today",d(kind).filter(t=>t.date===today()&&!doneTask(t)).length,"Due on Sydney date","calendar"),metric("Overdue",d(kind).filter(t=>t.date<today()&&!doneTask(t)).length,"Requires attention","clock"),metric("Completed",d(kind).filter(doneTask).length,"All completed tasks","check",true)]);
- let tabs=kind==="contacts"?quickTabs(kind,[["All Contacts","All",d(kind).length],["Clients","Client",d(kind).filter(r=>r.type==="Client").length],["Leads","Prospective client",d(kind).filter(r=>r.type==="Prospective client").length],["Referral Partners","Referral partner",d(kind).filter(r=>r.type==="Referral partner").length],["Lost Leads","Not Proceeding",d(kind).filter(r=>r.type==="Not Proceeding").length]]):kind==="tasks"?quickTabs(kind,[["All","All",d(kind).length],["My tasks","Mine",d(kind).filter(assignedToMe).length],["Due today","Due today",d(kind).filter(t=>!doneTask(t)&&t.date===today()).length],["Overdue","Overdue",d(kind).filter(t=>!doneTask(t)&&t.date<today()).length],["Completed","Completed",d(kind).filter(doneTask).length]]):"";
+ let tabs=kind==="contacts"?quickTabs(kind,contactStageTabs()):kind==="tasks"?quickTabs(kind,[["All","All",d(kind).length],["My tasks","Mine",d(kind).filter(assignedToMe).length],["Due today","Due today",d(kind).filter(t=>!doneTask(t)&&t.date===today()).length],["Overdue","Overdue",d(kind).filter(t=>!doneTask(t)&&t.date<today()).length],["Completed","Completed",d(kind).filter(doneTask).length]]):"";
  return pageHeader(def.title,(kind==="contacts"?d(kind).length+" total contacts":def.description),extras+button("Add "+def.singular.toLowerCase(),"new","plus","primary",'data-kind="'+kind+'"'))+tabs+metrics+'<div class="card table-card">'+toolbar(kind)+'<div id="results">'+table(kind)+'</div></div>'
 }
 function marketing(){
- let leads=d("leads"),converted=leads.filter(l=>l.status==="Retained").length;
- return pageHeader("Marketing","Understand enquiry sources and track attributed lead outcomes.",button("Export leads","export","download","",'data-kind="leads"'))+metricGrid([metric("Total enquiries",leads.length,"All sources","users"),metric("Google Ads",leads.filter(l=>l.source==="Google Ads").length,"Attributed leads","report"),metric("Social media",leads.filter(l=>["Facebook","Instagram","TikTok"].includes(l.source)).length,"Attributed leads","inbox"),metric("Retained",converted,"Converted clients","check",true)])+'<div class="dash-grid">'+card("Enquiries by source","CRM attribution, not live ad-platform metrics",sourceChart())+card("Retained by source","Recorded retained clients",bars(SOURCES.map(s=>[s,leads.filter(l=>l.source===s&&l.status==="Retained").length]),"#668a6b"))+'</div>'+card("Lead source performance","Based on the source selected on each lead.",'<div class="table-wrap"><table><thead><tr><th>Source</th><th>Enquiries</th><th>Consultation booked</th><th>Retained</th><th>Retention rate</th></tr></thead><tbody>'+SOURCES.map(s=>{let l=leads.filter(r=>r.source===s),r=l.filter(x=>x.status==="Retained").length;return '<tr><td>'+esc(s)+'</td><td>'+l.length+'</td><td>'+l.filter(x=>x.status==="Consultation booked").length+'</td><td>'+r+'</td><td>'+(l.length?Math.round(r/l.length*100)+"%":"—")+'</td></tr>'}).join("")+'</tbody></table></div>')
+ let leads=d("leads"),converted=leads.filter(l=>["Retained","Completed"].includes(l.status)).length;
+ return pageHeader("Marketing","Understand enquiry sources and track attributed lead outcomes.",button("Export leads","export","download","",'data-kind="leads"'))+metricGrid([metric("Total enquiries",leads.length,"All sources","users"),metric("Google Ads",leads.filter(l=>l.source==="Google Ads").length,"Attributed leads","report"),metric("Social media",leads.filter(l=>["Facebook","Instagram","TikTok"].includes(l.source)).length,"Attributed leads","inbox"),metric("Retained",converted,"Converted clients","check",true)])+'<div class="dash-grid">'+card("Enquiries by source","CRM attribution, not live ad-platform metrics",sourceChart())+card("Retained by source","Recorded retained clients",bars(SOURCES.map(s=>[s,leads.filter(l=>l.source===s&&["Retained","Completed"].includes(l.status)).length]),"#668a6b"))+'</div>'+card("Lead source performance","Based on the source selected on each lead.",'<div class="table-wrap"><table><thead><tr><th>Source</th><th>Enquiries</th><th>Consultation booked</th><th>Retained</th><th>Retention rate</th></tr></thead><tbody>'+SOURCES.map(s=>{let l=leads.filter(r=>r.source===s),r=l.filter(x=>x.status==="Retained").length;return '<tr><td>'+esc(s)+'</td><td>'+l.length+'</td><td>'+l.filter(x=>x.status==="Consultation booked").length+'</td><td>'+r+'</td><td>'+(l.length?Math.round(r/l.length*100)+"%":"—")+'</td></tr>'}).join("")+'</tbody></table></div>')
 }
 function reports(){
  const end=new Date(today()+"T12:00:00"),start=dateShift(end,-(reportDays-1)),from=isoDate(start);
  const inRange=r=>{const day=r.date||r.created?.slice(0,10);return day&&day>=from&&day<=today()};
- const leads=d("leads").filter(inRange),calls=d("calls").filter(inRange),ap=d("appointments").filter(inRange),retained=leads.filter(l=>l.status==="Retained").length,answered=calls.filter(c=>c.status==="Answered").length;
+ const leads=d("leads").filter(inRange),calls=d("calls").filter(inRange),ap=d("appointments").filter(inRange),retained=leads.filter(l=>["Retained","Completed"].includes(l.status)).length,answered=calls.filter(c=>c.status==="Answered").length;
  const bins=Array.from({length:7},(_,i)=>{let a=isoDate(dateShift(start,Math.floor(i*reportDays/7))),b=isoDate(dateShift(start,Math.floor((i+1)*reportDays/7)));return {label:shortDate(a),value:leads.filter(l=>{const date=l.created?.slice(0,10)||l.date||"";return date>=a&&date<b}).length}});
  const max=Math.max(1,...bins.map(b=>b.value));
  const graph='<div class="trend-chart">'+bins.map(bin=>'<div class="trend-column"><span>'+bin.value+'</span><div class="trend-track"><i style="height:'+bin.value/max*100+'%"></i></div><small>'+esc(bin.label)+'</small></div>').join("")+'</div>';
@@ -1554,7 +1594,7 @@ function threadDetails(t){
  const assigned=threadAssigneeRecord(t)?.r.assigned||"Unassigned";
  const identity=editable?'<div class="profile-identity-edit"><span class="profile-sr-only">Full name</span>'+input("name","Full name","text",[],'required maxlength="150"')+(kind==="contacts"?input("type","Contact type","select",types,"required"):'<span class="profile-type">Lead</span>')+'</div>':'<div><strong>'+esc(t.name)+'</strong><span class="profile-type">'+esc(contactTypeLabel(type))+'</span></div>';
  const notes=editable?'<details class="profile-private-notes" '+(Object.hasOwn(profileDraft(kind,p.id),"notes")?"open":"")+'><summary>'+ic("note")+' Private '+(kind==="leads"?"lead":"contact")+' notes '+ic("down")+'</summary>'+input("notes","Private notes","textarea")+'</details>':"";
- return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead status","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+'<div class="profile-fixed-identity"><div class="profile-identity-card"><div class="contact-identity">'+avatar(t.name)+identity+'</div><div class="profile-contact-methods">'+contactMethods+'</div></div></div><div class="profile-body" id="profile-detail-scroll"><div class="contact-tags"><div class="contact-section-heading"><h3>Tags</h3></div><div class="contact-tag-list">'+tagContent+'</div></div><div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><section class="profile-progress"><div class="contact-section-heading"><h3>Client progress</h3></div><div class="profile-progress-list">'+stage("Lead stage","pipeline",sel(lead,"leads",STAGES,"status"))+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+ic("chevron")+'</button>')+stage("Consultation","calendar",appointmentMarkup)+'</div></section><section class="profile-secondary"><div class="contact-section-heading"><h3>Client information</h3></div><div class="profile-secondary-list">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div></section>'+notes+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>' 
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -1968,7 +2008,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.14");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.19");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -2347,7 +2387,7 @@ function syncDialInputs(source=null){
 function exportCSV(kind){
  const def=definitions[kind],rows=filtered(kind),fields=[...def.fields.map(f=>f.key),...(kind==="contacts"?["priority","last_activity"]:[]),"created","updated"];
  const safe=v=>{let s=String(v??"");if(/^[\t\r\n ]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
- const csv=[fields.map(safe).join(","),...rows.map(r=>fields.map(k=>safe(k==="last_activity"&&kind==="contacts"?(contactDirectoryActivity(r.name)[0]?.entry?.day||""):k==="priority"&&kind==="contacts"?normalizedPriority(threadAssigneeRecord({name:r.name,p:r})?.r.priority):r[k])).join(","))].join("\r\n");
+ const csv=[fields.map(safe).join(","),...rows.map(r=>fields.map(k=>safe(k==="last_activity"&&kind==="contacts"?(contactDirectoryActivity(r.name)[0]?.entry?.day||""):k==="stage"&&kind==="contacts"?contactStage(r):k==="priority"&&kind==="contacts"?normalizedPriority(threadAssigneeRecord({name:r.name,p:r})?.r.priority):r[k])).join(","))].join("\r\n");
  const url=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="Prevail-"+kind+"-"+today()+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast("CSV export ready");
 }
 function newUser(){const firebase=state.authProvider==="firebase";const fields=[F("name","Full name","text",true),F("email","Email address","email",true),F("role","Role","select",true,["Owner","Solicitor","Staff"]),firebase?F("firebase_uid","Firebase user UID","text",true):F("password","Temporary password (14+ characters)","password",true)];openOverlay("Add team member","Only invite authorised staff.",'<div class="form-grid">'+fields.map(f=>field(f,f.key==="role"?"Staff":"")).join("")+'</div><div class="section-note">'+(firebase?"Create the user in Firebase Authentication first, then paste the exact UID and email. ":"")+'All active team members can access CRM records. Owners also manage users and settings.</div>',cancel()+submit("Add user"),true,true);$("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await api("users","POST",formObject(e.target));await refresh();closeOverlay();render();fetchOwnerData();directoryReady=false;toast("Team member created")}catch(e){errorMessage(e.message);setBusy(false)}})}
@@ -2359,7 +2399,7 @@ document.addEventListener("click",async e=>{
  const workflowTrigger=e.target.closest?.("button[data-contact-workflow],button[data-thread-priority]");
  if(workflowTrigger){openContactWorkflowMenu(workflowTrigger);return}
  if(contactWorkflowMenu&&!e.target.closest?.("#contact-workflow-menu"))closeContactWorkflowMenu();
- if(e.target.closest?.(".contact-workflow-control,#contact-workflow-menu"))return;
+ if(e.target.closest?.(".contact-workflow-control,#contact-workflow-menu,.contact-stage-control"))return;
  if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults);
  handleDialerOutsideClick(e);
  const el=e.target.closest("[data-action]");if(!el){if(e.target.dataset.backdrop==="true")dismissOverlay();return}
@@ -2473,7 +2513,7 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}else if(e.target.hasAttribute?.("data-inline-profile")){e.preventDefault();void saveInlineProfile(e.target)}else if(e.target.id==="inline-intake-form"){e.preventDefault();void saveInlineIntake(e.target)}});
 document.addEventListener("input",e=>{if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;refreshThreadInbox(true);return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
+document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactStage){await changeContactStage(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(!discardIntakeWorkspace()){e.target.value=threadChannel;return}threadChannel=e.target.value;selectedThread="";renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value};pages[k]=0;renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||threadAssignmentKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else $(".shell")?.classList.remove("mobile-open")}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});
