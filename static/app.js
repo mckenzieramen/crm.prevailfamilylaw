@@ -72,10 +72,10 @@ function contactStage(r){
  return r.type==="Prospective client"?"New Lead":"Other";
 }
 const contactStageCount=key=>key==="All"?directoryRows().length:directoryRows().filter(r=>contactStage(r)===key).length;
-const LEAD_TABS=[["New Lead","New Lead"],["In Progress","progress"],["Clients","clients"],["Closed","Closed"],["Lost Leads","Lost Lead"],["All Leads","All"]];
+const LEAD_TABS=[["New Lead","New Lead"],["On Hold","On Hold"],["In Progress","progress"],["Clients","clients"],["Closed","Closed"],["Lost Leads","Lost Lead"],["All Leads","All"]];
 function matchesLeadTab(stage,key){
  if(!key||key==="All")return true;
- if(key==="progress")return ["Contacted","Intake Sent","Intake Completed","Consultation Booked","On Hold"].includes(stage);
+ if(key==="progress")return ["Contacted","Intake Sent","Intake Completed","Consultation Booked"].includes(stage);
  if(key==="clients")return ["Client","Completed"].includes(stage);
  return stage===key;
 }
@@ -126,7 +126,7 @@ let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,direc
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
 const doneTask=t=>t.status==="Completed";
-const statusColor=v=>["Retained","Paid","Completed","Confirmed","Answered","Finished","Open","Received","Sent","Intake completed","Client","Solved"].includes(v)?"green":["Urgent","Missed","Failed","Rejected","Wrong number","Cancelled","Refunded","Closed","Not Proceeding","Lost Lead","Lost lead"].includes(v)?"red":["New enquiry","High","Pending","Voicemail","Left voicemail","Voicemail full","No answer","Busy","Need follow-up","Intake sent","Needs review","To do","Not sent"].includes(v)?"gold":["Contacted","Scheduled","In progress","Intake sent","Prospective client","New Lead"].includes(v)?"blue":["Consultation booked","On hold","On Hold","Consultation Booked"].includes(v)?"purple":"gray";
+const statusColor=v=>["Retained","Paid","Completed","Confirmed","Answered","Finished","Open","Received","Sent","Intake completed","Client","Solved"].includes(v)?"green":["Urgent","Missed","Failed","Rejected","Wrong number","Cancelled","Refunded","Closed","Not Proceeding","Lost Lead","Lost lead"].includes(v)?"red":["New enquiry","High","Pending","Voicemail","Left voicemail","Voicemail full","No answer","Busy","Need follow-up","Intake sent","Needs review","To do","Not sent"].includes(v)?"gold":["Contacted","Scheduled","In progress","Intake sent","Prospective client","New Lead","In Progress"].includes(v)?"blue":["Consultation booked","On hold","On Hold","Consultation Booked"].includes(v)?"purple":"gray";
 const pill=v=>'<span class="pill '+statusColor(v)+'">'+esc(v==="Not Proceeding"?contactTypeLabel(v):v||"—")+'</span>';
 const button=(label,action,icon="",style="",extra="")=>'<button type="button" class="btn '+style+'" data-action="'+action+'" '+extra+'>'+ (icon?ic(icon):"")+esc(label)+'</button>';
 const link=(label,action,extra="")=>'<button type="button" class="link-btn" data-action="'+action+'" '+extra+'>'+esc(label)+ic("chevron")+'</button>';
@@ -213,15 +213,31 @@ function openOverlay(title,sub,body,footer="",form=false,modal=false,dialogIcon=
 const cancel=()=>button("Cancel","close","","");
 const submit=(label="Save record")=>'<button class="btn primary" type="submit">'+ic("check")+esc(label)+'</button>';
 function stageTone(value){
- const stage=LEAD_CONTACT_STAGE[value]||value;
- if(["New Lead","Contacted","Intake Sent"].includes(stage))return "blue";
- if(["Intake Completed","Client","Completed"].includes(stage))return "green";
+ const stage=stageDisplay(value);
+ if(["New Lead","In Progress"].includes(stage))return "blue";
+ if(stage==="Client")return "green";
  if(stage==="Consultation Booked")return "purple";
  if(stage==="On Hold")return "gold";
  if(stage==="Lost Lead")return "red";
  return "gray";
 }
-const stageDisplay=value=>LEAD_CONTACT_STAGE[value]||value;
+function stageDisplay(value){
+ const stage=LEAD_CONTACT_STAGE[value]||value;
+ if(["Contacted","Intake Sent","Intake Completed","Consultation Booked"].includes(stage))return "In Progress";
+ if(stage==="Completed")return "Client";
+ return stage;
+}
+const COMPACT_CONTACT_STAGE_VALUES=["New Lead","On Hold","Contacted","Client","Closed","Lost Lead"];
+const COMPACT_LEAD_STAGE_VALUES=["New enquiry","On hold","Contacted","Retained","Closed","Lost lead"];
+function stageMenuValues(select){
+ const available=Array.from(select.options).filter(o=>!o.disabled),has=v=>available.some(o=>o.value===v);
+ const ordered=(has("New enquiry")?COMPACT_LEAD_STAGE_VALUES:COMPACT_CONTACT_STAGE_VALUES).filter(has);
+ return select.dataset.filterStatus&&has("")?["",...ordered]:ordered;
+}
+function stageMenuCurrent(select,values){
+ const current=select.value,group=stageDisplay(current);
+ return values.find(v=>stageDisplay(v)===group)??current;
+}
 function stagePickerMarkup(native,current,label,variant="field",placeholder="Select stage",id=""){
  const displayed=current?stageDisplay(current):placeholder;
  return '<span class="stage-picker stage-picker-'+esc(variant)+'">'+native.replace("<select ",'<select data-stage-native="true" tabindex="-1" aria-hidden="true" ')+'<button type="button" '+(id?'id="'+esc(id)+'" ':'')+'class="stage-picker-trigger contact-workflow-control '+stageTone(current)+'" data-stage-picker="true" role="combobox" aria-label="'+esc(label)+'" aria-haspopup="listbox" aria-expanded="false"><span class="contact-workflow-dot" aria-hidden="true"></span><span class="contact-workflow-text">'+esc(displayed)+'</span><span class="contact-workflow-chevron" aria-hidden="true">'+ic("down")+'</span></button></span>';
@@ -323,7 +339,7 @@ function displayPlain(k,v){if(v===undefined||v===null||v==="")return "—";if(k=
 function cell(kind,k,r){let v=r[k];if(["status","priority","type","followup_status"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");if(kind==="calls"&&k==="duration")return esc(timelineCallDuration(r));return esc(displayPlain(k,v))}
 const labels={name:"Name",title:"Title",contact:"Contact",service:"Area of law",next_followup:"Next follow-up",followup_status:"Follow-up decision",date:"Date",sent_date:"Sent date",completed_date:"Completed date",fee:"Fee (AUD)",duration:"Duration",reference:"Reference"};
 function currentFilter(kind){return filters[kind]??{query:"",status:"",quick:kind==="contacts"?"New Lead":"All"}}
-function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();if(kind==="contacts")return directoryRows().filter(r=>{const stage=contactStage(r);return (!f.status||stage===f.status)&&matchesLeadTab(stage,f.quick)&&(!q||stage.toLowerCase().includes(q)||contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q)))});return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
+function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();if(kind==="contacts")return directoryRows().filter(r=>{const stage=contactStage(r);return (!f.status||stageDisplay(stage)===stageDisplay(f.status))&&matchesLeadTab(stage,f.quick)&&(!q||stage.toLowerCase().includes(q)||stageDisplay(stage).toLowerCase().includes(q)||contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q)))});return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
 function toolbar(kind,more=""){
  const f=currentFilter(kind),def=definitions[kind],options=kind==="contacts"?CONTACT_STAGES:def.fields.find(x=>x.key==="status"||x.key==="type")?.options||[];
  const stages=kind==="contacts"||kind==="leads",label=stages?"Filter stage":"Filter status",placeholder=stages?"All stages":"All statuses";
@@ -413,7 +429,7 @@ function setWorkflowActive(index,scroll=false){
 function selectWorkflowOption(value){
  const m=contactWorkflowMenu;if(!m||!m.values.includes(value))return;
  const trigger=m.trigger,priority=m.priority,stageSelect=m.stageSelect;closeContactWorkflowMenu(true);
- if(stageSelect){if(stageSelect.disabled||stageSelect.value===value)return;stageSelect.value=value;syncStagePicker(stageSelect);stageSelect.dispatchEvent(new Event("change",{bubbles:true}));return}
+ if(stageSelect){if(stageSelect.disabled||stageDisplay(stageSelect.value)===stageDisplay(value))return;stageSelect.value=value;syncStagePicker(stageSelect);stageSelect.dispatchEvent(new Event("change",{bubbles:true}));return}
  trigger.value=value;if(priority)void changeThreadPriority(trigger);else void changeContactWorkflow(trigger)
 }
 function openContactWorkflowMenu(trigger){
@@ -423,7 +439,7 @@ function openContactWorkflowMenu(trigger){
  const priority=!!trigger.dataset.threadPriority,kind=priority?trigger.dataset.threadPriority:"contacts",id=priority?trigger.dataset.recordId:trigger.dataset.contactWorkflow;
  const stageSelect=trigger.dataset.stagePicker?trigger.closest(".stage-picker")?.querySelector("select[data-stage-native]"):null;
  const r=stageSelect?null:record(kind,id);if(!stageSelect&&!r||stageSelect?.disabled)return;
- const values=stageSelect?Array.from(stageSelect.options).filter(o=>!o.disabled&&(!stageSelect.required||o.value)).map(o=>o.value):priority?priorityValues(kind):["",...CONTACT_WORKFLOW_STATUSES],current=stageSelect?stageSelect.value:priority?normalizedPriority(r.priority):String(r.status||""),panel=document.createElement("div");
+ const values=stageSelect?stageMenuValues(stageSelect):priority?priorityValues(kind):["",...CONTACT_WORKFLOW_STATUSES],current=stageSelect?stageMenuCurrent(stageSelect,values):priority?normalizedPriority(r.priority):String(r.status||""),panel=document.createElement("div");
  if(!values.length)return;
  panel.className="contact-workflow-menu"+(priority?" thread-priority-menu":"")+(stageSelect?" stage-choice-menu":"");panel.id="contact-workflow-menu";panel.innerHTML=workflowMenuMarkup(current,values,priority,stageSelect);
  panel.addEventListener("mousedown",e=>{if(e.target.closest?.(".workflow-menu-option"))e.preventDefault()});
@@ -644,7 +660,7 @@ async function changeContactWorkflow(el){
  finally{contactWorkflowPending.delete(id);contactWorkflowSaving.delete(id);syncContactWorkflowControls(id)}
 }
 
-function directoryStatus(r){return pill(contactStage(r))}
+function directoryStatus(r){return pill(stageDisplay(contactStage(r)))}
 function contactStageControl(r){
  const current=contactStage(r),kind=directoryKind(r),stages=kind==="leads"?CONTACT_STAGES.filter(s=>CONTACT_LEAD_STAGE[s]||s===current):CONTACT_STAGES;
  const native='<select data-contact-stage="'+esc(r.id)+'" data-stage-kind="'+kind+'" aria-label="Change stage for '+esc(r.name)+'">'+stages.map(s=>'<option value="'+esc(s)+'"'+(s===current?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
@@ -798,7 +814,7 @@ function contactDirectoryProfileBody(r){
  const attrs='data-name="'+esc(r.name)+'"',service='data-service="'+esc(r.service||"")+'"',activity=contactDirectoryActivity(r.name);
  const actions=directoryProfileActions(r);
  const lead=sortRecent(d("leads").filter(l=>l.name===r.name))[0];
- const context=lead?'<div class="directory-profile-context"><div><small>Lead stage</small>'+pill(lead.status)+'</div><div><small>Assigned to</small><strong>'+esc(lead.assigned||"Unassigned")+'</strong></div><div><small>Lead source</small><strong>'+esc(lead.source||"Not recorded")+'</strong></div></div>':"";
+ const context=lead?'<div class="directory-profile-context"><div><small>Lead stage</small>'+pill(stageDisplay(lead.status))+'</div><div><small>Assigned to</small><strong>'+esc(lead.assigned||"Unassigned")+'</strong></div><div><small>Lead source</small><strong>'+esc(lead.source||"Not recorded")+'</strong></div></div>':"";
  const related=button("Log call","related","phone","small",'data-kind="calls" '+attrs+' data-phone="'+esc(r.phone||"")+'"')+button("Book consultation","related","calendar","small",'data-kind="appointments" '+attrs+' '+service)+button("Track intake","related","clipboard","small",'data-kind="intakes" '+attrs+' '+service)+button("Add follow-up","related","tasks","small",'data-kind="tasks" '+attrs);
  return '<div class="directory-profile-hero">'+directoryProfileHero(r)+'</div><div class="directory-profile-actions">'+actions+'</div><div class="directory-priority-field"><span>Priority</span>'+threadPriorityControl({name:r.name,p:r},"profile")+'</div>'+recordFields("contacts",{...r,stage:contactStage(r)})+context+'<section class="dialog-form-section"><h3>Client actions</h3><div class="btn-group">'+related+'</div></section><section class="dialog-form-section"><h3>Activity history <span class="directory-history-count">'+activity.length+'</span></h3>'+(activity.length?'<div class="directory-history">'+activity.map(a=>'<button type="button" class="activity-row" data-action="'+(a.kind==="conversations"&&noteRecord(a.r)?"edit":"detail")+'" data-kind="'+esc(a.kind)+'" data-id="'+esc(a.r.id)+'"><span class="activity-icon activity-'+esc(a.kind)+'">'+ic(a.icon)+'</span><div><strong>'+esc(directoryActivityDescription(a))+'</strong>'+(a.kind==="conversations"&&noteRecord(a.r)?"":'<small>'+esc(a.sub||"")+'</small>')+'</div><time>'+esc(directoryActivityDate(a))+'</time>'+ic("chevron")+'</button>').join("")+'</div>':empty("No activity yet","Calls, messages and follow-ups will appear here."))+'</section>';
 }
@@ -970,7 +986,7 @@ function dashboard(){
  const date=new Intl.DateTimeFormat("en-AU",{weekday:"long",day:"numeric",month:"short",year:"numeric",timeZone:"Australia/Sydney"}).format(new Date());
  return pageHeader("Good "+(hour<12?"morning":hour<18?"afternoon":"evening")+", "+first,"Here’s what’s happening with Prevail Family Law today.",'<span class="date-chip">'+ic("calendar")+esc(date)+'</span>'+button("Add lead","new","plus","primary",'data-kind="leads"'))+
  metricGrid([metric("Total leads",leads.length,leads.filter(l=>contactStage(l)==="New Lead").length+" new enquiries","users"),metric("Calls today",calls.filter(c=>c.date===today()).length,"Recorded calls","phone",true),metric("Booked consultations",upcoming.length,"Upcoming bookings","calendar"),metric("Pending follow-ups",tasks.length,tasks.filter(t=>t.date<=today()).length+" due today or overdue","tasks")])+
- card("Lead stages","",'<div class="stage-overview">'+CONTACT_STAGES.filter(s=>s!=="Other"||contactStageCount(s)>0).map((s,i)=>'<button class="stage-tile stage-color-'+i+'" data-action="stage-overview" data-stage="'+esc(s)+'"><span>'+esc(s)+'</span><strong>'+contactStageCount(s)+'</strong></button>').join("")+"</div>",link("View leads","nav",'data-page="leads"'))+
+ card("Lead stages","",'<div class="stage-overview">'+LEAD_TABS.filter(([label,key])=>key!=="All").map(([label,key],i)=>'<button class="stage-tile stage-color-'+i+'" data-action="stage-overview" data-stage="'+esc(key)+'"><span>'+esc(label)+'</span><strong>'+leadTabCount(key)+'</strong></button>').join("")+"</div>",link("View leads","nav",'data-page="leads"'))+
  '<div class="dash-grid dashboard-bottom equal">'+card("Recent activity","",activityList(workspaceActivity().slice(0,7)),link("Conversations","nav",'data-page="conversations"'))+card("Today’s tasks","",rowList("tasks",tasks.slice(0,6),r=>r.title,r=>r.contact+" · "+fmtDate(r.date),"priority"),link("View all","nav",'data-page="tasks"'))+'</div>'+
  '<div class="dash-grid equal">'+card("Lead sources","",sourceChart(),link("Reports","nav",'data-page="reports"'))+card("Upcoming consultations","",rowList("appointments",upcoming.slice(0,5),r=>r.contact,r=>fmtDate(r.date)+" · "+fmtTime(r.time),"status"),link("Calendar","nav",'data-page="appointments"'))+'</div>'
 }
@@ -2490,7 +2506,7 @@ document.addEventListener("click",async e=>{
  case "work-task-state":{const task=record("tasks",id);if(!task||!assignedToMe(task))break;el.disabled=true;try{await api("records/tasks/"+id,"PUT",{...task,status:el.dataset.status});await refresh();render();toast("Task status updated")}catch(err){el.disabled=false;toast(err.message,true)}break}
  case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Leads to manage contacts and enquiries, Conversations to log communication, and the Quick dial button to dial from any page. Connect your approved Crazytel Hybrid WebRTC trunk for browser calls. Live messaging providers are not connected.</div>',button("Close","close"),false,true);break;
  case "quick-filter":filters[kind]={...currentFilter(kind),quick:el.dataset.value,status:""};pages[kind]=0;renderView();break;
- case "stage-overview":filters.contacts={query:"",status:el.dataset.stage,quick:"All"};pages.contacts=0;navigate("leads");break;
+ case "stage-overview":filters.contacts={query:"",status:"",quick:el.dataset.stage};pages.contacts=0;navigate("leads");break;
  case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;renderView();break;
  case "thread-back":if(!discardIntakeWorkspace())break;threadMobileOpen=false;renderView();break;
  case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail-v2",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();break;
