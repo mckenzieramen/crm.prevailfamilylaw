@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.20";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.20";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.44";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.44";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage} from "./firebase-rest.js?v=5.6.43";
 const fail=message=>{throw Error(message)};
@@ -139,12 +139,13 @@ async function makeRecord(kind,p,u,handoffOptions=null){
  p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=handoffOptions?.recordId||newId();
  const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
  const taskId=followup?newId():null;
+ const annotation=handoffOptions?.annotation?aiAnnotation(handoffOptions.annotation,u):null,annotationId=annotation?newId():null;
  let linkedContact=null;
  if(kind==="leads"){
   const list=dataCache?.contacts||[];
   const phone=p.phone.replace(/\D/g,""),email=p.email.toLowerCase();
   if(!list.some(c=>stagePersonMatch(c,p)||(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
-   linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",service:p.service,tags:p.tags||"",notes:""};
+   linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",service:p.service,tags:p.tags||"",notes:"",...Object.fromEntries(AI_INTAKE_FIELDS.map(k=>[k,p[k]||""]))};
  }
  const contactId=linkedContact?newId():null;
  const committed=await retryConcurrent(async()=>{
@@ -157,6 +158,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   writes.push(put("crmRecords",id,{kind,data:p},{prior:null,timestamps:["created","updated"]}));
   if(linkedContact)writes.push(put("crmRecords",contactId,{kind:"contacts",data:linkedContact},{prior:null,timestamps:["created","updated"]}));
   if(followup)writes.push(put("crmRecords",taskId,{kind:"tasks",data:followup},{prior:null,timestamps:["created","updated"]}));
+  if(annotation)writes.push(put("crmRecords",annotationId,{kind:"conversations",data:annotation},{prior:null,timestamps:["created","updated"]}));
   writes.push(audit(u,followup?"Created lead & assigned follow-up":handoffOptions?(kind==="leads"?"Assigned lead":"Delegated task"):"Created",kind+" #"+id+(taskId?" · tasks #"+taskId:"")));return writes
  });
  const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
@@ -255,6 +257,13 @@ async function sendTeamMessage(p,u){
  catch(error){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(error.code))throw error;const saved=await getDoc("teamMessages",id,"private team chat");if(saved?.data.senderUid===u.id&&saved.data.text===text)return {message:{id,...saved.data}};throw error}
  return {message:{id,senderUid:u.id,senderEmail:u.email,text,created:result.commitTime||result.writeResults?.[0]?.updateTime||""}}
 }
+const AI_INTAKE_FIELDS=["legal_timing","separated","enquiry_reason","preferred_contact","intake_details"];
+function aiAnnotation({name,message,date},u){
+ return {...clean("conversations",{contact:name,channel:"Other",direction:"Inbound",subject:"Annotation / Note",message,date,status:"Logged",recipient:""}),author_name:"AI Prevail Family Law",author_uid:u.id};
+}
+function intakeSummary(service,fields,note){
+ return [service?"Area of law: "+service:"",fields.legal_timing?"When looking to obtain legal advice: "+fields.legal_timing:"",fields.separated?"Have you and your partner separated?: "+fields.separated:"",fields.enquiry_reason?"Enquiry reason: "+fields.enquiry_reason:"",fields.preferred_contact?"Preferred contact method: "+fields.preferred_contact:"",fields.intake_details?"Additional intake details:\n"+fields.intake_details:"",note?"Solicitor instructions: "+String(note).slice(0,2000):""].filter(Boolean).join("\n");
+}
 async function createAILead(p,u){
  teamChatAccess(u);
  if(!["Owner","Solicitor"].includes(u.role))fail("Solicitor or owner access required.");
@@ -265,21 +274,43 @@ async function createAILead(p,u){
  if(!name||(!email&&!phone)||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone&&(digits.length<6||digits.length>16))fail("AI could not identify valid contact details. No lead created.");
  const latest=await state();if(latest.user.id!==u.id)fail("Session changed. Please sign in again.");
  const sameIdentity=x=>(email&&String(x.email||"").trim().toLowerCase()===email)||(digits&&normPhone(x.phone)===digits);
- const duplicate=[...latest.leads,...latest.contacts].find(x=>sameIdentity(x)||String(x.name||"").trim().toLowerCase()===name.toLowerCase());
- if(duplicate)return {status:"duplicate",name:duplicate.name};
- const services=["Divorce & separation","Parenting & children","Property settlement","Spousal maintenance","Family violence","Litigation","Family law advice","Other"];
- const service=services.find(x=>x.toLowerCase()===String(l.service||"").toLowerCase())||"Other";
- const priority=["Low","Normal","High","Urgent"].includes(p.priority)?p.priority:"Normal";
+ const matches=[...latest.leads,...latest.contacts].filter(sameIdentity);
+ const service=String(l.service||"").trim().slice(0,500);
+ const intakeFields={legal_timing:String(l.legal_timing||""),separated:String(l.separated||""),enquiry_reason:String(l.reason||""),preferred_contact:String(l.preferred_contact||""),intake_details:String(l.intake_details||"")};
+ const summary=intakeSummary(service,intakeFields,p.note);
  const date=String(p.date||"");
- const notes=[l.reason?"Enquiry reason: "+l.reason:"",l.preferred_contact?"Preferred contact: "+l.preferred_contact:"",p.note?"Solicitor note: "+String(p.note).slice(0,2000):""].filter(Boolean).join("\n");
+ const priority=/^(?:asap|as soon as possible|urgent|immediately)\b/i.test(intakeFields.legal_timing.trim())&&p.priority!=="Urgent"?"Urgent":(["Low","Normal","High","Urgent"].includes(p.priority)?p.priority:"Normal");
+ const duplicate=matches[0]||[...latest.leads,...latest.contacts].find(x=>String(x.name||"").trim().toLowerCase()===name.toLowerCase());
+ if(duplicate){
+  if(!matches.length||matches.some(x=>x.name!==duplicate.name)||matches.filter(x=>x.kind==="leads").length>1||matches.filter(x=>x.kind==="contacts").length>1)return {status:"duplicate",name:duplicate.name};
+  const fields={service,...intakeFields},annotationMessage=summary||"Client contact details confirmed from the enquiry screenshot.";
+  const existing=latest.conversations.some(x=>x.contact===duplicate.name&&x.author_name==="AI Prevail Family Law"&&x.message===annotationMessage);
+  const annotationHash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(duplicate.id+"|"+annotationMessage));
+  const annotationId="ai-note-"+Array.from(new Uint8Array(annotationHash),b=>b.toString(16).padStart(2,"0")).join("");
+  let changed=false;
+  await retryConcurrent(async()=>{
+   const writes=[];
+   for(const match of matches){
+    const doc=await getDoc("crmRecords",match.id,"AI intake enrichment");
+    if(!doc||doc.data.kind!==match.kind||doc.data.data.name!==duplicate.name||!sameIdentity(doc.data.data))fail("The contact changed during intake. Try again.");
+    const prior=doc.data.data,patch=Object.fromEntries(Object.entries(fields).filter(([k,v])=>v&&(!String(prior[k]||"").trim()||k==="service"&&["Other","Not specified"].includes(prior[k]))));
+    if(Object.keys(patch).length)writes.push(put("crmRecords",doc.id,{data:patch},{prior:doc,mask:Object.keys(patch).map(k=>"data."+k),timestamps:["updated"]}));
+   }
+   if(!existing&&!await getDoc("crmRecords",annotationId,"AI annotation duplicate check"))writes.push(put("crmRecords",annotationId,{kind:"conversations",data:aiAnnotation({name:duplicate.name,message:annotationMessage,date},u)},{prior:null,timestamps:["created","updated"]}));
+   changed=!!writes.length;
+   writes.push(audit(u,changed?"AI intake enriched":"AI intake checked","Matched client intake details"));return writes;
+  });
+  return {status:changed?"updated":"duplicate",name:duplicate.name};
+ }
+ const notes=summary;
  const assignment=await resolveHandoffAssignee(u,{email:"cliffjandee@prevailfamilylaw.com.au"});
- const lead=clean("leads",{name,email,phone,source:"Referral",service,status:"New enquiry",priority:priority==="Normal"?"Medium":priority,notes,next_followup:date,...assignment});
+ const lead=clean("leads",{name,email,phone,source:String(l.source||"").trim()||"Referral",service:service||"Not specified",...intakeFields,status:"New enquiry",priority:priority==="Normal"?"Medium":priority,notes,next_followup:date,...assignment});
  const task=clean("tasks",{title:"Follow up new enquiry",contact:name,date,priority:priority==="Low"?"Normal":priority,status:"To do",notes,...assignment});
  validateRecord("tasks",task,await config());
  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(email||digits));
  const id="ai-"+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
  let saved;
- try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id})}
+ try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date}})}
  catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const old=await getDoc("crmRecords",id,"lead duplicate check");if(old?.data?.kind==="leads"&&sameIdentity(old.data.data))return {status:"duplicate",name:old.data.data.name};throw err}
  let acknowledgement=false;try{await sendTeamMessage({id:newId(),text:"Automation: New lead created for "+name+". Follow-up assigned to Cliff."},u);acknowledgement=true}catch{}
  return {status:"created",name,id:saved.id,taskId:saved.taskId,acknowledgement}
@@ -297,7 +328,7 @@ export async function request(path,method="GET",p=null){
   if(path==="ai-lead"&&method==="POST")return await createAILead(p,u);
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
-  if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:{id,kind,name,created,type,stage,status,email,phone})}}
+  if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,updated,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:{id,kind,name,created,updated,type,stage,status,email,phone})}}
   if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
    owner(u);let next=cleanSettings(p,await config());
