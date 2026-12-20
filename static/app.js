@@ -107,8 +107,8 @@ const initials=v=>String(v||"?").split(/\s+/).slice(0,2).map(x=>x.charAt(0).toUp
 const cap=v=>v.replaceAll("_"," ").replace(/^./,a=>a.toUpperCase());
 const F=(key,label,type="text",required=false,options=[],extra={})=>({key,label,type,required,options,...extra});
 const definitions={
- leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","select",true,SERVICES),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,LEAD_PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("notes","Enquiry and follow-up notes","textarea")]},
- contacts:{title:"Leads",singular:"Lead",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","phone","email","stage","priority","created","last_activity","notes"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("stage","Stage","select",true,CONTACT_STAGES),F("service","Area of law","select",false,SERVICES),F("tags","Tags (comma-separated)"),F("notes","Private contact notes","textarea")]},
+ leads:{title:"Leads",singular:"Lead",icon:"pipeline",description:"Track enquiries from first contact to consultation and retention.",columns:["name","service","source","status","priority","next_followup"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("source","Lead source","select",true,SOURCES),F("service","Area of law","text",true),F("status","Pipeline stage","select",true,STAGES),F("priority","Priority","select",true,LEAD_PRIORITIES),F("assigned","Assigned to","staff"),F("next_followup","Next follow-up","date"),F("tags","Tags (comma-separated)"),F("legal_timing","When looking to obtain legal advice?"),F("separated","Have you and your partner separated?"),F("enquiry_reason","Reason for enquiry","textarea"),F("preferred_contact","Preferred contact method"),F("intake_details","Other intake details","textarea"),F("notes","Enquiry and follow-up notes","textarea")]},
+ contacts:{title:"Leads",singular:"Lead",icon:"users",description:"Manage prospective clients, retained clients and referral contacts.",columns:["name","phone","email","stage","priority","created","last_activity","notes"],fields:[F("name","Full name","text",true),F("email","Email address","email"),F("phone","Phone number","tel"),F("stage","Stage","select",true,CONTACT_STAGES),F("service","Area of law","text",false),F("tags","Tags (comma-separated)"),F("legal_timing","When looking to obtain legal advice?"),F("separated","Have you and your partner separated?"),F("enquiry_reason","Reason for enquiry","textarea"),F("preferred_contact","Preferred contact method"),F("intake_details","Other intake details","textarea"),F("notes","Private contact notes","textarea")]},
  conversations:{title:"Conversations",singular:"Conversation",icon:"message",description:"Record emails, messages and communication history in one place.",columns:["contact","channel","subject","direction","status","date"],fields:[F("contact","Contact","contact",true),F("channel","Channel","select",true,["Email","SMS","WhatsApp","Other"]),F("direction","Direction","select",true,["Outbound","Inbound"]),F("recipient","Recipient email","email"),F("subject","Subject"),F("message","Message or communication notes","textarea",true),F("date","Date","date"),F("status","Status","select",true,["Logged","Draft","Received"])]},
  calls:{title:"Phone System",singular:"Call log",icon:"phone",description:"Capture call outcomes, notes and scheduled callbacks.",columns:["contact","phone","direction","status","followup_status","date","time","duration","next_followup"],fields:[F("contact","Contact","contact",true),F("phone","Phone number","tel"),F("direction","Direction","select",true,["Outbound","Inbound"]),F("status","Call outcome","select",true,[...CALL_OUTCOMES,"Voicemail"]),F("followup_status","Follow-up decision","select",false,CALL_FOLLOWUP),F("date","Date","date"),F("time","Time","time"),F("duration","Duration (minutes)","number"),F("next_followup","Callback date","date"),F("notes","Call notes","textarea")]},
  intakes:{title:"Intake Forms",singular:"Intake record",icon:"clipboard",description:"Track intake invitations, completions and reviews.",columns:["contact","service","status","sent_date","completed_date"],fields:[F("contact","Contact","contact",true),F("service","Area of law","select",true,SERVICES),F("status","Intake status","select",true,["Not sent","Sent","Completed","Needs review"]),F("sent_date","Date sent","date"),F("completed_date","Date completed","date"),F("notes","Internal notes","textarea")]},
@@ -151,7 +151,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.43");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.44");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -1605,7 +1605,7 @@ async function copyContactEmail(email,control){
 // In-panel edits are staged by record ID, not by display name. Only fields
 // changed by the user are sent to Firebase; drafts survive contact switches.
 const inlineProfileDrafts=new Map(),profileAutoTimers=new Map(),profileCommittedFields=new Map(),profileSaveFailures=new Set();
-const defaultProfileSections=["contact","general","additional"],profileSectionsOpen=new Set(defaultProfileSections);
+const defaultProfileSections=["contact","general","intake-details","additional"],profileSectionsOpen=new Set(defaultProfileSections);
 function profileSection(key,label,icon,content){return '<details class="profile-accordion" data-profile-section="'+key+'" '+(profileSectionsOpen.has(key)?"open":"")+'><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="profile-accordion-chevron">'+ic("down")+'</span></summary><div class="profile-accordion-content">'+content+'</div></details>'}
 document.addEventListener("toggle",e=>{const el=e.target;if(!el?.dataset?.profileSection||!el.isConnected)return;if(el.open)profileSectionsOpen.add(el.dataset.profileSection);else profileSectionsOpen.delete(el.dataset.profileSection)},true);
 const profileFormId=(kind,id)=>"inline-profile-"+kind+"-"+id;
@@ -1708,9 +1708,10 @@ function threadDetails(t){
  const notes=editable?'<div class="profile-inline-notes"><label class="profile-field-label">Private notes</label>'+input("notes","Private notes","textarea")+'</div>':"";
  const activity=contactDirectoryActivity(t.name)[0],lastActivity=info("Last activity","clock","No activity yet","",activity?directoryActivityRelativeMarkup(activity):"");
  const contactContent='<div class="profile-contact-methods">'+contactMethods+'</div>';
- const generalContent='<div class="profile-accordion-fields">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","select",SERVICES,kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div><div class="profile-progress-list">'+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+'</button>')+stage("Consultation","calendar",appt?appointmentMarkup:'<span class="profile-empty-status">Not booked</span>')+'</div>';
+ const generalContent='<div class="profile-accordion-fields">'+info("Area of law","briefcase",p.service||lead?.service,"",input("service","Area of law","text",[],kind==="leads"?"required":""))+info("Lead source","link",lead?.source||p.source,"",leadInput("source","Lead source",SOURCES,true))+'</div><div class="profile-progress-list">'+stage("Intake form","clipboard",'<button type="button" class="profile-intake-link '+(intakeActiveFor(t.name)?"is-active":"")+'" data-action="intake-open" '+attr+' data-id="'+esc(intake?.id||"")+'" title="Open client intake details" aria-label="Open client intake details" aria-expanded="'+String(intakeActiveFor(t.name))+'" aria-controls="thread-intake-pane">'+(intake?pill(intake.status):'<span>Track intake</span>')+'</button>')+stage("Consultation","calendar",appt?appointmentMarkup:'<span class="profile-empty-status">Not booked</span>')+'</div>';
+ const intakeContent='<div class="profile-accordion-fields">'+[["legal_timing","When looking to obtain legal advice?","clock"],["separated","Have you and your partner separated?","users"],["enquiry_reason","Reason for enquiry","note"],["preferred_contact","Preferred contact method","message"],["intake_details","Other intake details","clipboard"]].map(([key,label,icon])=>info(label,icon,p[key]||lead?.[key],"",input(key,label,["enquiry_reason","intake_details"].includes(key)?"textarea":"text"))).join("")+'</div>';
  const additionalContent='<div id="contact-workflow-summary">'+contactWorkflowSummary(t.name,lead)+'</div><div class="profile-accordion-fields">'+lastActivity+'</div>'+notes;
- return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile accordion-profile minimal-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+stickyIdentity+'<div class="profile-body" id="profile-detail-scroll">'+profileSection("contact","Contact","users",contactContent)+profileSection("general","General Info","clipboard",generalContent)+profileSection("work","My Work","tasks",conversationWorkSummary(t))+profileSection("additional","Additional Info","note",additionalContent)+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>'
+ return '<aside class="thread-aside" id="conversation-contact-details"><section class="card contact-card contact-profile improved-contact-profile premium-contact-profile inline-profile accordion-profile minimal-profile"><div class="contact-card-heading"><h2>Contact details</h2>'+edit+'</div>'+profileForm(kind,p)+leadForm+stickyIdentity+'<div class="profile-body" id="profile-detail-scroll">'+profileSection("contact","Contact","users",contactContent)+profileSection("general","General Info","clipboard",generalContent)+profileSection("intake-details","Intake answers","clipboard",intakeContent)+profileSection("work","My Work","tasks",conversationWorkSummary(t))+profileSection("additional","Additional Info","note",additionalContent)+'</div><div class="profile-save-actions">'+profileSaveBar(kind,p)+(leadEditable?profileSaveBar("leads",lead,"Save lead changes"):"")+'</div></section></aside>'
 }
 function editThreadTags(kind,id){
  const r=record(kind,id);if(!r||!["contacts","leads"].includes(kind)||busy)return;
@@ -2036,6 +2037,7 @@ async function submitAILead(){
   const out=await api("ai-lead","POST",{image,consent:true,date,priority,note});
   if(state?.user.id!==uid)return;
   if(out.status==="duplicate"){toast("Existing record found: "+out.name+". No duplicate created.");if(status.isConnected)status.textContent="Existing record found: "+out.name+". No duplicate created.";return}
+  if(out.status==="updated"){toast("Existing lead updated: "+out.name+". AI annotation saved.");if(status.isConnected)status.textContent="Intake details and annotation saved.";if(picture.isConnected)picture.value="";if(consent.isConnected)consent.checked=false;$("#team-picture-preview")?.replaceChildren();if(dialog?.open)dialog.close();try{await refresh()}catch{};return}
   if(out.status!=="created")throw Error("Lead creation could not be confirmed.");
   toast("New lead created: "+out.name+". Follow-up assigned to Cliff.");
   if(status.isConnected)status.textContent="Lead and task saved."+(out.acknowledgement?" Confirmation sent.":" Chat confirmation unavailable.");
@@ -2271,12 +2273,16 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(!state?.user?.id||solicitorPortal||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<30000))return;
+ if(!state?.user?.id||solicitorPortal||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<5000))return;
  const uid=state.user.id,epoch=notificationEpoch;notificationFetching=true;notificationLastPoll=Date.now();
  try{const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;for(const r of result.records||[]){if(r.kind==="contacts")notificationContacts.set(String(r.id),r);else if(r.kind==="leads")notificationLeads.set(String(r.id),r);else if(r.kind==="conversations"&&isIncomingNotification(r))notificationConversations.set(String(r.id),r)}notificationError=false;
- if(page==="contacts"&&!busy&&!overlay.innerHTML&&!directoryColumnDrag&&[...notificationContacts.values(),...notificationLeads.values()].some(r=>!record(r.kind|| (notificationContacts.has(String(r.id))?"contacts":"leads"),r.id))){
-  const next=await api("state");if(state?.user.id!==uid||epoch!==notificationEpoch)return;state=next;syncNotificationState();if(page==="contacts"&&!busy&&!overlay.innerHTML&&!directoryColumnDrag)renderView();
- }}
+ const changed=[...notificationContacts.values(),...notificationLeads.values()].filter(r=>{const prior=record(r.kind,r.id);return !prior||r.updated&&r.updated!==prior.updated});
+ if(changed.length&&!busy&&!overlay.innerHTML&&!directoryColumnDrag&&!teamAIWorking){
+  const next=await api("state");if(state?.user.id!==uid||epoch!==notificationEpoch||busy||overlay.innerHTML)return;state=next;syncNotificationState();
+  if(page==="contacts"||page==="leads"||page==="pipeline"||page==="tasks"||page==="my-work")renderView();
+  if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.name===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&inlineProfileDrafts.size===0){paintSavedConversation(selectedThread);refreshInlineProfile()}}
+ }
+ }
  catch{if(epoch===notificationEpoch)notificationError=true}
  finally{if(epoch===notificationEpoch){notificationFetching=false;updateNotificationUI()}}
 }
@@ -2330,7 +2336,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.43");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.44");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -2882,7 +2888,7 @@ window.addEventListener("resize",positionFloatingDialer,{passive:true});
 window.addEventListener("scroll",positionFloatingDialer,{passive:true});
 window.setInterval?.(refreshDirectoryActivityLabels,30000);
 window.setInterval?.(()=>{if(state&&page==="my-work"&&document.visibilityState==="visible"&&!notificationOpen)void refreshWork()},60000);
-window.setInterval?.(()=>void pollNotifications(),30000);
+window.setInterval?.(()=>void pollNotifications(),5000);
 window.setInterval?.(()=>{if(document.visibilityState==="visible"&&page==="automation-chat")void refreshTeamMessages()},5000);
 window.addEventListener("focus",()=>void pollNotifications());
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void pollNotifications()});
