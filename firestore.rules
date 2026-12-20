@@ -45,34 +45,7 @@ service cloud.firestore {
     }
     match /teamMessages/{id} {
       allow read: if teamChatMember();
-      allow create: if teamChatMember() && id.matches('^[A-Za-z0-9_-]{1,128}
-      allow read: if member();
-      allow create, update: if member() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        request.resource.data.keys().hasOnly(['slots','updated']) &&
-        request.resource.data.slots is map && request.resource.data.slots.size() <= 100 &&
-        request.resource.data.updated == request.time;
-      allow delete: if false;
-    }
-    match /crmSettings/firm {
-      allow read: if member();
-      allow create, update: if owner();
-      allow delete: if false;
-    }
-    match /crmAudit/{id} {
-      allow read: if owner();
-      allow create: if member() &&
-        request.resource.data.keys().hasOnly(['actor','actorUid','action','detail','created']) &&
-        request.resource.data.actorUid == request.auth.uid &&
-        request.resource.data.actor == request.auth.token.email &&
-        request.resource.data.action is string && request.resource.data.action.size() <= 100 &&
-        request.resource.data.detail is string && request.resource.data.detail.size() <= 500 &&
-        request.resource.data.created == request.time;
-      allow update, delete: if false;
-    }
-    match /{document=**} { allow read, write: if false; }
-  }
-}
-) &&
+      allow create: if teamChatMember() && id.matches('^[A-Za-z0-9_-]{1,128}$') &&
         request.resource.data.keys().hasOnly(['senderUid','senderEmail','text','created']) &&
         request.resource.data.keys().hasAll(['senderUid','senderEmail','text','created']) &&
         request.resource.data.senderUid == request.auth.uid &&
@@ -80,6 +53,19 @@ service cloud.firestore {
         request.resource.data.text is string && request.resource.data.text.size() > 0 &&
         request.resource.data.text.size() <= 4000 && request.resource.data.created == request.time;
       allow update, delete: if false;
+    }
+    // Private presence and monotonic receipt watermarks, one document per participant.
+    match /teamPresence/{who} {
+      allow read: if teamChatMember();
+      allow create, update: if teamChatMember() &&
+        ((who == 'cliff' && request.auth.token.email == 'cliffjandee@prevailfamilylaw.com.au') ||
+         (who == 'melissa' && request.auth.token.email == 'melissa@prevailfamilylaw.com.au')) &&
+        request.resource.data.keys().hasOnly(['typing','updated','deliveredThrough','seenThrough']) &&
+        request.resource.data.keys().hasAll(['typing','updated','deliveredThrough','seenThrough']) &&
+        request.resource.data.typing is bool && request.resource.data.updated == request.time &&
+        request.resource.data.deliveredThrough is string && request.resource.data.deliveredThrough.size() <= 40 &&
+        request.resource.data.seenThrough is string && request.resource.data.seenThrough.size() <= 40;
+      allow delete: if false;
     }
     match /calendarDays/{date} {
       allow read: if member();

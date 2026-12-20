@@ -246,6 +246,20 @@ async function teamMessages(u){
  const rows=await listDocs("teamMessages",{maximum:100,orderBy:"created desc",stage:"private team chat"});
  return {messages:rows.map(r=>({id:r.id,senderUid:r.data.senderUid,senderEmail:r.data.senderEmail,text:r.data.text,created:r.data.created})).reverse()}
 }
+const receiptTime=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(v)&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():"";
+async function teamPresence(p,u){
+ teamChatAccess(u);
+ const mine=u.email.toLowerCase()==="cliffjandee@prevailfamilylaw.com.au"?"cliff":"melissa",peer=mine==="cliff"?"melissa":"cliff";
+ const delivered=receiptTime(p?.deliveredThrough),seen=receiptTime(p?.seenThrough);
+ await retryConcurrent(async()=>{
+  const old=await getDoc("teamPresence",mine,"private presence");
+  const deliveredThrough=[receiptTime(old?.data?.deliveredThrough),delivered,seen].sort().at(-1);
+  const seenThrough=[receiptTime(old?.data?.seenThrough),seen].sort().at(-1);
+  return [put("teamPresence",mine,{typing:p?.typing===true,deliveredThrough,seenThrough},{prior:old||null,timestamps:["updated"]})];
+ });
+ const other=await getDoc("teamPresence",peer,"private presence");
+ return {peer:other?.data||null};
+}
 async function sendTeamMessage(p,u){
  teamChatAccess(u);
  const id=p?.id,text=typeof p?.text==="string"?p.text.trim():"";
@@ -327,6 +341,7 @@ export async function request(path,method="GET",p=null){
   if(path==="team-directory")return await teamDirectory();
   const u=await current();
   if(path==="ai-lead"&&method==="POST")return await createAILead(p,u);
+  if(path==="team-presence"&&method==="POST")return await teamPresence(p,u);
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
   if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,updated,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:{id,kind,name,created,updated,type,stage,status,email,phone})}}
