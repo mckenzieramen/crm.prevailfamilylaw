@@ -3,7 +3,7 @@
 import {SCHEMA,CFG} from "./schema.js?v=5.6.20";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.20";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials} from "./firebase-rest.js";
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage} from "./firebase-rest.js?v=5.6.43";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
@@ -136,7 +136,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   p={...p,stage,type:stageType(stage),status:p.status||"Open"};
  }
 
- p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=newId();
+ p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=handoffOptions?.recordId||newId();
  const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
  const taskId=followup?newId():null;
  let linkedContact=null;
@@ -255,6 +255,35 @@ async function sendTeamMessage(p,u){
  catch(error){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(error.code))throw error;const saved=await getDoc("teamMessages",id,"private team chat");if(saved?.data.senderUid===u.id&&saved.data.text===text)return {message:{id,...saved.data}};throw error}
  return {message:{id,senderUid:u.id,senderEmail:u.email,text,created:result.commitTime||result.writeResults?.[0]?.updateTime||""}}
 }
+async function createAILead(p,u){
+ teamChatAccess(u);
+ if(!["Owner","Solicitor"].includes(u.role))fail("Solicitor or owner access required.");
+ if(p?.consent!==true)fail("Authorised AI processing must be confirmed.");
+ const result=await extractLeadImage({image:p.image,consent:true});
+ const l=result?.lead||{},name=String(l.name||"").trim(),email=String(l.email||"").trim().toLowerCase(),phone=String(l.phone||"").trim();
+ const normPhone=v=>String(v||"").replace(/\D/g,"").replace(/^61(?=[2-478])/,"0"),digits=normPhone(phone);
+ if(!name||(!email&&!phone)||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone&&(digits.length<6||digits.length>16))fail("AI could not identify valid contact details. No lead created.");
+ const latest=await state();if(latest.user.id!==u.id)fail("Session changed. Please sign in again.");
+ const sameIdentity=x=>(email&&String(x.email||"").trim().toLowerCase()===email)||(digits&&normPhone(x.phone)===digits);
+ const duplicate=[...latest.leads,...latest.contacts].find(x=>sameIdentity(x)||String(x.name||"").trim().toLowerCase()===name.toLowerCase());
+ if(duplicate)return {status:"duplicate",name:duplicate.name};
+ const services=["Divorce & separation","Parenting & children","Property settlement","Spousal maintenance","Family violence","Litigation","Family law advice","Other"];
+ const service=services.find(x=>x.toLowerCase()===String(l.service||"").toLowerCase())||"Other";
+ const priority=["Low","Normal","High","Urgent"].includes(p.priority)?p.priority:"Normal";
+ const date=String(p.date||"");
+ const notes=[l.reason?"Enquiry reason: "+l.reason:"",l.preferred_contact?"Preferred contact: "+l.preferred_contact:"",p.note?"Solicitor note: "+String(p.note).slice(0,2000):""].filter(Boolean).join("\n");
+ const assignment=await resolveHandoffAssignee(u,{email:"cliffjandee@prevailfamilylaw.com.au"});
+ const lead=clean("leads",{name,email,phone,source:"Referral",service,status:"New enquiry",priority:priority==="Normal"?"Medium":priority,notes,next_followup:date,...assignment});
+ const task=clean("tasks",{title:"Follow up new enquiry",contact:name,date,priority:priority==="Low"?"Normal":priority,status:"To do",notes,...assignment});
+ validateRecord("tasks",task,await config());
+ const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(email||digits));
+ const id="ai-"+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+ let saved;
+ try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id})}
+ catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const old=await getDoc("crmRecords",id,"lead duplicate check");if(old?.data?.kind==="leads"&&sameIdentity(old.data.data))return {status:"duplicate",name:old.data.data.name};throw err}
+ let acknowledgement=false;try{await sendTeamMessage({id:newId(),text:"Automation: New lead created for "+name+". Follow-up assigned to Cliff."},u);acknowledgement=true}catch{}
+ return {status:"created",name,id:saved.id,taskId:saved.taskId,acknowledgement}
+}
 export async function request(path,method="GET",p=null){
  try{
   if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase",hasSession:hasSession()};
@@ -265,6 +294,7 @@ export async function request(path,method="GET",p=null){
   if(path==="owner-state")return await ownerState();
   if(path==="team-directory")return await teamDirectory();
   const u=await current();
+  if(path==="ai-lead"&&method==="POST")return await createAILead(p,u);
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
   if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:{id,kind,name,created,type,stage,status,email,phone})}}
