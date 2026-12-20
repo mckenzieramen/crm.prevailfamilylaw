@@ -39,6 +39,7 @@ export const SCHEMA={
       "Prospective client",
       "Client",
       "Referral partner",
+      "Not Proceeding",
       "Other"
     ],
     "service": "text",
