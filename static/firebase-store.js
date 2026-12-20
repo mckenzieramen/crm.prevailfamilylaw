@@ -344,7 +344,7 @@ export async function request(path,method="GET",p=null){
   if(path==="team-presence"&&method==="POST")return await teamPresence(p,u);
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
-  if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,updated,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:{id,kind,name,created,updated,type,stage,status,email,phone})}}
+  if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads","tasks"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,updated,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:kind==="tasks"?{id,kind,contact,created,updated,status}:{id,kind,name,created,updated,type,stage,status,email,phone})}}
   if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
    owner(u);let next=cleanSettings(p,await config());

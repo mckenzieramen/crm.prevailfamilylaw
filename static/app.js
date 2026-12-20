@@ -120,7 +120,7 @@ const definitions={
 const groups=[["",["dashboard","my-work","contacts","conversations","automation-chat","appointments","tasks","call-history","reports","team","integrations","settings"]]];
 const other={"automation-chat":{title:"Team Chat",icon:"integrations"},"solicitor-overview":{title:"Overview",icon:"home"},"solicitor-desk":{title:"New assignment",icon:"plus"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"integrations"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
-let selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
+let focusedConversationTask="",selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
@@ -151,7 +151,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.50");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.51");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -341,12 +341,13 @@ function detail(kind,id){
   body+='<div class="profile-actions"><h3>Communication & activity history</h3>'+ (related.length?related.map(x=>'<button class="record-row" data-action="detail" data-kind="'+x.kind+'" data-id="'+esc(x.r.id)+'">'+ic(definitions[x.kind].icon)+'<div class="record-main"><strong>'+esc(x.label)+'</strong><small>'+esc(fmtDate(x.date))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No linked activity","Calls and other linked records will appear here."))+'</div>';
  }
  if(kind==="intakes"&&state.settings.intake_url)body+='<div class="profile-actions"><a class="btn" href="'+esc(state.settings.intake_url)+'" target="_blank" rel="noopener noreferrer">'+ic("external")+'Open intake form</a></div>';
+ if(kind==="tasks"&&r.contact&&canNavigate("conversations"))body+='<div class="profile-actions">'+taskContactLink(r,true)+'</div>';
  if((kind==="leads"||kind==="tasks")&&r.assigned_by)body+='<div class="assigned-origin">'+ic("users")+'<span>Assigned by <strong>'+esc(r.assigned_by)+'</strong></span></div>';
  const locked=kind==="conversations"&&r.status==="Sent";
  openOverlay(name,def.singular,body,(state.user.role==="Owner"?button("Delete","delete","trash","danger",'data-kind="'+kind+'" data-id="'+esc(id)+'"'):"")+button("Close","close")+(locked?"":button("Edit record","edit","edit","primary",'data-kind="'+kind+'" data-id="'+esc(id)+'"')));
 }
 function displayPlain(k,v){if(v===undefined||v===null||v==="")return "—";if(k==="amount"||k==="fee")return money(v);if(k==="duration")return v+" min";if(k==="time")return fmtTime(v);if(k==="date"||k.endsWith("_date")||k==="next_followup")return fmtDate(v);return String(v)}
-function cell(kind,k,r){let v=r[k];if(["status","priority","type","followup_status"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");if(kind==="calls"&&k==="duration")return esc(timelineCallDuration(r));return esc(displayPlain(k,v))}
+function cell(kind,k,r){let v=r[k];if(kind==="tasks"&&k==="contact"&&v)return taskContactLink(r,true);if(["status","priority","type","followup_status"].includes(k))return pill(v);if(["name","contact","title"].includes(k)){let task=kind==="tasks"&&k==="title";return '<div class="name-cell">'+(task?'<button class="task-check '+(doneTask(r)?"done":"")+'" data-action="toggle-task" data-id="'+esc(r.id)+'" title="Toggle completion">'+(doneTask(r)?ic("check"):"")+'</button>':avatar(v))+esc(v||"—")+'</div>'} if(k==="email"||k==="phone")return esc(v||"—");if(kind==="calls"&&k==="duration")return esc(timelineCallDuration(r));return esc(displayPlain(k,v))}
 const labels={name:"Name",title:"Title",contact:"Contact",service:"Area of law",next_followup:"Next follow-up",followup_status:"Follow-up decision",date:"Date",sent_date:"Sent date",completed_date:"Completed date",fee:"Fee (AUD)",duration:"Duration",reference:"Reference"};
 function currentFilter(kind){return filters[kind]??{query:"",status:"",quick:kind==="contacts"?"New Lead":"All"}}
 function filtered(kind){let f=currentFilter(kind),q=f.query.toLowerCase().trim();if(kind==="contacts")return directoryRows().filter(r=>{const stage=contactStage(r);return (!f.status||stageDisplay(stage)===stageDisplay(f.status))&&matchesLeadTab(stage,f.quick)&&(!q||stage.toLowerCase().includes(q)||stageDisplay(stage).toLowerCase().includes(q)||contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q)))});return d(kind).filter(r=>(!f.status||r.status===f.status||r.type===f.status||r.direction===f.status)&&(!f.quick||f.quick==="All"||f.quick==="Mine"&&assignedToMe(r)||f.quick==="Due today"&&!doneTask(r)&&r.date===today()||f.quick==="Overdue"&&!doneTask(r)&&r.date<today()||f.quick==="Completed"&&doneTask(r)||f.quick===r.type||f.quick===r.status||f.quick===r.direction||kind==="calls"&&f.quick==="Voicemail"&&["Left voicemail","Voicemail full"].includes(r.status))&&(!q||kind==="contacts"&&contactTypeLabel(r.type).toLowerCase().includes(q)||Object.entries(r).some(([k,v])=>k!=="id"&&String(v).toLowerCase().includes(q))))}
@@ -982,6 +983,10 @@ function table(kind){
 function pageHeader(title,desc,actions="",eyebrow=""){return '<div class="page-head"><div>'+(eyebrow?'<div class="eyebrow">'+esc(eyebrow)+'</div>':"")+'<h1>'+esc(title)+'</h1><p>'+esc(desc)+'</p></div><div class="btn-group">'+actions+'</div></div>'}
 function card(title,subtitle,body,action=""){return '<section class="card"><div class="card-header"><div><h2>'+esc(title)+'</h2>'+(subtitle?'<p>'+esc(subtitle)+'</p>':"")+'</div>'+action+'</div><div class="card-body">'+body+'</div></section>'}
 function metric(title,val,sub,icon,green=false){return '<div class="card metric"><div class="metric-top"><span>'+esc(title)+'</span><span class="metric-icon '+(green?"green":"")+'">'+ic(icon)+'</span></div><div class="metric-value">'+esc(val)+'</div><div class="metric-foot">'+esc(sub)+'</div></div>'}
+function taskProgressData(tasks){const total=tasks.length,completed=tasks.filter(doneTask).length;return {total,completed,remaining:total-completed,percent:total?Math.round(completed/total*100):0}}
+function taskProgressBar(tasks){const p=taskProgressData(tasks);return '<div class="task-progress-track '+(p.total?"":"is-empty")+'" role="progressbar" aria-label="Task completion" aria-valuenow="'+p.percent+'" aria-valuemin="0" aria-valuemax="100" aria-valuetext="'+esc(p.completed+" of "+p.total+" tasks completed")+'"><div class="task-progress-fill" data-task-progress="'+p.percent+'" style="width:'+p.percent+'%"></div></div>'}
+function taskProgressMetric(tasks){const p=taskProgressData(tasks);return '<div class="card metric task-progress-metric"><div class="metric-top"><span>Open tasks</span><span class="metric-icon '+(p.remaining===0&&p.total?"green":"")+'">'+ic("tasks")+'</span></div><div class="task-progress-number"><strong class="metric-value">'+p.remaining+'</strong><span class="task-progress-percentage">'+p.percent+'%</span></div>'+taskProgressBar(tasks)+'<div class="metric-foot">'+p.completed+' of '+p.total+' completed</div></div>'}
+function animateTaskProgress(previous){const el=$("[data-task-progress]");if(!el||previous==null||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches||!el.animate)return;const next=Number(el.dataset.taskProgress);if(next!==previous)el.animate([{width:previous+"%"},{width:next+"%"}],{duration:450,easing:"ease-out"})}
 const metricGrid=items=>'<div class="metric-grid">'+items.join("")+'</div>';
 function bars(rows,color="#a89063"){let max=Math.max(1,...rows.map(r=>r[1]));return '<div class="funnel">'+rows.map(([label,n],i)=>'<div class="funnel-row"><span>'+esc(label)+'</span><div class="track"><i style="width:'+n/max*100+'%;background:'+color+'"></i></div><b>'+esc(n)+'</b></div>').join("")+'</div>'}
 function rowList(kind,rows,primary,secondary,badgeKey){return rows.length?'<div class="record-list">'+rows.map(r=>'<button class="record-row" data-action="detail" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'+avatar(r.name||r.contact||r.title)+'<div class="record-main"><strong>'+esc(primary(r))+'</strong><small>'+esc(secondary(r))+'</small></div>'+(badgeKey?pill(r[badgeKey]):ic("chevron"))+'</button>').join("")+'</div>':empty("Nothing scheduled","New records will appear here.")}
@@ -1037,7 +1042,7 @@ function genericPage(kind){
  let metrics="";
  if(kind==="payments"){metrics=metricGrid([metric("Total received",money(d(kind).filter(p=>p.status==="Paid").reduce((s,p)=>s+Number(p.amount),0)),"Recorded paid transactions","money",true),metric("Pending fees",money(d(kind).filter(p=>p.status==="Pending").reduce((s,p)=>s+Number(p.amount),0)),"Outstanding consultation fees","clock"),metric("Paid records",d(kind).filter(p=>p.status==="Paid").length,"All recorded payment dates","check",true),metric("Consultation fee",money(state.settings.consultation_fee),state.settings.consultation_duration+" minute consultation","calendar")]);}
  if(kind==="calls")metrics=metricGrid([metric("Total calls",d(kind).length,"Manually logged calls","phone"),metric("Answered",d(kind).filter(x=>x.status==="Answered").length,"Successful connections","check",true),metric("Voicemail",d(kind).filter(x=>["Voicemail","Left voicemail","Voicemail full"].includes(x.status)).length,"Voicemail messages","inbox"),metric("Callbacks due",d(kind).filter(x=>x.next_followup&&x.next_followup<=today()).length,"Today or overdue","clock")]);
- if(kind==="tasks")metrics=metricGrid([metric("Open tasks",d(kind).filter(t=>!doneTask(t)).length,"Awaiting action","tasks"),metric("Due today",d(kind).filter(t=>t.date===today()&&!doneTask(t)).length,"Due on Sydney date","calendar"),metric("Overdue",d(kind).filter(t=>t.date<today()&&!doneTask(t)).length,"Requires attention","clock"),metric("Completed",d(kind).filter(doneTask).length,"All completed tasks","check",true)]);
+ if(kind==="tasks")metrics=metricGrid([taskProgressMetric(d(kind)),metric("Due today",d(kind).filter(t=>t.date===today()&&!doneTask(t)).length,"Due on Sydney date","calendar"),metric("Overdue",d(kind).filter(t=>t.date<today()&&!doneTask(t)).length,"Requires attention","clock"),metric("Completed",d(kind).filter(doneTask).length,"All completed tasks","check",true)]);
  let tabs=kind==="contacts"?quickTabs(kind,contactStageTabs()):kind==="tasks"?quickTabs(kind,[["All","All",d(kind).length],["My tasks","Mine",d(kind).filter(assignedToMe).length],["Due today","Due today",d(kind).filter(t=>!doneTask(t)&&t.date===today()).length],["Overdue","Overdue",d(kind).filter(t=>!doneTask(t)&&t.date<today()).length],["Completed","Completed",d(kind).filter(doneTask).length]]):"";
  return pageHeader(def.title,(kind==="contacts"?directoryRows().length+" total records":def.description),extras+button("Add "+def.singular.toLowerCase(),"new","plus","primary",'data-kind="'+(kind==="contacts"?"leads":kind)+'"'))+tabs+metrics+'<div class="card table-card">'+toolbar(kind)+'<div id="results">'+table(kind)+'</div></div>'
 }
@@ -1142,20 +1147,61 @@ function inboxStatusRail(threads){
  const toggle='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/></svg>';
  return '<nav class="inbox-stage-rail '+(inboxRailCollapsed?'is-collapsed':'is-expanded')+'" aria-label="Conversation stages"><button type="button" class="inbox-stage-toggle" data-action="inbox-rail-toggle" title="'+(inboxRailCollapsed?'Expand':'Collapse')+' stage navigation" aria-label="'+(inboxRailCollapsed?'Expand':'Collapse')+' stage navigation" aria-expanded="'+!inboxRailCollapsed+'">'+toggle+'</button>'+items.map(([v,icon])=>{const count=counts.get(v)||0,active=v===inboxStatus;return '<button type="button" class="inbox-stage-button '+stageTone(v)+(active?' is-active':'')+'" data-action="inbox-status" data-status="'+esc(v)+'" aria-pressed="'+active+'" aria-label="'+esc(v+' · '+count)+'" title="'+esc(v+' · '+count)+'">'+ic(icon)+'<span class="inbox-stage-label">'+esc(v)+'</span><span class="inbox-stage-count">'+count+'</span></button>'}).join("")+'</nav>'
 }
+function taskContactLink(t,withAvatar=false){
+ const name=String(t.contact||"").trim();if(!name)return "—";
+ if(!canNavigate("conversations"))return '<span class="name-cell">'+(withAvatar?avatar(name):"")+esc(name)+'</span>';
+ return '<button type="button" class="name-cell task-contact-link" data-action="task-open-conversation" data-id="'+esc(t.id)+'" title="Open conversation and task" aria-label="Open '+esc(name)+' conversation and task">'+(withAvatar?avatar(name):ic("message"))+'<span>'+esc(name)+'</span>'+ic("chevron")+'</button>';
+}
+function taskNoticeKey(t){return "task-assigned:"+t.id+":"+(t.created||"")}
+function taskIsNew(t){return !doneTask(t)&&!notificationRead.has(taskNoticeKey(t))}
+function contactTaskBadge(name){const tasks=matching("tasks",name).filter(t=>!doneTask(t));if(!tasks.length)return "";const fresh=tasks.some(taskIsNew);return '<span class="thread-task-indicator '+(fresh?"is-new":"")+'" title="'+esc(tasks.length+" pending task"+(tasks.length===1?"":"s")+(fresh?" · New":""))+'"><i></i>'+esc(fresh?"New task"+(tasks.length>1?"s · "+tasks.length:""):tasks.length+" task"+(tasks.length===1?"":"s"))+'</span>'}
+function markTaskNotificationsRead(name){
+ let changed=false;for(const t of matching("tasks",name))if(taskIsNew(t)){notificationRead.add(taskNoticeKey(t));changed=true}
+ if(changed){saveNotificationReads();updateNotificationUI()}
+}
+function conversationTaskMarkup(name){
+ const all=matching("tasks",name),selected=all.find(t=>t.id===focusedConversationTask),open=sortTasks(all.filter(t=>!doneTask(t))),items=selected?[selected,...open.filter(t=>t.id!==selected.id)]:open;
+ if(!items.length)return "";
+ return '<section class="thread-tasks-panel" aria-label="Related tasks"><header><div>'+ic("tasks")+'<strong>Related tasks</strong><span class="thread-task-count">'+open.length+' pending</span></div>'+button("Add task","related","plus","small",'data-kind="tasks" data-name="'+esc(name)+'"')+'</header><div class="thread-task-list">'+items.map(t=>'<article class="thread-task-card '+(t.id===focusedConversationTask?"is-focused ":"")+(doneTask(t)?"is-completed":"")+'" data-conversation-task-id="'+esc(t.id)+'" tabindex="-1"><div class="thread-task-card-heading"><strong>'+esc(t.title||"Task")+'</strong><div>'+pill(t.priority)+pill(t.status)+'</div></div><div class="thread-task-card-meta">'+ic("calendar")+'<span>'+esc(t.date?fmtDate(t.date):"No due date")+'</span>'+ic("users")+'<span>'+esc(t.assigned||"Unassigned")+'</span>'+(t.assigned_by?'<span>Assigned by '+esc(t.assigned_by)+'</span>':"")+'</div>'+(t.notes?'<div class="thread-task-instructions">'+esc(t.notes)+'</div>':"")+'<div class="thread-task-card-actions">'+button("Details","detail","eye","small",'data-kind="tasks" data-id="'+esc(t.id)+'"')+(state.user.role==="Owner"||assignedToMe(t)?button(doneTask(t)?"Reopen":"Complete","conversation-task-state",doneTask(t)?"refresh":"check","small "+(doneTask(t)?"":"primary"),'data-id="'+esc(t.id)+'" data-status="'+(doneTask(t)?"To do":"Completed")+'"'):"")+'</div></article>').join("")+'</div></section>'
+}
+function refreshConversationTasks(){
+ if(page!=="conversations"||!selectedThread)return;
+ const panel=$("#thread-related-tasks");if(panel){const prev=panel.querySelector(".thread-task-list")?.scrollTop||0;panel.innerHTML=conversationTaskMarkup(selectedThread);const list=panel.querySelector(".thread-task-list");if(list)list.scrollTop=prev}
+ refreshThreadInbox();
+ const t={name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))};
+ const history=$("#thread-history-content"),scroll=$("#thread-scroll");if(history){const previous=scroll?.scrollTop||0,near=scroll&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;history.innerHTML=threadTimeline(t);history.dataset.empty=String(timelineItems(t).length===0);history.hidden=timelineItems(t).length===0&&contactBrowserDrafts(t.name).length>0;if(scroll)scroll.scrollTop=near?scroll.scrollHeight:previous}
+ if(!document.activeElement?.closest(".thread-aside")&&inlineProfileDrafts.size===0)refreshInlineProfile();
+}
+function openTaskConversation(id){
+ const t=record("tasks",id);if(!t||!t.contact){toast("This task has no linked contact.",true);return}
+ const all=directoryRows().filter(r=>r.name===t.contact);if(all.length>1){toast("More than one contact has this name. Resolve the duplicate contacts before opening this task.",true);return}
+ if(!canNavigate("conversations")){detail("tasks",id);return}
+ if(page==="conversations"&&selectedThread===t.contact&&!intakeActiveFor(t.contact)&&!overlay.innerHTML){focusedConversationTask=id;markTaskNotificationsRead(t.contact);refreshConversationTasks();const el=[...$("[data-conversation-task-id]")].find(x=>x.dataset.conversationTaskId===id);el?.focus({preventScroll:true});el?.scrollIntoView({block:"nearest"});return}
+ navigate("conversations",{name:t.contact,taskId:id});
+}
+async function changeConversationTask(id,status,el){
+ const task=record("tasks",id);if(!task||!(state.user.role==="Owner"||assignedToMe(task))||busy)return;
+ if(!["To do","Completed","In progress"].includes(status))return;
+ const previous=$("#view [data-task-progress]")?Number($("#view [data-task-progress]").dataset.taskProgress):null;busy=true;if(el)el.disabled=true;
+ try{const result=await api("records/tasks/"+id,"PUT",{status});if(!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();if(page==="conversations"){focusedConversationTask=id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated")}
+ catch(err){toast(err.message,true)}
+ finally{busy=false;if(el?.isConnected)el.disabled=false}
+}
 function threadPeople(){
- const contacts=groupedByContact(d("contacts"),r=>r.name),leads=groupedByContact(d("leads"),r=>r.name),messagesBy=groupedByContact(d("conversations"),r=>r.contact),callsBy=groupedByContact(d("calls"),callContactName),draftsBy=groupedByContact(allBrowserDrafts(),r=>String(r.contact||"").trim()),tasksBy=threadChannel==="Follow-up"?groupedByContact(d("tasks"),r=>r.contact):new Map();
- const names=new Set([...contacts.keys(),...leads.keys(),...messagesBy.keys(),...callsBy.keys(),...draftsBy.keys()]),query=threadQuery.toLowerCase(),result=[];
+ const contacts=groupedByContact(d("contacts"),r=>r.name),leads=groupedByContact(d("leads"),r=>r.name),messagesBy=groupedByContact(d("conversations"),r=>r.contact),callsBy=groupedByContact(d("calls"),callContactName),draftsBy=groupedByContact(allBrowserDrafts(),r=>String(r.contact||"").trim()),tasksBy=groupedByContact(d("tasks"),r=>r.contact);
+ const names=new Set([...contacts.keys(),...leads.keys(),...messagesBy.keys(),...callsBy.keys(),...draftsBy.keys(),...tasksBy.keys()]),query=threadQuery.toLowerCase(),result=[];
  for(const name of names){
   const messages=sortRecent(messagesBy.get(name)||[]),calls=sortRecent(callsBy.get(name)||[]),drafts=draftsBy.get(name)||[],lead=leads.get(name)?.[0],existing=contacts.get(name)?.[0]||lead;
   const p=existing||{name,phone:calls.find(c=>c.phone)?.phone||drafts.find(c=>c.phone)?.phone||"",email:messages.find(r=>r.channel==="Email"&&r.direction==="Outbound"&&r.recipient)?.recipient||""};
-  if(query&&![name,p.email,p.phone,p.tags,lead?.tags,...messages.map(r=>r.message),...calls.map(r=>r.notes)].some(v=>String(v||"").toLowerCase().includes(query)))continue;
+  if(query&&![name,p.email,p.phone,p.tags,lead?.tags,...messages.map(r=>r.message),...calls.map(r=>r.notes),...(tasksBy.get(name)||[]).map(r=>r.title)].some(v=>String(v||"").toLowerCase().includes(query)))continue;
   if(threadChannel!=="All"&&!(threadChannel==="Follow-up"&&(lead?.next_followup||calls.some(c=>c.next_followup)||drafts.some(c=>c.followup_status==="Need follow-up")||(tasksBy.get(name)||[]).some(x=>!doneTask(x)))||threadChannel==="Calls"&&(calls.length||drafts.length)||messages.some(r=>r.channel===threadChannel)))continue;
-  const last=messages[0]&&calls[0]?(chron(messages[0]).localeCompare(chron(calls[0]))>=0?messages[0]:calls[0]):messages[0]||calls[0];
-  result.push({name,p,contact:contacts.get(name)?.[0],messages,calls,last,lead,drafts})
+  const tasks=tasksBy.get(name)||[],last=messages[0]&&calls[0]?(chron(messages[0]).localeCompare(chron(calls[0]))>=0?messages[0]:calls[0]):messages[0]||calls[0];
+  result.push({name,p,contact:contacts.get(name)?.[0],messages,calls,last,lead,drafts,tasks})
  }
  return result.sort((a,b)=>{
   // No-history contacts always go after actual activity; "T00:00" previously sorted ahead of dates.
   if(threadSort==="Newest"&&Boolean(a.drafts.length)!==Boolean(b.drafts.length))return Number(Boolean(b.drafts.length))-Number(Boolean(a.drafts.length));
+  const aNew=a.tasks.some(taskIsNew),bNew=b.tasks.some(taskIsNew);if(threadSort==="Newest"&&aNew!==bNew)return Number(bNew)-Number(aNew);
   const aHas=!!a.last,bHas=!!b.last;if(aHas!==bHas)return Number(bHas)-Number(aHas);
   const order=(b.last?chron(b.last):"").localeCompare(a.last?chron(a.last):"");
   return (threadSort==="Oldest"?-order:order)||a.name.localeCompare(b.name)
@@ -1177,7 +1223,7 @@ function syncInboxChip(el,value,label,color,colors,fallback){
  const text=$(".inbox-chip-value",el);if(text)text.textContent=value||fallback;
  el.setAttribute("title",label+": "+(value||"Not set"));el.setAttribute("aria-label",label+": "+(value||"Not set"))
 }
-function threadRow(t){let preview=t.drafts?.length?(t.drafts.some(x=>x===activeBrowserDraft)?"Call in progress · Draft":"Call outcome pending"):t.last?.message||t.last?.notes||(t.last?.status?"Call · "+t.last.status:"No communications yet");return '<button class="thread-row '+(selectedThread===t.name?"selected":"")+'" data-action="select-thread" data-name="'+esc(t.name)+'">'+avatar(t.name)+'<div class="thread-text"><strong>'+esc(t.name)+'</strong><small>'+esc(preview)+'</small></div><div class="thread-time"><span>'+esc(t.last?stamp(t.last):"")+'</span>'+(t.last?ic(t.last.channel?"message":"phone"):"")+'</div>'+inboxRowBadges(t)+'</button>'}
+function threadRow(t){let preview=t.drafts?.length?(t.drafts.some(x=>x===activeBrowserDraft)?"Call in progress · Draft":"Call outcome pending"):t.last?.message||t.last?.notes||(t.last?.status?"Call · "+t.last.status:(t.tasks||[]).find(x=>!doneTask(x))?.title||"No communications yet");return '<button class="thread-row '+(selectedThread===t.name?"selected":"")+'" data-action="select-thread" data-name="'+esc(t.name)+'">'+avatar(t.name)+'<div class="thread-text"><strong>'+'<span class="thread-name-label">'+esc(t.name)+'</span>'+contactTaskBadge(t.name)+'</strong><small>'+esc(preview)+'</small></div><div class="thread-time"><span>'+esc(t.last?stamp(t.last):"")+'</span>'+(t.last?ic(t.last.channel?"message":"phone"):"")+'</div>'+inboxRowBadges(t)+'</button>'}
 function threadList(threads=threadPeople()){
  return threads.length?threads.map(threadRow).join(""):empty("No conversations found","Add a contact or start a conversation.")
 }
@@ -1317,6 +1363,7 @@ function formatAIAnnotation(r){
 }
 function timelineCard(t,entry){
  const {r,kind,activity}=entry;
+ if(kind==="tasks"&&activity){return '<div class="timeline-system"><button type="button" class="timeline-system-event" data-action="task-open-conversation" data-id="'+esc(r.id)+'">'+ic("tasks")+'<span>'+esc(r.title||"Task")+' · '+esc(r.status)+'</span>'+ic("chevron")+'</button></div>'}
  if(activity){
   return '<div class="timeline-system"><button type="button" class="timeline-system-event" data-action="detail" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'+ic(activity.icon)+'<span>'+esc(activity.title)+(activity.sub?' · '+esc(activity.sub):"")+'</span>'+(timelineTime(entry)?'<time>'+esc(timelineTime(entry))+'</time>':"")+'</button></div>'
  }
@@ -1553,7 +1600,7 @@ function threadPanel(t){
  if(!t)return '<section class="card thread-panel unified-thread thread-empty">'+threadHeader(null)+'<div class="thread-empty-main">'+empty("Select a conversation","Choose a contact or add a new one.")+'</div></section>';
  const noHistory=timelineItems(t).length===0,hasDraft=contactBrowserDrafts(t.name).length>0;
  const intakeActive=intakeActiveFor(t.name);
- return '<section class="card thread-panel unified-thread"><div id="thread-conversation-pane" class="thread-conversation-pane" '+(intakeActive?"hidden":"")+'>'+threadHeader(t)+'<div class="thread-scroll unified-timeline" id="thread-scroll" aria-label="Conversation history"><div id="thread-history-content" data-empty="'+noHistory+'" '+(noHistory&&hasDraft?"hidden":"")+' >'+threadTimeline(t)+'</div><div id="thread-browser-drafts">'+browserDraftCardList(t.name)+'</div></div>'+threadComposer(t)+'</div><div id="thread-intake-pane" class="thread-intake-pane" '+(intakeActive?"":"hidden")+'>'+(intakeActive?intakeWorkspaceMarkup(t):"")+'</div></section>'
+ return '<section class="card thread-panel unified-thread"><div id="thread-conversation-pane" class="thread-conversation-pane" '+(intakeActive?"hidden":"")+'>'+threadHeader(t)+'<div id="thread-related-tasks">'+conversationTaskMarkup(t.name)+'</div><div class="thread-scroll unified-timeline" id="thread-scroll" aria-label="Conversation history"><div id="thread-history-content" data-empty="'+noHistory+'" '+(noHistory&&hasDraft?"hidden":"")+' >'+threadTimeline(t)+'</div><div id="thread-browser-drafts">'+browserDraftCardList(t.name)+'</div></div>'+threadComposer(t)+'</div><div id="thread-intake-pane" class="thread-intake-pane" '+(intakeActive?"":"hidden")+'>'+(intakeActive?intakeWorkspaceMarkup(t):"")+'</div></section>'
 }
 function contactTagList(p,lead){
  const value=Object.hasOwn(p,"tags")?p.tags:lead?.tags;
@@ -1834,7 +1881,7 @@ function bindConversationResizers(){
  fit()
 }
 function conversationsPage(){
- const all=threadPeople(),threads=inboxVisibleThreads(all),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
+ const all=threadPeople(),threads=inboxVisibleThreads(all),allNames=new Set([...d("contacts").map(r=>r.name),...d("leads").map(r=>r.name),...d("conversations").map(r=>r.contact),...d("calls").map(r=>callContactName(r)),...d("tasks").map(r=>r.contact),...allBrowserDrafts().map(r=>String(r.contact||"").trim()).filter(Boolean)]);if(!selectedThread||!allNames.has(selectedThread))selectedThread=threads[0]?.name||"";
  const t=selectedThread?{name:selectedThread,p:person(selectedThread),lead:d("leads").find(r=>r.name===selectedThread),messages:sortRecent(matching("conversations",selectedThread)),calls:sortRecent(matching("calls",selectedThread))}:null;
  const filters=["All","Email","SMS","WhatsApp","Calls","Follow-up"];
  return '<div class="conversation-page unified-conversations '+(threadMobileOpen?"mobile-thread-open":"")+'"><div class="conversation-grid"><section class="card thread-list" id="conversation-inbox" style="display:flex;flex-direction:row;min-width:0"><div id="inbox-status-rail" style="display:flex;flex:none">'+inboxStatusRail(all)+'</div><div style="display:flex;flex-direction:column;flex:1;min-width:0;min-height:0"><div class="thread-list-filter"><div class="inbox-list-heading"><h2>Inbox</h2></div><label class="filterbox">'+ic("search")+'<input id="thread-query" aria-label="Search conversations" placeholder="Search conversations…" value="'+esc(threadQuery)+'"></label><div class="thread-filter-row"><select id="thread-filter" aria-label="Filter conversations">'+filters.map(v=>'<option value="'+v+'"'+(threadChannel===v?" selected":"")+'>'+v+'</option>').join("")+'</select><span>'+threads.length+' contacts</span><select id="thread-sort" aria-label="Sort conversations"><option '+(threadSort==="Newest"?"selected":"")+'>Newest</option><option '+(threadSort==="Oldest"?"selected":"")+'>Oldest</option></select></div></div><div class="thread-list-scroll" id="thread-list-items">'+threadList(threads)+'</div></div></section>'+conversationSplitter("left")+threadPanel(t)+conversationSplitter("right")+threadDetails(t)+'</div></div>'
@@ -1913,7 +1960,7 @@ function sortTasks(items){return [...items].sort((a,b)=>(a.date||"9999").localeC
 function dueLabel(t){return !doneTask(t)&&t.date===today()?"Due today":!doneTask(t)&&t.date<today()?"Overdue":fmtDate(t.date)}
 function handoffTaskRows(items,{mine=false}={}){
  if(!items.length)return empty(mine?"No tasks here":"No delegated tasks yet",mine?"Assigned tasks will appear here.":"Assigned tasks will appear here.");
- return '<div class="work-task-list">'+items.map(t=>'<article class="work-task-row"><div class="work-task-main"><button type="button" class="work-task-title" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="work-task-meta">'+(t.contact?'<span>'+ic("users")+esc(t.contact)+'</span>':"")+'<span class="'+(!doneTask(t)&&t.date<today()?"work-overdue":"")+'">'+ic("calendar")+esc(dueLabel(t))+'</span>'+pill(t.priority)+pill(t.status)+'</div>'+(t.notes?'<p class="work-note">'+esc(t.notes)+'</p>':"")+'<div class="work-assignment"><span class="avatar">'+esc(initials(mine?t.assigned_by||"Team":t.assigned||"Unassigned"))+'</span><span>'+esc(mine?"Assigned by "+(t.assigned_by||"Team"):"Assigned to "+(t.assigned||"Unassigned"))+'</span></div></div><div class="work-task-actions">'+(mine&&!doneTask(t)?(t.status==="To do"?button("Start","work-task-state","clock","small",'data-id="'+esc(t.id)+'" data-status="In progress"'):"")+button("Complete","work-task-state","check","primary small",'data-id="'+esc(t.id)+'" data-status="Completed"'):mine&&doneTask(t)?button("Reopen","work-task-state","","small",'data-id="'+esc(t.id)+'" data-status="To do"'):button("View","detail","","small",'data-kind="tasks" data-id="'+esc(t.id)+'"'))+'</div></article>').join("")+'</div>'
+ return '<div class="work-task-list">'+items.map(t=>'<article class="work-task-row"><div class="work-task-main"><button type="button" class="work-task-title" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="work-task-meta">'+(t.contact?taskContactLink(t):"")+'<span class="'+(!doneTask(t)&&t.date<today()?"work-overdue":"")+'">'+ic("calendar")+esc(dueLabel(t))+'</span>'+pill(t.priority)+pill(t.status)+'</div>'+(t.notes?'<p class="work-note">'+esc(t.notes)+'</p>':"")+'<div class="work-assignment"><span class="avatar">'+esc(initials(mine?t.assigned_by||"Team":t.assigned||"Unassigned"))+'</span><span>'+esc(mine?"Assigned by "+(t.assigned_by||"Team"):"Assigned to "+(t.assigned||"Unassigned"))+'</span></div></div><div class="work-task-actions">'+(mine&&!doneTask(t)?(t.status==="To do"?button("Start","work-task-state","clock","small",'data-id="'+esc(t.id)+'" data-status="In progress"'):"")+button("Complete","work-task-state","check","primary small",'data-id="'+esc(t.id)+'" data-status="Completed"'):mine&&doneTask(t)?button("Reopen","work-task-state","","small",'data-id="'+esc(t.id)+'" data-status="To do"'):button("View","detail","","small",'data-kind="tasks" data-id="'+esc(t.id)+'"'))+'</div></article>').join("")+'</div>'
 }
 function workLeadRows(items){
  return items.length?'<div class="work-lead-list">'+sortRecent(items).map(r=>'<div class="work-lead-row">'+avatar(r.name)+'<button class="record-main" type="button" data-action="detail" data-kind="leads" data-id="'+esc(r.id)+'"><strong>'+esc(r.name)+'</strong><small>'+esc(r.service||"Family law enquiry")+' · '+esc(r.assigned||"Unassigned")+'</small></button><div class="work-lead-status">'+pill(r.status)+(r.next_followup?'<small>'+esc(fmtDate(r.next_followup))+'</small>':"")+'</div>'+(r.phone?button("","dial-from","phone","icon-only",'title="Dial contact" aria-label="Dial contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+'</div>').join("")+'</div>':empty("No assigned leads","Submitted leads will appear here.")
@@ -1945,7 +1992,7 @@ function followupManager(){
 function workOverview(tasks){
  const entries=followupEntries("mine"),open=tasks.filter(t=>!doneTask(t)),completed=tasks.filter(doneTask),due=entries.filter(t=>followupBucket(t)==="today"),overdue=entries.filter(t=>followupBucket(t)==="overdue"),newLeads=entries.filter(t=>t.first),total=tasks.length,progress=total?Math.round(completed.length/total*100):0;
  const metrics=[["New leads",newLeads.length,"Awaiting first contact","users","#5278b6","all"],["Due today",due.length,"Scheduled follow-ups","clock","#a77b30","today"],["Overdue",overdue.length,"Requires attention","calendar","#b94747","overdue"],["Completed",completed.length,"Assigned tasks completed","check","#328259","completed"]];
- return '<section aria-label="My work summary" style="margin:0 0 20px;display:grid;gap:14px"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px">'+metrics.map(([label,count,desc,icon,color,filter])=>'<button type="button" class="card" style="text-align:left;padding:18px;display:grid;gap:12px;cursor:pointer;border-radius:12px;min-width:0;color:inherit;font:inherit" '+(filter==="completed"?'data-action="work-tab" data-tab="completed"':'data-action="followup-filter" data-value="'+filter+'"')+'><span style="display:flex;align-items:center;gap:9px;font-weight:600"><span style="color:'+color+';display:inline-flex">'+ic(icon)+'</span>'+label+'</span><strong style="font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums;color:'+color+'">'+count+'</strong><small style="opacity:.75">'+desc+'</small></button>').join("")+'</div><div class="card" style="padding:20px;border-radius:12px;display:grid;gap:12px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h2 style="margin:0 0 4px;font-size:16px">Assignment progress</h2><small style="opacity:.75">'+completed.length+' of '+total+' assigned tasks completed</small></div><strong style="font-size:24px;color:#328259">'+progress+'%</strong></div><div role="progressbar" aria-label="Assignment progress" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100" style="height:9px;border-radius:20px;background:rgba(128,128,128,.15);overflow:hidden"><div style="height:100%;width:'+progress+'%;background:#328259;border-radius:20px"></div></div><small style="opacity:.75">'+open.length+' assigned tasks remaining</small></div></section>'
+ return '<section aria-label="My work summary" style="margin:0 0 20px;display:grid;gap:14px"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px">'+metrics.map(([label,count,desc,icon,color,filter])=>'<button type="button" class="card" style="text-align:left;padding:18px;display:grid;gap:12px;cursor:pointer;border-radius:12px;min-width:0;color:inherit;font:inherit" '+(filter==="completed"?'data-action="work-tab" data-tab="completed"':'data-action="followup-filter" data-value="'+filter+'"')+'><span style="display:flex;align-items:center;gap:9px;font-weight:600"><span style="color:'+color+';display:inline-flex">'+ic(icon)+'</span>'+label+'</span><strong style="font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums;color:'+color+'">'+count+'</strong><small style="opacity:.75">'+desc+'</small></button>').join("")+'</div><div class="card" style="padding:20px;border-radius:12px;display:grid;gap:12px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h2 style="margin:0 0 4px;font-size:16px">Assignment progress</h2><small style="opacity:.75">'+completed.length+' of '+total+' assigned tasks completed</small></div><strong style="font-size:24px;color:#328259">'+progress+'%</strong></div><div role="progressbar" aria-label="Assignment progress" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100" class="task-progress-track '+(total?"":"is-empty")+'"><div class="task-progress-fill" data-task-progress="'+progress+'" style="width:'+progress+'%"></div></div><small style="opacity:.75">'+open.length+' assigned tasks remaining</small></div></section>'
 }
 function myWorkPage(){
  const tasks=d("tasks").filter(assignedToMe),leads=d("leads").filter(assignedToMe),open=tasks.filter(t=>!doneTask(t)),overdue=open.filter(t=>t.date<today()),due=open.filter(t=>t.date===today()),completed=tasks.filter(doneTask),shown=workTab==="completed"?completed:workTab==="today"?due:workTab==="overdue"?overdue:open;
@@ -2094,7 +2141,7 @@ function bindTeamChat(){
 function solicitorOverviewPage(){
  const leads=d("leads").filter(r=>state.user.role==="Owner"||delegatedByMe(r)),tasks=d("tasks").filter(r=>state.user.role==="Owner"||delegatedByMe(r)),open=tasks.filter(t=>!doneTask(t)),due=open.filter(t=>t.date&&t.date<=today()),completed=tasks.filter(doneTask),progress=tasks.length?Math.round(completed.length/tasks.length*100):0;
  return '<section style="background:linear-gradient(110deg,#fff 0%,#faf5e9 100%);border:1px solid #e6ddca;border-left:4px solid #b49555;color:#292820;border-radius:12px;padding:22px 26px;margin-bottom:22px"><div style="color:#8b713e;font-size:11px;letter-spacing:1.6px;text-transform:uppercase">Prevail Family Law · Solicitor workspace</div><h1 style="font-size:26px;margin:9px 0 6px;color:#292820">Welcome, '+esc(state.user.name.split(" ")[0])+'.</h1><p style="color:#655e51;margin:0 0 16px">Manage your enquiries and delegated work in one place.</p><div style="display:flex;flex-wrap:wrap;gap:10px">'+button("Add enquiry","portal-new","plus","primary",'data-mode="lead-only"')+button("Assign task","portal-new","tasks","",'data-mode="task"')+button("Refresh","refresh-work","clock")+'</div></section>'+
- '<div class="desk-stat-grid portal-overview-stats">'+metric("Submitted leads",leads.length,"Total enquiries","users")+metric("Open tasks",open.length,due.length+" due or overdue","tasks")+metric("Completed tasks",completed.length,"Recorded outcomes","check",true)+'</div>'+
+ '<div class="desk-stat-grid portal-overview-stats">'+metric("Submitted leads",leads.length,"Total enquiries","users")+taskProgressMetric(tasks)+metric("Completed tasks",completed.length,"Recorded outcomes","check",true)+'</div>'+
  '<section class="card" style="margin:18px 0;padding:20px;border-radius:14px"><div style="display:flex;justify-content:space-between;align-items:center"><strong>Delegated work progress</strong><strong>'+progress+'%</strong></div><div role="progressbar" aria-label="Task completion" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100" style="height:8px;background:#e9e5dd;border-radius:8px;margin:14px 0;overflow:hidden"><div style="height:100%;background:#ad8b49;width:'+progress+'%"></div></div><span class="muted">'+completed.length+' of '+tasks.length+' tasks completed</span></section>'+
  '<div class="portal-overview-grid">'+card("Recent leads","",workLeadRows(sortRecent(leads).slice(0,5)),link("View all","nav",'data-page="solicitor-leads"'))+card("Outstanding tasks","",handoffTaskRows(sortTasks(open).slice(0,5)),link("View all","nav",'data-page="solicitor-tasks"'))+'</div>';
 }
@@ -2156,7 +2203,7 @@ function portalLeadsPage(){
 function portalTasksPage(){
  const tasks=d("tasks").filter(r=>state.user.role==="Owner"||delegatedByMe(r)),open=tasks.filter(t=>!doneTask(t)),complete=tasks.filter(doneTask);
  return pageHeader("Delegated tasks","Review task progress and instructions you have sent to your team.",button("Refresh","refresh-work","clock")+button("Assign task","portal-new","plus","primary",'data-mode="task"'))+
- '<div class="desk-stat-grid">'+metric("Open tasks",open.length,"Awaiting action","tasks")+metric("Due or overdue",open.filter(t=>t.date<=today()).length,"Sydney time","calendar")+metric("Completed",complete.length,"Recorded outcomes","check",true)+'</div><section class="card portal-list-card"><div class="card-header"><h2>Task history</h2></div><div class="card-body" id="desk-queue-list">'+deskQueueContent(true)+'</div></section>'
+ '<div class="desk-stat-grid">'+taskProgressMetric(tasks)+metric("Due or overdue",open.filter(t=>t.date<=today()).length,"Sydney time","calendar")+metric("Completed",complete.length,"Recorded outcomes","check",true)+'</div><section class="card portal-list-card"><div class="card-header"><h2>Task history</h2></div><div class="card-body" id="desk-queue-list">'+deskQueueContent(true)+'</div></section>'
 }
 function renderPortalDenied(){
  closeOverlay();resetDialer();
@@ -2206,7 +2253,7 @@ function renderView(){
  view.innerHTML=page==="automation-chat"?automationChatPage():page==="dashboard"?dashboard():page==="solicitor-overview"?solicitorOverviewPage():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
  view.className="view-"+page;
  if(["settings","team","integrations"].includes(page))bindSettings();
- if(page==="conversations"){bindConversations();restoreInboxScroll()}
+ if(page==="conversations"){bindConversations();restoreInboxScroll();if(focusedConversationTask){const el=[...$("[data-conversation-task-id]")].find(x=>x.dataset.conversationTaskId===focusedConversationTask);el?.scrollIntoView({block:"nearest"})}}
  if(page==="solicitor-desk")bindDesk();
  if(page==="automation-chat")bindTeamChat();
 }
@@ -2215,14 +2262,14 @@ function renderResults(kind){
  const el=$("#results");if(!el)return;
  el.innerHTML=kind==="leads"?(page==="pipeline"?pipeline():'<div class="card table-card">'+table(kind)+'</div>'):table(kind);
 }
-function navigate(p){
+function navigate(p,linked=null){
  closeNotifications();p=workspacePage(p);
  if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk()||!discardDirectoryDock())return;
  
- if(page==="conversations"&&p!=="conversations"&&!discardIntakeWorkspace())return;
+ if(page==="conversations"&&(p!=="conversations"||linked&&(linked.name!==selectedThread||intakeActiveFor(selectedThread)))&&!discardIntakeWorkspace())return;
  page=p;closeOverlay();
  if(p==="team"&&!["team","roles","audit"].includes(settingsTab))settingsTab="team";else if(p==="integrations")settingsTab="integrations";else if(p==="settings"&&!["firm","account","audit"].includes(settingsTab))settingsTab="firm";
- if(p==="conversations")threadMobileOpen=false;
+ if(p==="conversations"){threadMobileOpen=!!linked;if(linked){selectedThread=linked.name;focusedConversationTask=linked.taskId||"";threadQuery="";threadChannel="All";threadComposeMode="Note";inboxStatus=inboxStageGroup(threadStageRecord({name:linked.name}));inboxScrollPosition=0;profileSectionsOpen.clear();for(const section of defaultProfileSections)profileSectionsOpen.add(section);if(linked.taskId)profileSectionsOpen.add("work");markConversationNotificationsRead(selectedThread);markTaskNotificationsRead(selectedThread)}}else focusedConversationTask="";
  if($("#view")){navActive();$(".shell")?.classList.remove("mobile-open");renderView()}else render();
  window.scrollTo(0,0);history.replaceState(null,"","#"+workspaceHash(p));if(p==="contacts")void pollNotifications(true);
  if(p==="team")fetchOwnerData()
@@ -2266,6 +2313,7 @@ function notificationItems(now=Date.now()){
  for(const r of contacts){const name=String(r.name||"").trim().toLowerCase(),matching=(leadGroups.get(name)||[]).filter(l=>stagePersonMatch(r,l)&&(contactGroups.get(name)||[]).filter(c=>stagePersonMatch(c,l)).length===1);const linked=matching.length===1?matching[0]:null;if(linked)paired.add(linked.id);addPerson(r,"contacts",linked)}
  for(const r of leads)if(!paired.has(r.id))addPerson(r,"leads",null);
  for(const r of notificationConversations.values()){const ms=Date.parse(r.created||"");if(!Number.isFinite(ms)||ms<cutoff)continue;items.push({key:"conversations:"+r.id+":"+r.created,kind:"conversations",id:r.id,name:r.contact,title:"Incoming "+(r.channel==="Email"?"email":r.channel==="SMS"?"SMS":r.channel==="WhatsApp"?"WhatsApp message":"message"),description:r.contact||"Incoming communication",time:r.created,ms,icon:"message",group:"conversation"})}
+ for(const t of d("tasks"))if(!doneTask(t)&&(assignedToMe(t)||state.user.role==="Owner")&&(!notificationRead.has(taskNoticeKey(t))||Date.parse(t.created||"")>=cutoff))items.push({key:taskNoticeKey(t),kind:"tasks",id:t.id,name:t.contact,title:"New task",description:[t.contact,t.title].filter(Boolean).join(" · "),time:t.created||today(),ms:Date.parse(t.created)||0,icon:"tasks",group:"task"});
  for(const r of followupEntries("all"))if(r.date&&r.date<=today())items.push({key:r.kind+":"+r.id+":"+r.date,kind:r.kind,id:r.id,title:r.kind==="calls"?"Callback due":r.kind==="leads"?"Lead follow-up due":"Task due",description:r.kind==="tasks"?r.label:r.name,time:r.date,ms:Date.parse(r.date)||0,icon:r.kind==="calls"?"phone":"calendar",group:"reminder"});
  return items.sort((x,y)=>y.ms-x.ms||x.key.localeCompare(y.key));
 }
@@ -2279,7 +2327,7 @@ function leadUnreadDot(kind,id){
 function markLeadNotificationsRead(kind,id){
  const item=leadNotificationFor(kind,id);if(item&&!notificationRead.has(item.key))markNotificationRead(item.key);
 }
-function notificationUnreadSections(items=notificationItems()){const sections=new Set();for(const item of items){if(notificationRead.has(item.key))continue;if(item.group==="lead")sections.add("contacts");else if(item.group==="conversation")sections.add("conversations");else if(item.group==="reminder")sections.add(item.kind==="tasks"?"tasks":"my-work")}return sections}
+function notificationUnreadSections(items=notificationItems()){const sections=new Set();for(const item of items){if(notificationRead.has(item.key))continue;if(item.group==="lead")sections.add("contacts");else if(item.group==="conversation")sections.add("conversations");else if(item.group==="task"){sections.add("tasks");sections.add("conversations");sections.add("my-work")}else if(item.group==="reminder")sections.add(item.kind==="tasks"?"tasks":"my-work")}return sections}
 function notificationNavDot(k,sections){if(!["contacts","leads","conversations","tasks","my-work"].includes(k))return "";const section=k==="leads"?"contacts":k;return '<span class="nav-unread-dot" data-notification-nav="'+section+'" role="img" aria-label="Unread notifications" title="Unread notifications" '+(sections.has(section)?"":"hidden")+'></span>'}
 function notificationBellMarkup(){const unread=notificationItems().filter(x=>!notificationRead.has(x.key)).length;return '<button type="button" class="icon-btn notification-bell '+(notificationOpen?"is-open":"")+'" data-action="notifications" aria-label="Notifications'+(unread?", "+unread+" unread":"")+'" title="Notifications" aria-expanded="'+notificationOpen+'" aria-controls="notification-panel">'+ic("bell")+'<span class="notification-count" '+(!unread?"hidden":"")+'>'+esc(unread>99?"99+":unread)+'</span></button>'}
 function notificationTime(item){if(item.group==="reminder")return item.time===today()?"Due today":"Due "+fmtDate(item.time);const clock=directorySydneyClock(item.ms);return directoryRelativeActivity(clock.day,clock.time)}
@@ -2300,14 +2348,14 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(!state?.user?.id||solicitorPortal||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<5000))return;
+ if(!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<5000))return;
  const uid=state.user.id,epoch=notificationEpoch;notificationFetching=true;notificationLastPoll=Date.now();
  try{const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;for(const r of result.records||[]){if(r.kind==="contacts")notificationContacts.set(String(r.id),r);else if(r.kind==="leads")notificationLeads.set(String(r.id),r);else if(r.kind==="conversations"&&isIncomingNotification(r))notificationConversations.set(String(r.id),r)}notificationError=false;
- const changed=[...notificationContacts.values(),...notificationLeads.values()].filter(r=>{const prior=record(r.kind,r.id);return !prior||r.updated&&r.updated!==prior.updated});
+ const changed=[...notificationContacts.values(),...notificationLeads.values(),...(result.records||[]).filter(r=>r.kind==="tasks")].filter(r=>{const prior=record(r.kind,r.id);return !prior||r.updated&&r.updated!==prior.updated});
  if(changed.length&&!busy&&!overlay.innerHTML&&!directoryColumnDrag&&!teamAIWorking){
   const next=await api("state");if(state?.user.id!==uid||epoch!==notificationEpoch||busy||overlay.innerHTML)return;state=next;syncNotificationState();
-  if(page==="contacts"||page==="leads"||page==="pipeline"||page==="tasks"||page==="my-work")renderView();
-  if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.name===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&inlineProfileDrafts.size===0){paintSavedConversation(selectedThread);refreshInlineProfile()}}
+  if(page==="contacts"||page==="leads"||page==="pipeline"||page==="tasks"||page==="my-work"||page==="solicitor-tasks")renderView();
+  if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.kind==="tasks"))refreshConversationTasks();if(changed.some(r=>r.name===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&inlineProfileDrafts.size===0){paintSavedConversation(selectedThread);refreshInlineProfile()}}
  }
  }
  catch{if(epoch===notificationEpoch)notificationError=true}
@@ -2316,7 +2364,7 @@ async function pollNotifications(force=false){
 function notifications(){if(notificationOpen){closeNotifications(true);return}notificationOpen=true;notificationFilter="all";updateNotificationUI();void pollNotifications(true)}
 async function openNotificationItem(key){
  if(busy||!state)return;const item=notificationItems().find(x=>x.key===key);if(!item)return;
- try{if(!record(item.kind,item.id))await refresh();const r=record(item.kind,item.id);if(!r){toast("This record is no longer available.",true);return}if(item.group==="conversation"){if(page==="conversations"&&selectedThread!==r.contact&&!discardIntakeWorkspace())return;if(page!=="conversations"){navigate("conversations");if(page!=="conversations")return}selectedThread=r.contact;threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All";inboxStatus=inboxStageGroup(threadStageRecord({name:r.contact}));markConversationNotificationsRead(r.contact);closeNotifications();renderView();return}if(item.group==="lead"){if(page!=="contacts"){navigate("leads");if(page!=="contacts")return}markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}else{markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}}catch(err){toast(err.message||"Unable to open notification.",true)}
+ try{if(!record(item.kind,item.id))await refresh();const r=record(item.kind,item.id);if(!r){toast("This record is no longer available.",true);return}if(item.kind==="tasks"&&r.contact&&canNavigate("conversations")){openTaskConversation(r.id);return}if(item.group==="conversation"){if(page==="conversations"&&selectedThread!==r.contact&&!discardIntakeWorkspace())return;if(page!=="conversations"){navigate("conversations");if(page!=="conversations")return}selectedThread=r.contact;threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All";inboxStatus=inboxStageGroup(threadStageRecord({name:r.contact}));markConversationNotificationsRead(r.contact);closeNotifications();renderView();return}if(item.group==="lead"){if(page!=="contacts"){navigate("leads");if(page!=="contacts")return}markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}else{markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}}catch(err){toast(err.message||"Unable to open notification.",true)}
 }
 function globalSearch(){openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).filter(k=>k!=="leads").flatMap(k=>(k==="contacts"?directoryRows():d(k)).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))||k==="contacts"&&contactStage(r).toLowerCase().includes(q)).map(r=>({k:k==="contacts"?directoryKind(r):k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(["contacts","leads"].includes(k)?contactStage(r):r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
 function phoneSnapshot(){
@@ -2363,7 +2411,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.50");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.51");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -2795,12 +2843,14 @@ document.addEventListener("click",async e=>{
  case "followup-filter":followupTab=el.dataset.value;renderView();break;
  case "followup-scope":followupScope=el.dataset.value==="mine"?"mine":"all";followupTab="all";renderView();break;
  case "refresh-work":await refreshWork(true);break;
- case "work-task-state":{const task=record("tasks",id);if(!task||!assignedToMe(task))break;el.disabled=true;try{await api("records/tasks/"+id,"PUT",{...task,status:el.dataset.status});await refresh();render();toast("Task status updated")}catch(err){el.disabled=false;toast(err.message,true)}break}
+ case "work-task-state":await changeConversationTask(id,el.dataset.status,el);break;
  case "help":openOverlay("Workspace help","Prevail CRM",'<div class="section-note">Use Leads to manage contacts and enquiries, Conversations to log communication, and the Quick dial button to dial from any page. Connect your approved Crazytel Hybrid WebRTC trunk for browser calls. Live messaging providers are not connected.</div>',button("Close","close"),false,true);break;
  case "quick-filter":filters[kind]={...currentFilter(kind),quick:el.dataset.value,status:""};pages[kind]=0;renderView();break;
  case "stage-overview":filters.contacts={query:"",status:"",quick:el.dataset.stage};pages.contacts=0;navigate("leads");break;
- case "work-open-conversation":if(!discardIntakeWorkspace())break;selectedThread=el.dataset.name;threadQuery="";threadChannel="All";threadComposeMode="Note";navigate("conversations");threadMobileOpen=true;renderView();break;
- case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;if(el.dataset.name!==selectedThread){profileSectionsOpen.clear();for(const section of defaultProfileSections)profileSectionsOpen.add(section)}selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;markConversationNotificationsRead(selectedThread);renderView();break;
+ case "work-open-conversation":navigate("conversations",{name:el.dataset.name});break;
+ case "task-open-conversation":openTaskConversation(id);break;
+ case "conversation-task-state":await changeConversationTask(id,el.dataset.status,el);break;
+ case "select-thread":if(el.dataset.name!==selectedThread&&!discardIntakeWorkspace())break;focusedConversationTask="";if(el.dataset.name!==selectedThread){profileSectionsOpen.clear();for(const section of defaultProfileSections)profileSectionsOpen.add(section)}selectedThread=el.dataset.name;threadComposeMode="Note";threadMobileOpen=true;markConversationNotificationsRead(selectedThread);markTaskNotificationsRead(selectedThread);renderView();break;
  case "thread-back":if(!discardIntakeWorkspace())break;threadMobileOpen=false;renderView();break;
  case "inbox-rail-toggle":inboxRailCollapsed=!inboxRailCollapsed;try{localStorage.setItem("prevail-inbox-rail-v2",inboxRailCollapsed?"collapsed":"expanded")}catch{}refreshThreadInbox();bindConversationResizers();break;
  case "inbox-status":inboxStatus=el.dataset.status;refreshThreadInbox(true);break;
@@ -2821,7 +2871,7 @@ document.addEventListener("click",async e=>{
  case "annotation-commands":toggleAnnotationCommands(el);break;
  case "contact-autosave-retry":await flushDirectoryAutosave(activeDirectoryAutosave(),true);break;
  case "contact-directory-open":openContactDirectoryProfile(id);break;
- case "contact-directory-conversation":{const r=record("contacts",id);if(!r)break;closeOverlay();selectedThread=r.name;threadQuery="";threadChannel="All";threadComposeMode="Note";navigate("conversations");threadMobileOpen=true;renderView();break}
+ case "contact-directory-conversation":{const r=record("contacts",id);if(!r)break;navigate("conversations",{name:r.name});break}
  case "detail":detail(kind,id);break;
  case "delete":{
  const ok=confirm("Delete this record permanently? This cannot be undone.");if(!ok)return;
@@ -2870,7 +2920,7 @@ document.addEventListener("click",async e=>{
  case "dial-log":{let n=dialNumber(el),name=dialName(el);dialValue=n;dialContact=name;syncDialInputs();editor("calls",null,{contact:name,phone:n});break}
  case "export":exportCSV(kind);break;
  case "toggle-task":{
- const r=record("tasks",id);await api("records/tasks/"+id,"PUT",{...r,status:doneTask(r)?"To do":"Completed"});await refresh();render();toast("Task status updated");break}
+ const r=record("tasks",id);if(!r)break;await changeConversationTask(id,doneTask(r)?"To do":"Completed",el);break}
  case "send-email":{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
