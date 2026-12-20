@@ -1496,3 +1496,12 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .annotation-task-prompt{display:grid;gap:12px}
 .annotation-task-prompt p{margin:0;color:#52606d;line-height:1.5}
 @media(max-height:650px){.thread-tasks-panel{padding-block:6px;gap:5px}.thread-task-card{padding-block:7px;gap:4px}.thread-task-instructions{max-height:48px}}
+
+/* A stage change leaves the user in the source inbox, with a neutral empty workspace. */
+.inbox-empty-conversation{background:#f6f7f8;border-radius:inherit}
+.inbox-empty-conversation>div{display:flex;flex-direction:column;align-items:center;gap:8px;color:#7d8992}
+.inbox-empty-conversation>div>.icon{width:38px;height:38px;color:#8a9aa5;margin-bottom:4px}
+.inbox-empty-conversation strong{color:#405461;font-size:15px;font-weight:650}
+.inbox-empty-conversation span:not(.icon){font-size:12px}
+.empty-contact-profile{min-height:100%;display:flex;flex-direction:column}
+.empty-contact-body{flex:1;min-height:0;background:#fff}
