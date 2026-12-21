@@ -129,7 +129,98 @@ const typeStage=t=>t==="Client"?"Client":t==="Not Proceeding"?"Lost Lead":t==="R
 function linkedStageRecord(list,kind,p){
  const matches=list.filter(x=>x.data.kind===kind&&stagePersonMatch(p,x.data.data));return matches.length===1?matches[0]:null
 }
+// Only Cliff's confirmed call logs and human annotations on Melissa's handoffs
+// are sent to their existing private Team Chat. No client-facing delivery.
+const CLIFF_EMAIL="cliffjandee@prevailfamilylaw.com.au",MELISSA_EMAIL="melissa@prevailfamilylaw.com.au";
+const identityKey=v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ");
+const humanAnnotation=r=>r?.channel==="Other"&&r.subject==="Annotation / Note"&&r.status==="Logged"&&r.author_name!=="AI Prevail Family Law";
+function leadUpdateType(kind,r,u,previous=null){
+ if(identityKey(u.email)!==CLIFF_EMAIL||!r||!r.contact)return "";
+ if(previous&&previous.author_uid&&previous.author_uid!==u.id)return "";
+ if(kind==="calls")return "call";
+ if(kind==="conversations"&&humanAnnotation(r)&&(!previous||humanAnnotation(previous)))return "annotation";
+ return "";
+}
+// Match the workspace's existing contact-name association, but do not route
+// ambiguous same-name records or conflicting numbers to the solicitor.
+function handoffPerson(rows,r){
+ const key=identityKey(r.contact),people=rows.filter(x=>["leads","contacts"].includes(x.kind)&&identityKey(x.name)===key);
+ if(!key||!people.length||["leads","contacts"].some(k=>people.filter(x=>x.kind===k).length>1))return null;
+ if(people.length===2&&!stagePersonMatch(people[0],people[1]))return null;
+ const number=normalizePhone(r.phone),known=people.map(x=>normalizePhone(x.phone)).filter(Boolean);
+ if(number&&known.length&&!known.includes(number))return null;
+ if(number&&rows.some(x=>["leads","contacts"].includes(x.kind)&&identityKey(x.name)!==key&&normalizePhone(x.phone)===number))return null;
+ return people;
+}
+function assignmentToCliff(r,u){
+ return r.assigned_uid?r.assigned_uid===u.id:[CLIFF_EMAIL,identityKey(u.name),"cliff jandee medrano"].includes(identityKey(r.assigned))&&!!r.assigned;
+}
+async function melissaHandoff(r,u){
+ // Reuse the workspace snapshot as an index, then re-read its relevant
+ // records to confirm current assignment/identity without scanning all
+ // records on every call. An unknown contact gets a fresh list.
+ let rows=Object.values(dataCache||{}).flatMap(x=>Array.isArray(x)?x:[]).filter(x=>["leads","contacts","tasks"].includes(x.kind));
+ if(!rows.some(x=>x.kind==="leads"&&identityKey(x.name)===identityKey(r.contact))&&!rows.some(x=>x.kind==="tasks"&&identityKey(x.contact)===identityKey(r.contact)&&assignmentToCliff(x,u))){
+  rows=(await listDocs("crmRecords",{stage:"lead update association"})).map(parseRecord).filter(Boolean);
+ }
+ if(!handoffPerson(rows,r))return false;
+ const key=identityKey(r.contact),matches=rows.filter(x=>["leads","contacts"].includes(x.kind)&&identityKey(x.name)===key||x.kind==="tasks"&&identityKey(x.contact)===key&&assignmentToCliff(x,u)&&!!(x.assigned_by_uid||x.assigned_by));
+ const fresh=(await Promise.all(matches.map(x=>getDoc("crmRecords",x.id,"lead update association")))).filter(Boolean).map(parseRecord).filter(Boolean);
+ if(!handoffPerson(fresh,r))return false;
+ const candidates=fresh.filter(x=>assignmentToCliff(x,u)&&(x.kind==="tasks"?identityKey(x.contact)===key:identityKey(x.name)===key));
+ for(const x of candidates){
+  if(x.assigned_by_uid){
+   if(x.assigned_by_uid===u.id||!validId(x.assigned_by_uid))continue;
+   if(u.role!=="Owner")continue;
+   const sender=await getDoc("users",x.assigned_by_uid,"lead update solicitor");
+   if(sender?.data.Active===true&&identityKey(sender.data.Email)===MELISSA_EMAIL)return true;
+  }else if([MELISSA_EMAIL,"melissa gok"].includes(identityKey(x.assigned_by))){
+   // Legacy handoffs without UID are accepted only if the active directory
+   // contains an unambiguous matching authorised solicitor account.
+   if(u.role!=="Owner")continue;
+   const peers=await listDocs("users",{stage:"lead update solicitor"});
+   if(peers.filter(x=>x.data.Active===true&&identityKey(x.data.Email)===MELISSA_EMAIL).length===1)return true;
+  }
+ }
+ return false;
+}
+function leadUpdateText(type,r,{edited=false}={}){
+ const raw=String(r.notes||"").trim(),browser=raw.match(/^Browser call duration: (\d+:\d+)\.\n[^\n]*(?:\n|$)/);
+ const summary=browser?raw.slice(browser[0].length).trim():raw;
+ const duration=browser?browser[1]:Number(r.duration)>0?r.duration+" min":"";
+ const lines=type==="call"?[
+  edited?"Call update by Cliff Jandee:":"Called by Cliff Jandee:",
+  "Lead: "+r.contact,
+  "Result: "+r.status,
+  "Direction: "+r.direction,
+  duration?"Duration: "+duration:"",
+  r.date?"Date: "+r.date+(r.time?" "+r.time+" (Sydney time)":""):"",
+  r.followup_status?"Follow-up: "+r.followup_status:"",
+  r.followup_status==="Need follow-up"&&r.next_followup?"Callback date: "+r.next_followup:"",
+  "Summary: "+(summary||"No call notes provided.")
+ ]:[
+  edited?"Annotation updated by Cliff Jandee:":"Annotation by Cliff Jandee:",
+  "Lead: "+r.contact,
+  r.date?"Date: "+r.date:"",
+  "Summary: "+r.message
+ ];
+ const text=lines.filter(Boolean).join("\n"),chars=Array.from(text);
+ return chars.length>4000?chars.slice(0,3900).join("")+"…\nFull details are saved in the CRM.":text;
+}
+async function leadUpdateWrite(kind,r,u,id,previous=null){
+ const type=leadUpdateType(kind,r,u,previous);
+ if(!type)return null;
+ if(previous&&leadUpdateText(type,previous)===leadUpdateText(type,r))return null;
+ if(!await melissaHandoff(r,u))return null;
+ const text=leadUpdateText(type,r,{edited:!!previous});
+ return put("teamMessages","lead-update-"+id,{senderUid:u.id,senderEmail:u.email,text},{prior:null,timestamps:["created"]});
+}
 async function makeRecord(kind,p,u,handoffOptions=null){
+ // A browser call can be retried after an uncertain network response. Its
+ // local completed-call key is hashed with the authenticated UID, never
+ // stored verbatim. Reusing the key cannot create a second call/message.
+ const eventKey=kind==="calls"&&typeof p?.client_event_id==="string"&&p.client_event_id.length<=256?p.client_event_id:"";
+ const eventId=eventKey?"call-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(u.id+"|"+eventKey))),b=>b.toString(16).padStart(2,"0")).join(""):"";
  if(kind==="contacts"){
   const existingLeads=(dataCache?.leads||[]).filter(l=>stagePersonMatch(p,l));
   const linkedStage=existingLeads.length===1?LEAD_CONTACT_STAGE[existingLeads[0].status]:"";
@@ -137,7 +228,17 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   p={...p,stage,type:stageType(stage),status:p.status||"Open"};
  }
 
- p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=handoffOptions?.recordId||newId();
+ p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=handoffOptions?.recordId||eventId||newId();
+ const existingCall=async()=>{
+  if(!eventId)return null;
+  const old=await getDoc("crmRecords",id,"existing call outcome");
+  if(!old)return null;
+  if(old.data.kind!==kind||old.data.data.author_uid!==u.id)fail("Unable to confirm the existing call outcome.");
+  if(Object.keys(p).some(k=>old.data.data[k]!==p[k]))fail("This call was already saved. Open Call History to edit its outcome.");
+  const sent=identityKey(u.email)===CLIFF_EMAIL&&!!await getDoc("teamMessages","lead-update-"+id,"existing call update");
+  return {id,solicitorUpdated:sent,record:parseRecord(old)};
+ };
+ const replay=await existingCall();if(replay)return replay;
  const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
  const taskId=followup?newId():null;
  const annotation=handoffOptions?.annotation?aiAnnotation(handoffOptions.annotation,u):null,annotationId=annotation?newId():null;
@@ -149,7 +250,8 @@ async function makeRecord(kind,p,u,handoffOptions=null){
    linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",priority:p.priority==="Normal"?"Medium":p.priority||"",service:p.service,tags:p.tags||"",notes:"",...Object.fromEntries(AI_INTAKE_FIELDS.map(k=>[k,p[k]||""]))};
  }
  const contactId=linkedContact?(handoffOptions?.contactId||newId()):null;
- const committed=await retryConcurrent(async()=>{
+ const leadUpdate=await leadUpdateWrite(kind,p,u,id);
+ let committed;try{committed=await retryConcurrent(async()=>{
   const writes=[];
   if(kind==="appointments"&&activeBooking(p)){
    const day=await getDoc("calendarDays",p.date,"booking calendar");
@@ -160,10 +262,11 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   if(linkedContact)writes.push(put("crmRecords",contactId,{kind:"contacts",data:linkedContact},{prior:null,timestamps:["created","updated"]}));
   if(followup)writes.push(put("crmRecords",taskId,{kind:"tasks",data:followup},{prior:null,timestamps:["created","updated"]}));
   if(annotation)writes.push(put("crmRecords",annotationId,{kind:"conversations",data:annotation},{prior:null,timestamps:["created","updated"]}));
+  if(leadUpdate)writes.push(leadUpdate);
   writes.push(audit(u,followup?"Created lead & assigned follow-up":handoffOptions?(kind==="leads"?"Assigned lead":"Delegated task"):"Created",kind+" #"+id+(taskId?" · tasks #"+taskId:"")));return writes
- });
+ })}catch(err){if(eventId&&["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code)){const replay=await existingCall();if(replay)return replay}throw err}
  const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
- return {id,...(taskId?{taskId}:{}),...(stamp?{record:{...p,kind,id,created:stamp,updated:stamp}}:{})}
+ return {id,solicitorUpdated:!!leadUpdate,...(taskId?{taskId}:{}),...(stamp?{record:{...p,kind,id,created:stamp,updated:stamp}}:{})}
 }
 // This workspace's existing history references contact names. A rename must
 // update only the association fields in a single version-checked commit.
@@ -195,7 +298,8 @@ export function profileRenameLinks(list,kind,id,oldName,newName){
 async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
  if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
  const cfg=await config();
- let confirmedRecord=null;
+ let confirmedRecord=null,solicitorUpdated=false;
+ const updateId=newId();
  const committed=await retryConcurrent(async()=>{
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
@@ -235,10 +339,12 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
   if(remove)writes.push(del("crmRecords",id,old));
   else writes.push(put("crmRecords",id,{kind,data:next},{prior:old,rawFields:{created:old.fields.created},timestamps:["updated"]}));
   confirmedRecord=next?{...next,kind,id,created:old.data.created||""}:null;
+  const leadUpdate=next?await leadUpdateWrite(kind,next,u,updateId,previous):null;
+  solicitorUpdated=!!leadUpdate;if(leadUpdate)writes.push(leadUpdate);
   writes.push(audit(u,remove?"Deleted":"Updated",kind+" #"+id));return writes
  });
  const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
- return {id,ok:true,...(confirmedRecord&&stamp?{record:{...confirmedRecord,updated:stamp}}:{})}
+ return {id,ok:true,solicitorUpdated,...(confirmedRecord&&stamp?{record:{...confirmedRecord,updated:stamp}}:{})}
 }
 const teamChatEmails=new Set(["cliffjandee@prevailfamilylaw.com.au","melissa@prevailfamilylaw.com.au"]);
 function teamChatAccess(u){if(!teamChatEmails.has(String(u.email||"").toLowerCase()))fail("This private chat is available only to Cliff and Melissa.")}

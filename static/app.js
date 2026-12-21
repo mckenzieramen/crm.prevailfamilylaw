@@ -151,7 +151,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.62");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.63");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -309,7 +309,7 @@ function internalAnnotationEditor(r){
    const saved=applyAcknowledgedRecord("conversations",response);
    if(saved){closeOverlay();if(page==="conversations")paintSavedConversation(saved.contact);else if(page==="contacts")renderResults("contacts");else render()}
    else{await refresh();closeOverlay();render();if(page==="conversations"&&selectedThread===thread&&composer)restoreIntakeComposer(composer)}
-   toast("Annotation updated")
+   toast(response?.solicitorUpdated?"Annotation updated · sent to Melissa":"Annotation updated")
   }catch(err){errorMessage(err.message||"Could not update annotation.");setBusy(false)}
  });
 }
@@ -329,7 +329,7 @@ function editor(kind,id=null,pre={},options={}){
  const send=kind==="conversations"&&!existing&&state.smtp&&!state.demo?'<button type="button" class="btn dark" data-action="send-email">'+ic("inbox")+'Send email</button>':"";
  openOverlay((existing?"Edit ":"New ")+def.singular.toLowerCase(),existing?"Update the record details.":"",body,cancel()+send+submit(existing?"Save changes":"Create "+def.singular.toLowerCase()),true,"record",def.icon);
  if(kind==="tasks"){const panel=$("#dialog-form")?.closest('[role="dialog"]');if(panel){panel.style.width="min(520px, calc(100vw - 24px))";panel.style.maxWidth="520px";panel.style.borderRadius="16px"}const notes=$("#f-notes");if(notes){notes.style.minHeight="64px";notes.style.height="64px"}}
- $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);if(kind==="calls"&&["Finished","Not to proceed"].includes(payload.followup_status))payload.next_followup="";await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(page==="conversations"&&(kind==="conversations"||kind==="contacts"&&!existing)){selectedThread=String(kind==="contacts"?payload.name:payload.contact).trim();threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
+ $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{const payload=formObject(e.target);if(kind==="calls"&&["Finished","Not to proceed"].includes(payload.followup_status))payload.next_followup="";const response=await api("records/"+kind+(id?"/"+id:""),id?"PUT":"POST",payload);await refresh();if(page==="conversations"&&(kind==="conversations"||kind==="contacts"&&!existing)){selectedThread=String(kind==="contacts"?payload.name:payload.contact).trim();threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All"}if(kind==="calls"){dialLaunched=false;if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}if(options.browserCall)phoneController?.clearCall()}closeOverlay();render();toast(response?.solicitorUpdated?(kind==="calls"?"Call outcome saved · sent to Melissa":"Annotation saved · sent to Melissa"):existing?"Record updated":"Record created")}catch(e){errorMessage(e.message);setBusy(false)}});
 }
 function detail(kind,id){
  if(kind==="contacts"){openContactDirectoryProfile(id);return}
@@ -2043,7 +2043,7 @@ function bindConversations(){
   noteInput.addEventListener("compositionend",()=>showAnnotationCommands(noteInput));
   form.addEventListener("submit",async e=>{e.preventDefault();closeAnnotationCommands();if(!selectedThread||busy)return;const payload=formObject(form),note=payload.channel==="Note",msg=String(payload.message||"").trim();if(!msg)return;const btn=$("button[type=submit]",form),contact=selectedThread;busy=true;btn.disabled=true;try{
    const response=await api("records/conversations","POST",{contact,channel:note?"Other":payload.channel,direction:note?"Outbound":payload.direction||"Outbound",subject:note?NOTE_SUBJECT:payload.channel==="Email"?payload.subject||"":"",message:msg,date:today(),status:!note&&payload.direction==="Inbound"?"Received":"Logged",recipient:!note&&payload.channel==="Email"&&payload.direction!=="Inbound"?person(contact).email||"":""});
-   if(applyAcknowledgedRecord("conversations",response)){if(form.isConnected&&selectedThread===contact&&form.elements.channel.value===payload.channel&&form.elements.message.value.trim()===msg&&String(form.elements.subject.value||"")===String(payload.subject||"")){form.elements.message.value="";form.elements.subject.value=""}paintSavedConversation(contact);btn.disabled=false}else{await refresh();render()}toast(note?"Note saved":"Communication logged");if(note)offerAnnotationTaskCompletion(contact)
+   if(applyAcknowledgedRecord("conversations",response)){if(form.isConnected&&selectedThread===contact&&form.elements.channel.value===payload.channel&&form.elements.message.value.trim()===msg&&String(form.elements.subject.value||"")===String(payload.subject||"")){form.elements.message.value="";form.elements.subject.value=""}paintSavedConversation(contact);btn.disabled=false}else{await refresh();render()}toast(response?.solicitorUpdated?"Note saved · sent to Melissa":note?"Note saved":"Communication logged");if(note)offerAnnotationTaskCompletion(contact)
   }catch(err){toast(err.message,true);btn.disabled=false}finally{busy=false}});
  }
  const scroll=$("#thread-scroll");if(scroll)scroll.scrollTop=scroll.scrollHeight;
@@ -2551,7 +2551,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.62");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.63");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -2651,7 +2651,7 @@ function browserOutcomeCard(draft,live=false){
  const c=draft.call,options=CALL_OUTCOMES.map(status=>'<label class="outcome-choice"><input type="radio" name="status" value="'+esc(status)+'" '+(draft.status===status?"checked":"")+' required><span>'+esc(status)+'</span></label>').join("");
  const actions=CALL_FOLLOWUP.map(value=>'<label class="outcome-choice followup-choice"><input type="radio" name="followup_status" value="'+esc(value)+'" '+(draft.followup_status===value?"checked":"")+' required><span>'+esc(value)+'</span></label>').join("");
  const summary='<div class="outcome-summary"><span class="outcome-summary-icon">'+ic("check")+'</span><div><strong>Call ended</strong><small>'+esc(c.direction||"Call")+(pendingBrowserCalls.length>1?" · "+pendingBrowserCalls.length+" pending":"")+'</small></div><span class="outcome-duration">'+esc(callClock(c.duration))+'</span></div>';
- return '<form id="browser-outcome-form" class="browser-outcome-form" data-mode="'+(live?"live":"ended")+'" data-key="'+esc(draft.key)+'">'+(live?'<div class="live-outcome-heading"><strong>Call details</strong><span class="pill gold">Draft</span></div>':summary+'<div class="section-note" role="status">'+esc(browserCallDiagnostics(c))+'</div>')+'<div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">'+(live?"Choose a provisional outcome; you can change it after the call.":"Suggested: "+esc(browserOutcomeSuggestion(c))+" · Confirm the actual result.")+'</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea></div>'+(live?'<div class="live-outcome-note">'+ic("info")+' Draft updates appear in Conversations. Review and save after the call.</div>':'<div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div>')+'</form>'
+ return '<form id="browser-outcome-form" class="browser-outcome-form" data-mode="'+(live?"live":"ended")+'" data-key="'+esc(draft.key)+'">'+(live?'<div class="live-outcome-heading"><strong>Call details</strong><span class="pill gold">Draft</span></div>':summary+'<div class="section-note" role="status">'+esc(browserCallDiagnostics(c))+'</div>')+'<div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">'+(live?"Choose a provisional outcome; you can change it after the call.":"Suggested: "+esc(browserOutcomeSuggestion(c))+" · Confirm the actual result.")+'</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea>'+(String(state?.user?.email||"").toLowerCase()===teamChatEmails[0]?'<small class="muted">Saved results and notes for Melissa’s assigned leads are shared in your private Team Chat.</small>':"")+'</div>'+(live?'<div class="live-outcome-note">'+ic("info")+' Draft updates appear in Conversations. Review and save after the call.</div>':'<div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div>')+'</form>'
 }
 function updateBrowserOutcomeDraft(target){
  const form=target?.closest?.("#browser-outcome-form");if(!form)return false;
@@ -2677,17 +2677,17 @@ async function saveBrowserOutcome(form){
  if(!state||busy||browserOutcomeSaving||form.dataset.mode==="live")return;
  const draft=pendingBrowserCalls.find(x=>x.key===form.dataset.key);if(!draft)return;
  const values=formObject(form);for(const k of ["contact","phone","notes","status","followup_status","next_followup"])if(Object.hasOwn(values,k))draft[k]=values[k];
- let payload;try{payload=browserOutcomePayload(draft)}catch(err){toast(err.message,true);return}
+ let payload;try{payload=browserOutcomePayload(draft);payload.client_event_id=draft.key}catch(err){toast(err.message,true);return}
  const uid=state.user.id;browserOutcomeSaving=true;syncDialer();
  try{
-  await api("records/calls","POST",payload);
+  const response=await api("records/calls","POST",payload);
   if(state?.user.id!==uid)return;
   pendingBrowserCalls=pendingBrowserCalls.filter(x=>x.key!==draft.key);
   if(browserCallKey(phoneSnapshot().call)===draft.key)phoneController?.clearCall();
   dialLaunched=false;
   if(page==="conversations"){selectedThread=payload.contact;threadMobileOpen=true;threadQuery="";threadChannel="All"}
-  try{await refresh();if(state?.user.id===uid)render()}catch{toast("Call outcome saved. Refresh the workspace to see it.",true);return}
-  toast("Call outcome saved to contact history.");
+  try{await refresh();if(state?.user.id===uid)render()}catch{toast(response?.solicitorUpdated?"Call outcome saved and sent to Melissa. Refresh to see the record.":"Call outcome saved. Refresh the workspace to see it.",true);return}
+  toast(response?.solicitorUpdated?"Call outcome saved · sent to Melissa":"Call outcome saved to contact history.");
  }catch(err){if(state?.user.id===uid)toast(err.message||"Unable to save call outcome.",true)}
  finally{browserOutcomeSaving=false;if(state?.user.id===uid)syncDialer()}
 }
