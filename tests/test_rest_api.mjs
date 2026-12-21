@@ -3,7 +3,7 @@ import {firebaseConfig} from "../static/firebase-config.js";
 import {encodeFields,decodeFields} from "../static/firebase-rest.js";
 const prefix="projects/"+firebaseConfig.projectId+"/databases/(default)/documents/";
 const map=new Map();
-let reads=[],authCalls=[],writeAttempt=0,commitBatches=[];
+let reads=[],authCalls=[],writeAttempt=0,commitBatches=[],authLimited=false,workspaceLimited=false;
 const owner={email:"owner@example.test",uid:"ownerUID",password:"test-owner"};
 const staff={email:"staff@example.test",uid:"staffUID",password:"test-staff"};
 let authUsers=[owner,staff];
@@ -19,6 +19,7 @@ globalThis.fetch=async (url,opts)=>{
   authCalls.push(u.pathname);
   if(u.pathname.endsWith(":sendOobCode"))return json({email:p.email});
   assert.equal(u.pathname,"/v1/accounts:signInWithPassword");
+  if(authLimited)return Response.json({error:{message:"TOO_MANY_ATTEMPTS_TRY_LATER"}},{status:400,headers:{"Retry-After":"120"}});
   const a=authUsers.find(x=>x.email===p.email&&x.password===p.password);
   if(!a)return json({error:{message:"INVALID_LOGIN_CREDENTIALS"}},400);
   return json({localId:a.uid,email:a.email,idToken:"jwt."+claims(a)+".sig",refreshToken:"refresh-test",expiresIn:"3600"})
@@ -26,6 +27,7 @@ globalThis.fetch=async (url,opts)=>{
  assert.equal(u.hostname,"firestore.googleapis.com");
  assert.ok(opts.headers.Authorization.startsWith("Bearer jwt."));
  const path=u.pathname.split("/documents").at(-1);reads.push(path);
+ if(workspaceLimited)return json({error:{status:"RESOURCE_EXHAUSTED"}},429);
  if(path===":commit"){
   const writes=p.writes;commitBatches.push(writes);
   // Apply atomic commit against the same snapshot; verify existence and updateTime.
@@ -139,3 +141,19 @@ await request("records/tasks/"+handed.taskId,"DELETE");
 await request("records/tasks/"+standalone.id,"DELETE");
 assert.equal((await request("state")).leads.length,0);
 console.log("PASS: Firebase REST login without lookup, membership, all nine record types, Firestore wire encoding, atomic booking preconditions, CRUD, atomic solicitor handoff, assignment attribution and completion, team roles, reset and logout.");
+
+// Concurrent submits, workspace quota, and temporary auth throttling must not destroy valid sessions.
+await request("logout","POST",{});
+const before=authCalls.length;
+const first=request("login","POST",{email:owner.email,password:owner.password});
+await assert.rejects(request("login","POST",{email:owner.email,password:owner.password}),/already in progress/);
+await first;assert.equal(authCalls.length,before+1);
+workspaceLimited=true;
+await assert.rejects(request("state"),e=>e.code==="RATE_LIMITED"&&e.retryAt>Date.now());
+assert.equal((await request("public-config")).hasSession,true);
+const count=reads.length;await assert.rejects(request("state"),/rate-limited/);assert.equal(reads.length,count);
+authLimited=true;
+await assert.rejects(request("login","POST",{email:owner.email,password:owner.password}),e=>e.code==="RATE_LIMITED"&&e.retryAt>=Date.now()+119000);
+assert.equal((await request("public-config")).hasSession,true);
+const authCount=authCalls.length;await assert.rejects(request("login","POST",{email:owner.email,password:owner.password}),/rate-limited/);assert.equal(authCalls.length,authCount);
+console.log("PASS: duplicate submissions, provider retry deadline, no repeated requests during cooldown, preserved authenticated session.");

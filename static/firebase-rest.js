@@ -10,9 +10,15 @@ const FS_URL="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(
 const namePrefix="projects/"+project+"/databases/(default)/documents/";
 const key="?key="+encodeURIComponent(firebaseConfig.apiKey);
 const storageKey="prevail-firebase-rest-v1";
-let session=null,loaded=false,refreshing=null;
+let session=null,loaded=false,refreshing=null,signingIn=false;
+const cooldowns=new Map();
+const rateCodes=new Set(["TOO_MANY_ATTEMPTS_TRY_LATER","QUOTA_EXCEEDED","RESOURCE_EXHAUSTED","TOO_MANY_REQUESTS"]);
+function cooldownKey(url){return url.startsWith(AUTH_URL)||url.startsWith(TOKEN_URL)?"auth":url.startsWith(FS_URL)?"firestore":""}
+function cooldownUntil(scope){let persisted=0;try{persisted=Number(sessionStorage.getItem(storageKey+"-cooldown-"+scope))||0}catch{}return Math.max(cooldowns.get(scope)||0,persisted)}
+function rateError(scope,stage,retryAt){const seconds=Math.max(1,Math.ceil((retryAt-Date.now())/1000));return new RestError((scope==="auth"?"Firebase authentication":"Firebase workspace")+" is temporarily rate-limited. Wait "+seconds+" seconds before retrying.",{code:"RATE_LIMITED",status:429,stage,retryAt})}
+function blockRate(scope,stage,value){const seconds=Number(value);const date=Date.parse(value||"");const delay=value&&Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():0;const retryAt=Math.max(cooldownUntil(scope),Date.now()+Math.max(60000,delay));cooldowns.set(scope,retryAt);try{sessionStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}return rateError(scope,stage,retryAt)}
 export class RestError extends Error{
- constructor(message,{code="",status=0,stage=""}={}){super(message);this.code=code;this.status=status;this.stage=stage}
+ constructor(message,{code="",status=0,stage="",retryAt=0}={}){super(message);this.code=code;this.status=status;this.stage=stage;this.retryAt=retryAt}
 }
 const fail=(message,opts)=>{throw new RestError(message,opts)};
 function readSession(){
@@ -55,6 +61,8 @@ export function relayURL(url){
  throw Error("Unrecognised Firebase request.")
 }
 async function http(url,{method="GET",body,headers={},stage="data",form=false,allow404=false,signalTimeout=95000}={}){
+ const scope=cooldownKey(url),until=scope?cooldownUntil(scope):0;
+ if(until>Date.now())throw rateError(scope,stage,until);
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),signalTimeout);
  let response,raw;
  try{
@@ -62,6 +70,7 @@ async function http(url,{method="GET",body,headers={},stage="data",form=false,al
   raw=await response.text()
  }catch(e){fail(e.name==="AbortError"?stage+" request timed out. Please retry.":stage+" connection failed to the CRM website. Please reload and retry.",{code:"NETWORK",stage})}
  finally{clearTimeout(timer)}
+ if(scope&&response.status===429)throw blockRate(scope,stage,response.headers.get("Retry-After"));
  if(relayURL(url).startsWith("/")&&response.headers.get("X-CRM-Firebase-Relay")!=="1")
   fail("The Firebase connection bridge is not deployed yet. Wait for the latest Cloudflare Pages deployment and reload.",{code:"BRIDGE_NOT_DEPLOYED",status:503,stage});
  let data={};
@@ -71,16 +80,20 @@ async function http(url,{method="GET",body,headers={},stage="data",form=false,al
   let code=String(data?.error?.status||data?.error?.message||"HTTP_"+response.status).split(" : ")[0];
   // Identity Toolkit's status is often INVALID_ARGUMENT while the message has the useful code.
   if(stage==="auth"||stage==="reset")code=String(data?.error?.message||code).split(" : ")[0];
+  if(scope&&rateCodes.has(code))throw blockRate(scope,stage,response.headers.get("Retry-After"));
   fail(stage==="AI lead extraction"&&typeof data?.error?.message==="string"?data.error.message:stage+" request returned "+response.status+" ("+code+").",{status:response.status,code,stage})
  }
  return data
 }
 export async function signIn(email,password){
- logout();
+ if(signingIn)fail("A sign-in request is already in progress.",{code:"SIGN_IN_PENDING",stage:"auth"});
+ signingIn=true;
+ try{
  const result=await http(AUTH_URL+"signInWithPassword"+key,{method:"POST",body:{email:String(email).trim(),password:String(password),returnSecureToken:true},stage:"auth"});
  if(!result.localId||!result.refreshToken||!result.idToken||!result.email)fail("Firebase Auth returned an incomplete sign-in response.",{stage:"auth"});
  const s=validateSession({uid:result.localId,email:result.email,idToken:result.idToken,refreshToken:result.refreshToken,expiresAt:Date.now()+Number(result.expiresIn||3600)*1000});
  save(s);return {uid:s.uid,email:s.email}
+ }finally{signingIn=false}
 }
 async function refresh(){
  if(refreshing)return refreshing;
@@ -92,7 +105,7 @@ async function refresh(){
    if(session!==current)fail("Please sign in again.",{status:401,stage:"auth"});
    const s=validateSession({uid:result.user_id,email:current.email,idToken:result.id_token,refreshToken:result.refresh_token,expiresAt:Date.now()+Number(result.expires_in||3600)*1000});
    if(s.uid!==current.uid)fail("Firebase user changed. Sign in again.",{status:401,stage:"auth"});save(s);return s
-  }catch(e){if(!["NETWORK","HTTP_503"].includes(e.code))logout();throw e}
+  }catch(e){if(session===current&&["INVALID_REFRESH_TOKEN","TOKEN_EXPIRED","USER_DISABLED","USER_NOT_FOUND","INVALID_GRANT","INVALID_USER_TOKEN","IDENTITY_MISMATCH"].includes(e.code))logout();throw e}
  })();
  try{return await refreshing}finally{refreshing=null}
 }

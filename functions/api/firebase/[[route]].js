@@ -212,7 +212,8 @@ export async function onRequest({request,env}){
   if(upstream.status>=300&&upstream.status<400)return reply("Unexpected redirect from Firebase.",502,"FIREBASE_UPSTREAM_UNAVAILABLE");
   // Read all response bytes before clearing the deadline.
   const response=await upstream.arrayBuffer();
-  return new Response(response,{status:upstream.status,headers})
+  const retryAfter=upstream.headers.get("Retry-After");
+  return new Response(response,{status:upstream.status,headers:{...headers,...(retryAfter?{"Retry-After":retryAfter}:{})}})
  }catch(e){return reply("Cloudflare could not reach the Firebase HTTPS service ("+failureCode(e)+").",502,"FIREBASE_UPSTREAM_UNAVAILABLE")}
  finally{clearTimeout(timer)}
 }

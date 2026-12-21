@@ -3,7 +3,7 @@
 import {SCHEMA,CFG} from "./schema.js?v=5.6.44";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.44";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage} from "./firebase-rest.js?v=5.6.43";
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage} from "./firebase-rest.js?v=5.6.61";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
@@ -377,5 +377,5 @@ export async function request(path,method="GET",p=null){
    if(match[2]&&["PUT","DELETE"].includes(method))return await changeRecord(match[1],match[2],p,u,method==="DELETE")
   }
   fail("Unknown CRM action.")
- }catch(e){let err=Error(message(e));err.status=e.status;err.code=e.code;err.stage=e.stage;throw err}
+ }catch(e){let err=Error(message(e));err.status=e.status;err.code=e.code;err.stage=e.stage;err.retryAt=e.retryAt;throw err}
 }
