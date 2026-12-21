@@ -1647,3 +1647,10 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .unified-compose>small{font-size:10px;margin:5px 1px 0;color:#748092}
 @media(max-height:650px){.unified-compose .compose-editor .compose-row textarea{height:65px;min-height:58px}}
 @media(max-width:520px){.unified-compose .note-picture-help{display:none}.unified-compose .compose-footer{gap:6px;padding:6px}.unified-compose .note-pictures-tools{gap:5px}.unified-compose .compose-submit{padding:6px 8px}}
+
+/* Keep the lead sorting control accessible without expanding the panel. */
+.my-work-lead-actions{display:flex;align-items:center;gap:9px;min-width:0;flex-shrink:0}
+.my-work-lead-actions select{max-width:135px;height:29px;padding:3px 7px;border:1px solid #dce2e9;border-radius:6px;background:#fff;color:#46576a;font:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.my-work-lead-actions select:hover{border-color:#c6a464}
+.my-work-lead-actions .link-btn{white-space:nowrap}
+@media(max-width:400px){.my-work-lead-actions{gap:6px}.my-work-lead-actions select{max-width:110px}}

@@ -62,3 +62,26 @@ assert.match(workspace[1],/data-scroll-key="assignments-completed"/);
 assert.match(workspace[0],/data-scroll-key="leads"/);
 assert.match(workspace[2],/class="compose-editor".*name="message".*class="compose-footer".*id="note-picture-preview".*id="note-picture-file".*id="compose-submit-label">Save note/);
 console.log("PASS: compact My Work layout retains all leads, open/completed tasks and independent queue identities; integrated note editor retains attachment controls.");
+
+// Smart attention sorting keeps due/overdue leads above future and terminal
+// leads; alternative modes preserve all records and are deterministic.
+const sortedLeadIds=vm.runInContext(`
+const demoSortLeads=[
+ {id:"lost",name:"Lost",status:"Lost lead",next_followup:"2026-12-19",created:"2026-12-21T12:00:00Z"},
+ {id:"future",name:"Harry",status:"Contacted",next_followup:"2027-01-04",created:"2026-12-21T10:00:00Z"},
+ {id:"today",name:"Ramiz",status:"New enquiry",next_followup:"2026-12-21",created:"2026-12-21T09:00:00Z"},
+ {id:"overdue",name:"Zara",status:"Contacted",next_followup:"2026-12-20",created:"2026-12-20T09:00:00Z"},
+ {id:"new",name:"Alex",status:"New enquiry",created:"2026-12-21T11:00:00Z"},
+ {id:"unscheduled",name:"Bob",status:"Contacted",created:"2026-12-19T09:00:00Z"},
+ {id:"closed",name:"Closed",status:"Closed",created:"2026-12-18T09:00:00Z"}
+];
+MY_WORK_LEAD_SORTS.map(([mode])=>sortWorkLeads(demoSortLeads,mode,"2026-12-21").map(r=>r.id).join(","))
+`,context);
+assert.equal(sortedLeadIds[0],"overdue,today,new,future,unscheduled,lost,closed");
+assert.equal(sortedLeadIds[1],"lost,overdue,today,future,new,unscheduled,closed");
+assert.equal(sortedLeadIds[2].split(",").slice(0,2).join(","),"today,new");
+assert.equal(sortedLeadIds[3].split(",")[0],"lost");
+assert.equal(sortedLeadIds[4].split(",")[0],"closed");
+assert.equal(sortedLeadIds[5].split(",")[0],"new");
+assert.match(workspace[0],/id="my-work-lead-sort".*value="priority" selected/);
+console.log("PASS: My Leads smart priority, date, status, newest, oldest and alphabetical sort modes.");
