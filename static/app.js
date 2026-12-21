@@ -1940,6 +1940,53 @@ function dialAustralianTime(now=Date.now()){
  const date=new Date(now),parts=Object.fromEntries(dialSydneyTimeFormat.formatToParts(date).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
  return {clock:parts.hour+":"+parts.minute+":"+parts.second+" "+String(parts.dayPeriod||"").toUpperCase(),zone:parts.timeZoneName,date:dialSydneyDateFormat.format(date),iso:date.toISOString()}
 }
+const expectedBusinessCallerId="0285308354";
+let callerIdTrunkKey="";
+function normalizeCallerId(value){
+ const digits=String(value||"").trim().replace(/[\s().-]/g,"");
+ if(!/^\+?\d{6,15}$/.test(digits))return "";
+ const n=digits.replace(/^\+/,"");
+ return /^61[2-478]\d{8}$/.test(n)?"0"+n.slice(2):n;
+}
+function formatCallerId(value){
+ const n=normalizeCallerId(value);
+ return /^0[2378]\d{8}$/.test(n)?n.slice(0,2)+" "+n.slice(2,6)+" "+n.slice(6):/^04\d{8}$/.test(n)?n.slice(0,4)+" "+n.slice(4,7)+" "+n.slice(7):n;
+}
+async function setCallerIdTrunk(uid,username,epoch){
+ callerIdTrunkKey="";
+ try{
+  const name=String(username||"").trim().replace(/^sip:/i,"").replace(/@hybrid\.sip\.crazytel\.net\.au$/i,"").toLowerCase();
+  if(!uid||!name||!globalThis.crypto?.subtle)return;
+  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(uid+"|"+name));
+  if(state?.user?.id===uid&&phoneAutoEpoch===epoch)callerIdTrunkKey="prevail-caller-id-v1:"+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+ }catch{}
+}
+function recordedCallerId(){
+ if(!callerIdTrunkKey||!["registered","reconnecting"].includes(phoneSnapshot().phase))return null;
+ try{const item=JSON.parse(localStorage.getItem(callerIdTrunkKey)||"null");if(item?.mode==="private")return item;if(item?.mode==="number"&&normalizeCallerId(item.number))return item}catch{}return null;
+}
+function callerIdMarkup(){
+ const record=recordedCallerId(),snap=phoneSnapshot();
+ const value=record?.mode==="private"?"Private / withheld":record?.mode==="number"?formatCallerId(record.number):"Not verified";
+ const matches=record?.mode==="number"&&normalizeCallerId(record.number)===expectedBusinessCallerId;
+ const warning=!record?"Expected: "+formatCallerId(expectedBusinessCallerId):record.mode==="number"&&!matches?"Different from expected business line":"Last checked in Crazytel by you";
+ const enabled=callerIdTrunkKey&&snap.phase==="registered"&&!snap.active;
+ return '<div class="dial-caller-id '+(matches?"matches":record?"mismatch":"unverified")+'" aria-label="Outbound caller ID"><span class="dial-caller-id-icon">'+ic("shield")+'</span><div><small>Outbound caller ID</small><strong>'+esc(value)+'</strong><small>'+esc(warning)+'</small></div><button class="btn small" type="button" data-action="caller-id-check" '+(enabled?"":"disabled")+' title="Record the caller ID shown in Crazytel">'+(record?"Edit":"Check")+'</button></div>';
+}
+function showCallerIdCheck(){
+ if(!callerIdTrunkKey||phoneSnapshot().phase!=="registered"||phoneSnapshot().active||busy)return;
+ const current=recordedCallerId(),key=callerIdTrunkKey;
+ const body='<div class="section-note">Check the Hybrid trunk’s <strong>Caller ID</strong> and <strong>Hide Caller ID</strong> in <a href="https://myaccount.crazytel.com.au/" target="_blank" rel="noopener noreferrer">Crazytel</a>. Record what the portal shows. This only updates the CRM display, not Crazytel settings.</div><div class="form-grid"><div class="field full"><label>Caller ID shown by Crazytel</label><select name="mode"><option value="number" '+(current?.mode!=="private"?"selected":"")+'>Phone number</option><option value="private" '+(current?.mode==="private"?"selected":"")+'>Private / withheld</option><option value="unknown">Not verified</option></select></div><div class="field full"><label>Phone number</label><input type="tel" name="number" value="'+esc(current?.number||'')+'" autocomplete="off"><small>Expected firm line: '+formatCallerId(expectedBusinessCallerId)+'</small></div></div><label class="phone-remember-option"><input type="checkbox" name="confirmed"><span>I checked this caller ID in Crazytel.</span></label>';
+ openOverlay("Check outbound caller ID","Crazytel Hybrid SIP",body,cancel()+submit("Record caller ID"),true,true,"shield");
+ const form=$("#dialog-form",overlay);
+ form.addEventListener("submit",e=>{e.preventDefault();if(phoneSnapshot().active||key!==callerIdTrunkKey)return;const mode=form.elements.mode.value,number=normalizeCallerId(form.elements.number.value);
+  if(mode!=="unknown"&&!form.elements.confirmed.checked){errorMessage("Confirm you checked this caller ID in Crazytel.");return}
+  if(mode==="number"&&!number){errorMessage("Enter the phone number shown in Crazytel.");return}
+  try{if(mode==="unknown")localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify({mode,number:mode==="number"?number:"",checkedAt:Date.now()}))}
+  catch{errorMessage("Unable to store the caller ID on this device.");return}
+  closeOverlay();if(page==="calls")renderView();syncDialer();toast(mode==="unknown"?"Caller ID marked unverified":"Caller ID display updated. Crazytel settings unchanged.");
+ });
+}
 function dialAustralianClock(){
  const t=dialAustralianTime();
  return '<div class="dial-au-time" aria-label="Australian time in Sydney">'+ic("clock")+'<div class="dial-au-location"><strong>Sydney, AU</strong><small data-dial-au-date>'+esc(t.date)+'</small></div><div class="dial-au-readout"><time data-dial-au-clock datetime="'+esc(t.iso)+'">'+esc(t.clock)+'</time><small data-dial-au-zone>'+esc(t.zone)+'</small></div></div>'
@@ -1958,7 +2005,7 @@ function refreshDialAustralianClocks(){
 function dialControls(name="",number="",modal=false){
  const listId=modal?"dial-quick-contact-results":"dial-page-contact-results",phase=phoneSnapshot().phase;
  const keys=[["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]];
- return '<div class="dial-controls">'+(modal?"":dialAustralianClock())+'<div class="field dial-contact-field"><label for="'+listId+'-input">Contact</label><div class="dial-contact-search">'+ic("search")+'<input id="'+listId+'-input" class="dial-contact-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="'+listId+'" autocomplete="off" value="'+esc(name)+'" placeholder="Search name or phone"></div><div id="'+listId+'" class="dial-contact-results" role="listbox" aria-label="Matching contacts" hidden></div></div><label class="dial-display"><span class="country-code" title="Australia"><span>AU</span></span><input class="dial-number-input" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="+61 4XX XXX XXX" value="'+esc(number)+'"><button class="icon-btn dial-clear" data-action="dial-key" data-key="⌫" title="Delete last digit" aria-label="Delete last digit">'+ic("backspace")+'</button></label><div class="dialpad">'+keys.map(([n,abc])=>'<button class="dial-tile" data-action="dial-key" data-key="'+n+'"><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div><div class="dial-actions"><button class="icon-btn" data-action="dial-key" data-key="+" title="Add country code" aria-label="Add plus">+</button><button class="call-button" data-action="dial-call" title="'+esc(dialCaption(phase))+'" aria-label="'+esc(dialCaption(phase))+'">'+ic("phone")+'</button><button class="icon-btn" data-action="dial-log" title="Log call" aria-label="Log call">'+ic("clipboard")+'</button></div><div class="dial-caption">'+esc(dialCaption(phase))+'</div><button class="btn dial-log-button" data-action="dial-log">'+ic("clipboard")+' Log call outcome</button><div class="call-privacy">'+ic("shield")+'<span>Confirm private caller ID in Crazytel trunk settings before calling. <button type="button" class="link-btn dial-external" data-action="dial-external">Use installed app instead '+ic("external")+'</button></span></div></div>'
+ return '<div class="dial-controls">'+(modal?"":dialAustralianClock()+callerIdMarkup())+'<div class="field dial-contact-field"><label for="'+listId+'-input">Contact</label><div class="dial-contact-search">'+ic("search")+'<input id="'+listId+'-input" class="dial-contact-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="'+listId+'" autocomplete="off" value="'+esc(name)+'" placeholder="Search name or phone"></div><div id="'+listId+'" class="dial-contact-results" role="listbox" aria-label="Matching contacts" hidden></div></div><label class="dial-display"><span class="country-code" title="Australia"><span>AU</span></span><input class="dial-number-input" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="+61 4XX XXX XXX" value="'+esc(number)+'"><button class="icon-btn dial-clear" data-action="dial-key" data-key="⌫" title="Delete last digit" aria-label="Delete last digit">'+ic("backspace")+'</button></label><div class="dialpad">'+keys.map(([n,abc])=>'<button class="dial-tile" data-action="dial-key" data-key="'+n+'"><strong>'+n+'</strong><small>'+abc+'</small></button>').join("")+'</div><div class="dial-actions"><button class="icon-btn" data-action="dial-key" data-key="+" title="Add country code" aria-label="Add plus">+</button><button class="call-button" data-action="dial-call" title="'+esc(dialCaption(phase))+'" aria-label="'+esc(dialCaption(phase))+'">'+ic("phone")+'</button><button class="icon-btn" data-action="dial-log" title="Log call" aria-label="Log call">'+ic("clipboard")+'</button></div><div class="dial-caption">'+esc(dialCaption(phase))+'</div><button class="btn dial-log-button" data-action="dial-log">'+ic("clipboard")+' Log call outcome</button><div class="call-privacy">'+ic("shield")+'<span>Confirm private caller ID in Crazytel trunk settings before calling. <button type="button" class="link-btn dial-external" data-action="dial-external">Use installed app instead '+ic("external")+'</button></span></div></div>'
 }
 function phonePage(){
  const calls=sortRecent(d("calls")),todayCalls=calls.filter(r=>r.date===today()),answered=todayCalls.filter(r=>r.status==="Answered").length;
@@ -2449,7 +2496,7 @@ function phoneAutoPaused(uid=state?.user?.id){
 function setPhoneAutoPaused(value,uid=state?.user?.id){
  if(!uid)return;try{if(value)localStorage.setItem("prevail-phone-auto-paused:"+uid,"1");else localStorage.removeItem("prevail-phone-auto-paused:"+uid)}catch{}
 }
-function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false}
+function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false;callerIdTrunkKey=""}
 function phoneAutoNotice(){
  return ({
   paused:"Automatic connection is paused. Click Connect to resume.",
@@ -2497,8 +2544,9 @@ async function restorePhoneConnection(manual=false){
    else{phoneAutoStatus=deviceError?"device-unavailable":["missing-config","invalid-config","not-linked"].includes(result?.reason)?result.reason:"unavailable";return false}
    const controller=await ensurePhone();
    if(!current())return false;
-   await controller.connect(credentials);
+   callerIdTrunkKey="";await controller.connect(credentials);
    if(!current()){await controller.disconnect();return false}
+   await setCallerIdTrunk(uid,credentials.username,epoch);if(!current()){await controller.disconnect();return false}
    setPhoneAutoPaused(false,uid);return true
   }catch(err){
    if(current())phoneAutoStatus=["configured","device-saved"].includes(phoneAutoStatus)?"registration-failed":err?.code==="PHONE_MEMBERSHIP_DENIED"?"membership-denied":["PHONE_AUTH_DENIED","PHONE_AUTH_REQUIRED"].includes(err?.code)?"auth-denied":"unavailable";
@@ -2657,7 +2705,8 @@ function refreshPhoneUI(){
  const previousDraft=activeBrowserDraft?.key||"";if(snap.active)syncActiveBrowserDraft(snap);const ended=captureBrowserOutcome(snap);
  syncDialer();refreshConversationDraftPreview(ended||previousDraft!==(activeBrowserDraft?.key||""));
  $$(".dial-controls").forEach(root=>{
-  const c=$('[data-action="dial-call"]',root),label=$(".dial-caption",root);
+  const c=$('[data-action="dial-call"]',root),label=$(".dial-caption",root),caller=$(".dial-caller-id",root);
+  if(caller)caller.outerHTML=callerIdMarkup();
   if(c){c.title=dialCaption(snap.phase);c.setAttribute("aria-label",c.title)}
   if(label)label.textContent=dialCaption(snap.phase);
   $$("input,.dial-tile,.dial-clear,[data-action=dial-call],[data-action=dial-external],[data-action=dial-log],[data-action=dial-key]",root).forEach(el=>el.disabled=snap.active);
@@ -2693,7 +2742,8 @@ function showPhoneSetupForm(){
  $("#dialog-form").addEventListener("submit",async e=>{
   e.preventDefault();if(busy)return;const form=e.target,account=state?.user.id,epoch=phoneAutoEpoch,remember=form.elements.rememberDevice.checked;let credentials=formObject(form);delete credentials.rememberDevice;setBusy(true);
   try{const controller=await ensurePhone();if(state?.user.id!==account)throw Error("Your CRM session changed. Sign in again.");
-   await controller.connect(credentials);if(state?.user.id!==account||epoch!==phoneAutoEpoch){await controller.disconnect();return}
+   callerIdTrunkKey="";await controller.connect(credentials);if(state?.user.id!==account||epoch!==phoneAutoEpoch){await controller.disconnect();return}
+   await setCallerIdTrunk(account,credentials.username,epoch);if(state?.user.id!==account||epoch!==phoneAutoEpoch){await controller.disconnect();return}
    let saveFailed=false;
    try{if(remember){await (await phoneDeviceVault()).rememberPhone(account,credentials);phoneDeviceSaved=true;phoneAutoStatus="device-saved"}else if(phoneDeviceSaved||phoneAutoStatus==="device-unavailable"){await (await phoneDeviceVault()).forgetPhone(account);phoneDeviceSaved=false;phoneAutoStatus="device-forgotten"}}catch{saveFailed=true;phoneAutoStatus="device-save-failed"}
    if(state?.user.id!==account||epoch!==phoneAutoEpoch){if(remember)try{await (await phoneDeviceVault()).forgetPhone(account)}catch{};await controller.disconnect();return}
@@ -2788,7 +2838,7 @@ function syncDialer(){
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  const snap=phoneSnapshot(),live=snap.active?syncActiveBrowserDraft(snap):null,pending=!snap.active?pendingBrowserCalls[0]:null,label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
  const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
- dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+dialAustralianClock()+(pending?browserOutcomeCard(pending):snap.active?phoneStatusBlock()+activeCallKeypad(snap):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+dialAustralianClock()+callerIdMarkup()+(pending?browserOutcomeCard(pending):snap.active?phoneStatusBlock()+activeCallKeypad(snap):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
  positionFloatingDialer();
  if(caret&&!snap.active&&!dialMinimized){const input=$(".dial-contact-input",dialPanel);if(input){input.focus({preventScroll:true});input.setSelectionRange(...caret)}}
  if(outcomeFocus&&!dialMinimized){const input=$("[id=\""+outcomeFocus.id+"\"]",dialPanel);if(input){input.focus({preventScroll:true});if(typeof input.setSelectionRange==="function"&&outcomeFocus.start!=null)input.setSelectionRange(outcomeFocus.start,outcomeFocus.end)}}
@@ -3005,6 +3055,7 @@ document.addEventListener("click",async e=>{
  case "dial-contact-select":selectDialContact(el);break;
  case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
  case "phone-setup":phoneSetup();break;
+ case "caller-id-check":showCallerIdCheck();break;
  case "phone-forget":await forgetPhoneDevice();break;
  case "phone-answer":await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;

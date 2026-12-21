@@ -1511,3 +1511,14 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  .inbox-stage-button,.inbox-stage-toggle,.thread-row,.thread-task-toggle,.thread-task-step,.thread-task-recent,.thread-task-card-actions .btn{transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease}
  .thread-task-card-actions .btn:active,.thread-task-step:active{filter:brightness(.96)}
 }
+
+/* Caller ID is separate from the destination number and SIP login. */
+.dial-caller-id{display:flex;align-items:center;gap:7px;border:1px solid #e2e5e8;background:#f8f9fb;border-radius:8px;padding:7px 8px;margin:0 0 7px;min-width:0}
+.dial-caller-id>div{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
+.dial-caller-id small{font-size:10px;color:#6a7580;line-height:1.3;overflow-wrap:anywhere}
+.dial-caller-id strong{font-size:12px;color:#31475a;line-height:1.2}
+.dial-caller-id-icon{display:flex;color:#98783d;flex:none}.dial-caller-id-icon .icon{width:16px;height:16px}
+.dial-caller-id .btn{min-height:24px;font-size:10px;padding:3px 7px;flex:none}
+.dial-caller-id.matches{background:#edf7f0;border-color:#cde7d4}.dial-caller-id.matches strong{color:#277145}
+.dial-caller-id.unverified,.dial-caller-id.mismatch{background:#fffaec;border-color:#e9d8ac}
+.dial-caller-id.mismatch strong{color:#a33f35}
