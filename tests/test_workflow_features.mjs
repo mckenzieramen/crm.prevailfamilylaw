@@ -51,14 +51,15 @@ console.log("PASS: note picture UI markup, call summary review control, safe JPE
 const workspace=vm.runInContext(`
 state.leads=Array.from({length:35},(_,i)=>({id:"lead"+i,name:"Client "+i,assigned_uid:"cliff",assigned:"Cliff",status:"New enquiry",service:"Family law enquiry",phone:"+61400000000",next_followup:today()}));
 state.tasks=Array.from({length:30},(_,i)=>({id:"task"+i,title:"Follow-up "+i,assigned_uid:"cliff",assigned:"Cliff",assigned_by:"Team",status:i<13?"Completed":"To do",priority:"Medium",date:today()}));
-[myWorkPage(),(workTab="completed",myWorkPage()),threadComposer({name:"Client 0"})]`,context);
+[myWorkPage(),followupEntries("mine"),threadComposer({name:"Client 0"})]`,context);
 assert.equal((workspace[0].match(/class="work-lead-row"/g)||[]).length,35);
-assert.equal((workspace[0].match(/class="work-task-row"/g)||[]).length,17);
-assert.equal((workspace[1].match(/class="work-task-row"/g)||[]).length,13);
-assert.match(workspace[0],/aria-valuenow="43"/);
-assert.match(workspace[0],/data-scroll-key="followup-all-all"/);
-assert.match(workspace[0],/data-scroll-key="assignments-open"/);
-assert.match(workspace[1],/data-scroll-key="assignments-completed"/);
+assert.equal((workspace[0].match(/class="work-task-row"/g)||[]).length,13);
+assert.equal(workspace[1].length,52);
+assert.match(workspace[0],/aria-valuenow="20"/);
+assert.match(workspace[0],/data-scroll-key="followup-mine-all"/);
+assert.match(workspace[0],/data-scroll-key="completed-mine"/);
+assert.match(workspace[0],/data-action="followup-done"/);
+assert.match(workspace[0],/data-action="followup-reschedule"/);
 assert.match(workspace[0],/data-scroll-key="leads"/);
 assert.match(workspace[2],/class="compose-editor".*name="message".*class="compose-footer".*id="note-picture-preview".*id="note-picture-file".*id="compose-submit-label">Save note/);
 console.log("PASS: compact My Work layout retains all leads, open/completed tasks and independent queue identities; integrated note editor retains attachment controls.");
@@ -99,10 +100,33 @@ console.log("PASS: My Leads status tabs, assigned-only counts, newest-first rows
 // Sidebar redesign must not expose new navigation destinations to solicitors.
 const portalNav=vm.runInContext(`[portalSidebarMarkup("Owner","my-work"),portalSidebarMarkup("Solicitor","automation-chat")]`,context);
 const destinations=html=>[...html.matchAll(/data-page="([^"]+)"/g)].map(m=>m[1]).sort();
-assert.deepEqual(destinations(portalNav[0]),["automation-chat","contacts","conversations","appointments","solicitor-tasks","my-work","tasks","call-history","reports","team","integrations","settings"].sort());
+assert.deepEqual(destinations(portalNav[0]),["automation-chat","contacts","conversations","appointments","solicitor-tasks","my-work","call-history","reports","team","integrations","settings"].sort());
 assert.deepEqual(destinations(portalNav[1]),["solicitor-tasks","automation-chat","settings"].sort());
 assert.match(portalNav[0],/data-page="my-work" class="active" aria-current="page"/);
 assert.match(portalNav[0],/Client work.*Work management.*Administration/);
 assert.match(portalNav[0],/class="portal-crm-link" href="\/"/);
 assert.doesNotMatch(portalNav[1],/class="portal-crm-link"/);
 console.log("PASS: solicitor sidebar groups, active state, branding/footer and unchanged owner/solicitor navigation permissions.");
+
+// A real shared handoff schedule appears once, while separate reminders remain
+// pending even if all originally delegated assignments were completed.
+const unified=vm.runInContext(`
+state.leads=[
+ {id:"shared",name:"Shared",status:"New enquiry",assigned:"Cliff",assigned_uid:"cliff",next_followup:today(),created:"2026-12-21T01:00:00Z",updated:"2026-12-21T01:00:00Z"},
+ {id:"separate",name:"Separate",status:"Contacted",assigned:"Cliff",assigned_uid:"cliff",next_followup:today()},
+ {id:"reviewed",name:"Reviewed",status:"New enquiry",assigned:"Cliff",assigned_uid:"cliff"},
+ {id:"elsewhere",name:"Other",status:"Contacted",assigned:"Other",assigned_uid:"other",next_followup:today()}
+];
+state.tasks=[
+ {id:"completed-shared",title:"Assigned task",contact:"Shared",assigned:"Cliff",assigned_uid:"cliff",status:"Completed",date:today(),followup_kind:"leads",followup_id:"shared",updated:"2026-12-21T02:00:00Z"},
+ {id:"completed-review",title:"New lead review",contact:"Reviewed",assigned:"Cliff",assigned_uid:"cliff",status:"Completed",date:today(),followup_kind:"leads",followup_id:"reviewed"}
+];
+myWorkLeadTab="New Lead";followupScope="mine";followupTab="all";
+[followupEntries("mine").map(r=>r.id).join(","),myWorkPage(),(followupScope="all",myWorkPage()),workspacePage("tasks"),workspaceHash("my-work")]
+`,context);
+assert.equal(unified[0],"separate");
+assert.match(unified[1],/aria-valuenow="67"/);
+assert.match(unified[1],/2 of 3 done · 1 remaining/);
+assert.match(unified[2],/aria-valuenow="50"/);
+assert.equal(unified[3],"my-work");assert.equal(unified[4],"tasks");
+console.log("PASS: single Tasks route, shared handoff deduplication, independent due reminders, scope-aligned progress and completion history.");

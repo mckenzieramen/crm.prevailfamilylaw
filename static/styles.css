@@ -1715,3 +1715,21 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  .executive-portal .solicitor-main.content{order:2;padding:16px 12px;min-height:0}
  .executive-portal .solicitor-account{gap:8px}
 }
+
+/* Compact task actions and focused completion/scheduling dialogs. */
+.view-my-work .followup-column-head,.view-my-work .followup-row{grid-template-columns:minmax(135px,1.25fr) minmax(100px,1fr) minmax(93px,.7fr) 180px}
+.view-my-work .followup-actions{gap:5px}
+.view-my-work .followup-actions .btn.icon-only{width:30px;height:30px;min-width:30px;padding:0}
+.view-my-work .followup-actions .followup-done{height:30px;min-width:63px;padding:4px 8px;color:#286648;background:#e8f5ed;border-color:#cce7d5;font-weight:650;gap:5px}
+.view-my-work .followup-actions .followup-done:hover{background:#d7eddf;border-color:#9cc9aa}
+.followup-detail-link{font-size:12px;font-weight:650;color:#283b4b;overflow-wrap:anywhere;padding:0;text-align:left;line-height:1.4}
+.followup-detail-link:hover{text-decoration:underline;text-decoration-color:#a78243}
+.followup-dialog-contact{display:flex;align-items:center;gap:11px;padding:13px;background:#f7f8fa;border:1px solid #e5eaf0;border-radius:10px;margin-bottom:15px}
+.followup-dialog-contact>div{display:grid;gap:4px;min-width:0}
+.followup-dialog-contact strong{font-size:14px;color:#263442}
+.followup-dialog-contact small,.followup-dialog-copy{font-size:12px;color:#617184;line-height:1.55}
+.followup-dialog-copy{margin:0}
+#task-history:focus-visible{outline:2px solid #b28b52;outline-offset:-2px}
+@media(max-width:930px){.view-my-work .followup-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}}
+
+.compact-modal:has(.followup-dialog-copy) .dialog-footer-hint{display:none}

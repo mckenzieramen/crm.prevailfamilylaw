@@ -117,8 +117,8 @@ const definitions={
  payments:{title:"Payments",singular:"Payment record",icon:"money",description:"Track consultation fees and payment records in Australian dollars.",columns:["contact","description","amount","date","status","method"],fields:[F("contact","Contact","contact",true),F("description","Description","text",true),F("amount","Amount (AUD)","number",true),F("date","Payment date","date",true),F("status","Payment status","select",true,["Pending","Paid","Refunded","Waived"]),F("method","Payment method","select",true,["Bank transfer","Card","Cash","Other"]),F("reference","Payment reference"),F("notes","Notes","textarea")]},
  matters:{title:"Matters",singular:"Matter",icon:"briefcase",description:"Manage retained clients and internal matter progress.",columns:["title","contact","reference","service","assigned","status"],fields:[F("title","Matter title","text",true),F("contact","Client","contact",true),F("reference","Matter reference"),F("service","Area of law","select",true,SERVICES),F("status","Matter status","select",true,["Open","On hold","Closed"]),F("assigned","Assigned solicitor","staff"),F("date","Opened date","date"),F("notes","Matter notes","textarea")]}
 };
-const groups=[["",["dashboard","my-work","contacts","conversations","automation-chat","appointments","tasks","call-history","reports","team","integrations","settings"]]];
-const other={"automation-chat":{title:"Team Chat",icon:"integrations"},"solicitor-overview":{title:"Overview",icon:"home"},"solicitor-desk":{title:"New assignment",icon:"plus"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"My Work",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"integrations"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
+const groups=[["",["dashboard","my-work","contacts","conversations","automation-chat","appointments","call-history","reports","team","integrations","settings"]]];
+const other={"automation-chat":{title:"Team Chat",icon:"integrations"},"solicitor-overview":{title:"Overview",icon:"home"},"solicitor-desk":{title:"New assignment",icon:"plus"},"solicitor-leads":{title:"Submitted leads",icon:"users"},"solicitor-tasks":{title:"Delegated tasks",icon:"tasks"},"my-work":{title:"Tasks",icon:"tasks"},dashboard:{title:"Overview",icon:"home"},pipeline:{title:"Pipeline",icon:"pipeline"},"call-history":{title:"Call History",icon:"clock"},team:{title:"Team Management",icon:"users"},integrations:{title:"Integrations",icon:"integrations"},marketing:{title:"Marketing",icon:"report"},reports:{title:"Reports",icon:"report"},settings:{title:"Settings",icon:"settings"}};
 let state=null,page="dashboard",filters={},pages={},leadView="table",calendarView="week",month=new Date(today()+"T12:00:00"),settingsTab="firm",busy=false,dragId=null,toastTimer=null;
 let focusedConversationTask="",selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
@@ -127,7 +127,7 @@ let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
 const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.14"));
 
-let deskMode="lead",deskQueue="open",workTab="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
+let deskMode="lead",deskQueue="open",directoryLoading=false,directoryReady=false,lastWorkRefresh=0,workRefreshing=false,dialogFocus=null;
 const NOTE_SUBJECT="Annotation / Note";
 const d=kind=>state[kind]||[];
 const doneTask=t=>t.status==="Completed";
@@ -151,7 +151,7 @@ const avatar=v=>nameAvatar(v);
 let firebaseModule;
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.64");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.70");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -322,7 +322,7 @@ function editor(kind,id=null,pre={},options={}){
  let body=recordFields(kind,rec);
  if(kind==="tasks"){
  const taskField=(key,full=false)=>{const f=def.fields.find(x=>x.key===key);return f?field({...f,full},rec[key]??""):""};
- body='<div class="quick-task-editor" style="display:grid;gap:16px"><div style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid rgba(128,128,128,.2);border-radius:10px">'+avatar(rec.contact||"Task")+'<div style="flex:1;min-width:0"><strong>'+esc(rec.contact||"Unlinked task")+'</strong><div style="font-size:12px;opacity:.7">Linked contact · My Work</div></div>'+ic("link")+'</div><div class="form-grid">'+taskField("title",true)+taskField("contact",true)+taskField("notes",true)+'</div><div style="border-top:1px solid rgba(128,128,128,.2);padding-top:14px"><div class="form-grid">'+taskField("assigned")+taskField("date")+taskField("priority")+taskField("status")+'</div></div><div style="font-size:12px;opacity:.75;display:flex;align-items:center;gap:6px">'+ic("link")+' Tasks appear in My Work and the linked conversation.</div></div>';
+ body='<div class="quick-task-editor" style="display:grid;gap:16px"><div style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid rgba(128,128,128,.2);border-radius:10px">'+avatar(rec.contact||"Task")+'<div style="flex:1;min-width:0"><strong>'+esc(rec.contact||"Unlinked task")+'</strong><div style="font-size:12px;opacity:.7">Linked contact · Tasks</div></div>'+ic("link")+'</div><div class="form-grid">'+taskField("title",true)+taskField("contact",true)+taskField("notes",true)+'</div><div style="border-top:1px solid rgba(128,128,128,.2);padding-top:14px"><div class="form-grid">'+taskField("assigned")+taskField("date")+taskField("priority")+taskField("status")+'</div></div><div style="font-size:12px;opacity:.75;display:flex;align-items:center;gap:6px">'+ic("link")+' Tasks appear in the Tasks workspace and the linked conversation.</div></div>';
  }
  if(kind==="conversations")body+='<div class="section-note">Saving logs a communication in the CRM. It does not deliver an email, SMS or WhatsApp message. '+(state.smtp&&!state.demo?"Use Send email to deliver through the configured SMTP service.":"")+'</div>';
  if(kind==="appointments")body+='<div class="section-note">Consultations use Sydney time. The system checks for overlapping bookings within office hours.</div>';
@@ -1228,7 +1228,7 @@ async function changeConversationTask(id,status,el){
  const task=record("tasks",id);if(!task||!(state.user.role==="Owner"||assignedToMe(task))||busy)return;
  if(!["To do","Completed","In progress"].includes(status))return;
  const previous=$("#view [data-task-progress]")?Number($("#view [data-task-progress]").dataset.taskProgress):null;busy=true;if(el)el.disabled=true;
- try{const result=await api("records/tasks/"+id,"PUT",{status});if(!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();conversationTaskModes.delete(task.contact);if(page==="conversations"){focusedConversationTask=status==="Completed"?"":id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated");return true}
+ try{const result=await api("records/tasks/"+id,"PUT",{status});if(result.relatedChanged||!applyAcknowledgedRecord("tasks",result))await refresh();else syncNotificationState();conversationTaskModes.delete(task.contact);if(page==="conversations"){focusedConversationTask=status==="Completed"?"":id;refreshConversationTasks()}else{render();animateTaskProgress(previous)}toast("Task status updated");return true}
  catch(err){toast(err.message,true);return false}
  finally{busy=false;if(el?.isConnected)el.disabled=false}
 }
@@ -2137,42 +2137,72 @@ function myWorkLeadList(leads){
 function workLeadRows(items){
  return items.length?'<div class="work-lead-list">'+sortRecent(items).map(r=>'<div class="work-lead-row">'+avatar(r.name)+'<button class="record-main" type="button" data-action="detail" data-kind="leads" data-id="'+esc(r.id)+'"><strong>'+esc(r.name)+'</strong><small>'+esc(r.service||"Family law enquiry")+' · '+esc(r.assigned||"Unassigned")+'</small></button><div class="work-lead-status">'+pill(r.status)+(r.next_followup?'<small>'+esc(fmtDate(r.next_followup))+'</small>':"")+'</div>'+(r.phone?button("","dial-from","phone","icon-only",'title="Dial contact" aria-label="Dial contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+'</div>').join("")+'</div>':empty("No assigned leads","Submitted leads will appear here.")
 }
-// Compute reminders from existing records; never create duplicate tasks or send messages.
-let followupTab="all",followupScope="";
+// Work queue and progress derive from the same underlying records.
+let followupTab="all",followupScope="mine";
+function taskWorkspaceScope(){return state.user.role==="Owner"&&followupScope==="all"?"all":"mine"}
+function sameWorkAssignee(a,b){return a.assigned_uid&&b.assigned_uid?a.assigned_uid===b.assigned_uid:!!a.assigned&&String(a.assigned).trim().toLowerCase()===String(b.assigned).trim().toLowerCase()}
+function sharedLeadSchedule(lead,task){
+ if(!lead.next_followup||lead.name!==task.contact||lead.next_followup!==task.date||!sameWorkAssignee(lead,task))return false;
+ const linked=task.followup_kind==="leads"&&task.followup_id===lead.id;
+ const legacy=!task.followup_kind&&!!lead.created&&lead.created===task.created;
+ return (linked||legacy)&&(!doneTask(task)||!!task.updated&&String(task.updated)>=String(lead.updated||lead.created||""))
+}
 function followupEntries(scope="all"){
  if(!state)return [];
- const people=directoryRows(),byName=groupedByContact(people,r=>r.name),latestCalls=groupedByContact(d("calls"),r=>r.contact),openTasks=d("tasks").filter(r=>!doneTask(r)),items=[],terminal=new Set(["Closed","Lost Lead","Lost Leads","Completed"]),pendingNames=new Set(),leadRows=d("leads");
+ const people=directoryRows(),byName=groupedByContact(people,r=>r.name),latestCalls=groupedByContact(d("calls"),r=>r.contact),allTasks=d("tasks"),openTasks=allTasks.filter(r=>!doneTask(r)),items=[],terminal=new Set(["Closed","Lost Lead","Lost Leads","Completed"]),pendingNames=new Set(),leadRows=d("leads");
  const personFor=name=>{const rows=byName.get(name)||[];return rows.length===1?rows[0]:null};
  const leadFor=p=>{if(!p)return null;if(directoryKind(p)==="leads")return p;const matches=leadRows.filter(r=>stagePersonMatch(p,r));return matches.length===1?matches[0]:null};
  const assignment=(r,p)=>r?.assigned_uid||r?.assigned?r:leadFor(p)||p||{};
  const visible=(r,p)=>scope==="all"||assignedToMe(assignment(r,p));
  const closed=p=>p&&terminal.has(contactStage(p));
  const latest=calls=>calls?.map(r=>timelineEntry("calls",r)).sort((x,y)=>y.key.localeCompare(x.key)||String(y.r.created||"").localeCompare(String(x.r.created||"")))[0]?.r;
- const append=(kind,r,name,label,date,p,extra={})=>{pendingNames.add(name);if(!visible(r,p))return;items.push({kind,id:r.id,name,label,date:date||"",phone:closed(p)?"":String(r.phone||p?.phone||""),assigned:assignment(r,p).assigned||"Unassigned",status:r.status||"",...extra})};
- for(const r of openTasks){const name=r.contact||r.title||"Unlinked task";append("tasks",r,name,r.title||"Follow-up task",r.date,personFor(r.contact))}
+ const append=(kind,r,name,label,date,p,extra={})=>{pendingNames.add(name);if(!visible(r,p))return;items.push({kind,id:r.id,name,label,date:date||"",phone:closed(p)?"":String(r.phone||p?.phone||""),assigned:assignment(r,p).assigned||"Unassigned",status:r.status||"",hasContact:kind!=="tasks"||!!r.contact,...extra})};
+ for(const r of openTasks){const name=r.contact||r.title||"Unlinked task";append("tasks",r,name,r.title||"Task",r.date,personFor(r.contact))}
  for(const [name,calls] of latestCalls){const r=latest(calls),p=personFor(name);if(!r||closed(p))continue;if(r.followup_status==="Need follow-up"||r.next_followup&&!r.followup_status)append("calls",r,name,"Callback",r.next_followup,p)}
- for(const r of leadRows){const p=personFor(r.name);if(closed(p)||terminal.has(LEAD_CONTACT_STAGE[r.status]))continue;if(r.next_followup)append("leads",r,r.name,"Lead follow-up",r.next_followup,p||r,{status:stageDisplay(LEAD_CONTACT_STAGE[r.status]||r.status)})}
- for(const r of people){if(contactStage(r)!=="New Lead"||pendingNames.has(r.name)||!visible(r,r)||latest(latestCalls.get(r.name)))continue;append(directoryKind(r),r,r.name,"New lead · review","",r,{status:"New Lead",first:true})}
+ for(const r of leadRows){const p=personFor(r.name);if(closed(p)||terminal.has(LEAD_CONTACT_STAGE[r.status]))continue;if(r.next_followup){if(allTasks.some(t=>sharedLeadSchedule(r,t))){pendingNames.add(r.name);continue}append("leads",r,r.name,"Lead follow-up",r.next_followup,p||r,{status:stageDisplay(LEAD_CONTACT_STAGE[r.status]||r.status)})}}
+ for(const p of people){
+  const r=leadFor(p)||p,kind=directoryKind(r);
+  if((kind==="leads"?LEAD_CONTACT_STAGE[r.status]:contactStage(p))!=="New Lead"||pendingNames.has(p.name)||!visible(r,p)||latest(latestCalls.get(p.name))||allTasks.some(t=>t.followup_kind===kind&&t.followup_id===r.id))continue;
+  append(kind,r,p.name,"New lead review","",p,{status:"New Lead",first:true})
+ }
  const order={overdue:0,today:1,unscheduled:2,upcoming:3};return items.sort((x,y)=>order[followupBucket(x)]-order[followupBucket(y)]||(x.date||"9999").localeCompare(y.date||"9999")||String(x.name).localeCompare(String(y.name)))
 }
 function followupBucket(item){return !item.date?"unscheduled":item.date<today()?"overdue":item.date===today()?"today":"upcoming"}
-function followupManager(){
- const scope=state.user.role==="Owner"?(followupScope||"all"):"mine",entries=followupEntries(scope),tabs=[["all","All"],["overdue","Overdue"],["today","Due today"],["upcoming","Upcoming"],["unscheduled","Unscheduled"]],shown=entries.filter(r=>followupTab==="all"||followupBucket(r)===followupTab);
- const rows=shown.map(r=>{const bucket=followupBucket(r),date=r.date?fmtDate(r.date):"No date set",action=r.first?button("Schedule","related","calendar","small",'data-kind="tasks" data-name="'+esc(r.name)+'"'):button("Review","edit","edit","small",'data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'"');return '<article class="followup-row"><div class="followup-person">'+avatar(r.name)+'<div><strong>'+esc(r.name)+'</strong><small>'+esc(r.assigned)+'</small></div></div><div class="followup-work"><strong>'+esc(r.label)+'</strong>'+(r.status?'<small>'+esc(r.status)+'</small>':"")+'</div><div class="followup-date"><span class="followup-due '+bucket+'">'+esc(bucket==="overdue"?"Overdue":bucket==="today"?"Due today":bucket==="unscheduled"?"Unscheduled":"Upcoming")+'</span><small>'+esc(date)+'</small></div><div class="followup-actions">'+button("","work-open-conversation","inbox","icon-only",'title="Open conversation" aria-label="Open conversation" data-name="'+esc(r.name)+'"')+(r.phone?button("","dial-from","phone","icon-only followup-call",'aria-label="Call '+esc(r.name)+'" title="Open quick dial" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+action+'</div></article>'}).join("");
- return '<section class="card followup-manager my-work-panel"><div class="followup-heading"><div><h2>Follow-up Manager</h2><p>Callbacks, lead follow-ups and pending tasks in one queue.</p></div>'+(state.user.role==="Owner"?'<div class="followup-scope" aria-label="Follow-up scope"><button type="button" data-action="followup-scope" data-value="all" aria-pressed="'+(scope==="all")+'">Team</button><button type="button" data-action="followup-scope" data-value="mine" aria-pressed="'+(scope==="mine")+'">My work</button></div>':"")+'</div><div class="followup-tabs">'+tabs.map(([key,label])=>'<button type="button" class="followup-tab '+key+'" data-action="followup-filter" data-value="'+key+'" aria-pressed="'+(followupTab===key)+'"><span>'+label+'</span><strong>'+entries.filter(r=>key==="all"||followupBucket(r)===key).length+'</strong></button>').join("")+'</div><div class="followup-list my-work-scroll" data-scroll-key="followup-'+esc(scope)+'-'+esc(followupTab)+'"><div class="followup-column-head" aria-hidden="true"><span>Contact</span><span>Follow-up</span><span>Schedule</span><span>Actions</span></div>'+(rows||empty("No follow-ups here","New reminders will appear automatically."))+'</div></section>'
+function followupRow(r){
+ const bucket=followupBucket(r),date=r.date?fmtDate(r.date):"No date set",attrs='data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'"';
+ return '<article class="followup-row"><div class="followup-person">'+avatar(r.name)+'<div><strong>'+esc(r.name)+'</strong><small>'+esc(r.assigned)+'</small></div></div><div class="followup-work"><button type="button" class="followup-detail-link" data-action="detail" '+attrs+' title="View record">'+esc(r.label)+'</button>'+(r.status?'<small>'+esc(r.status)+'</small>':"")+'</div><div class="followup-date"><span class="followup-due '+bucket+'">'+esc(bucket==="overdue"?"Overdue":bucket==="today"?"Due today":bucket==="unscheduled"?"Unscheduled":"Upcoming")+'</span><small>'+esc(date)+'</small></div><div class="followup-actions">'+(r.hasContact?button("","work-open-conversation","message","icon-only",'title="Open conversation" aria-label="Open conversation" data-name="'+esc(r.name)+'"'):"")+(r.phone?button("","dial-from","phone","icon-only followup-call",'aria-label="Call '+esc(r.name)+'" title="Call contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+button("","followup-reschedule","calendar","icon-only",attrs+' title="Reschedule" aria-label="Reschedule '+esc(r.label)+'"')+button("Done","followup-done","check","small followup-done",attrs+' title="Mark done"')+'</div></article>'
 }
-function workOverview(tasks){
- const entries=followupEntries("mine"),open=tasks.filter(t=>!doneTask(t)),completed=tasks.filter(doneTask),due=entries.filter(t=>followupBucket(t)==="today"),overdue=entries.filter(t=>followupBucket(t)==="overdue"),newLeads=entries.filter(t=>t.first),total=tasks.length,progress=total?Math.round(completed.length/total*100):0;
- const metrics=[["New leads",newLeads.length,"Awaiting first contact","users","#5278b6","all"],["Due today",due.length,"Scheduled follow-ups","clock","#a77b30","today"],["Overdue",overdue.length,"Requires attention","calendar","#b94747","overdue"],["Completed",completed.length,"Assigned tasks completed","check","#328259","completed"]];
- return '<section class="my-work-summary" aria-label="My work summary">'+metrics.map(([label,count,desc,icon,color,filter])=>'<button type="button" class="card my-work-metric" style="--metric-color:'+color+'" '+(filter==="completed"?'data-action="work-tab" data-tab="completed"':'data-action="followup-filter" data-value="'+filter+'"')+'><span class="my-work-metric-label">'+ic(icon)+esc(label)+'</span><strong>'+count+'</strong><small>'+esc(desc)+'</small></button>').join("")+'<div class="card my-work-progress"><div class="my-work-progress-heading"><h2>Assignment progress</h2><strong>'+progress+'%</strong></div><div role="progressbar" aria-label="Assignment progress" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100" class="task-progress-track '+(total?"":"is-empty")+'"><div class="task-progress-fill" data-task-progress="'+progress+'" style="width:'+progress+'%"></div></div><small>'+completed.length+' of '+total+' completed · '+open.length+' remaining</small></div></section>'
+function followupManager(entries,scope){
+ const tabs=[["all","All"],["overdue","Overdue"],["today","Due today"],["upcoming","Upcoming"],["unscheduled","Unscheduled"]],shown=entries.filter(r=>followupTab==="all"||followupBucket(r)===followupTab);
+ return '<section class="card followup-manager my-work-panel"><div class="followup-heading"><div><h2>Open tasks & follow-ups</h2><p>Assignments, callbacks and lead reminders in one queue.</p></div>'+(state.user.role==="Owner"?'<div class="followup-scope" aria-label="Task scope"><button type="button" data-action="followup-scope" data-value="all" aria-pressed="'+(scope==="all")+'">Team</button><button type="button" data-action="followup-scope" data-value="mine" aria-pressed="'+(scope==="mine")+'">My tasks</button></div>':"")+'</div><div class="followup-tabs">'+tabs.map(([key,label])=>'<button type="button" class="followup-tab '+key+'" data-action="followup-filter" data-value="'+key+'" aria-pressed="'+(followupTab===key)+'"><span>'+label+'</span><strong>'+entries.filter(r=>key==="all"||followupBucket(r)===key).length+'</strong></button>').join("")+'</div><div class="followup-list my-work-scroll" data-scroll-key="followup-'+esc(scope)+'-'+esc(followupTab)+'"><div class="followup-column-head" aria-hidden="true"><span>Contact / task</span><span>Work item</span><span>Schedule</span><span>Actions</span></div>'+(shown.map(followupRow).join("")||empty("No open items here","You're all caught up in this view."))+'</div></section>'
+}
+function workOverview(entries,completed){
+ const due=entries.filter(t=>followupBucket(t)==="today"),overdue=entries.filter(t=>followupBucket(t)==="overdue"),total=completed.length+entries.length,progress=total?(entries.length?Math.min(99,Math.round(completed.length/total*100)):100):0;
+ const metrics=[["Open",entries.length,"All pending work","tasks","#5278b6","all"],["Due today",due.length,"Tasks and follow-ups","clock","#a77b30","today"],["Overdue",overdue.length,"Requires attention","calendar","#b94747","overdue"],["Completed",completed.length,"Recorded completions","check","#328259","completed"]];
+ return '<section class="my-work-summary" aria-label="Task summary">'+metrics.map(([label,count,desc,icon,color,filter])=>'<button type="button" class="card my-work-metric" style="--metric-color:'+color+'" '+(filter==="completed"?'data-action="task-history-focus"':'data-action="followup-filter" data-value="'+filter+'"')+'><span class="my-work-metric-label">'+ic(icon)+esc(label)+'</span><strong>'+count+'</strong><small>'+esc(desc)+'</small></button>').join("")+'<div class="card my-work-progress"><div class="my-work-progress-heading"><h2>Task progress</h2><strong>'+progress+'%</strong></div><div role="progressbar" aria-label="Task progress" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100" class="task-progress-track '+(total?"":"is-empty")+'"><div class="task-progress-fill" data-task-progress="'+progress+'" style="width:'+progress+'%"></div></div><small>'+completed.length+' of '+total+' done · '+entries.length+' remaining</small></div></section>'
 }
 function myWorkPage(){
- const tasks=d("tasks").filter(assignedToMe),leads=d("leads").filter(assignedToMe),open=tasks.filter(t=>!doneTask(t)),overdue=open.filter(t=>t.date<today()),due=open.filter(t=>t.date===today()),completed=tasks.filter(doneTask),shown=workTab==="completed"?completed:workTab==="today"?due:workTab==="overdue"?overdue:open;
- return pageHeader("My Work","Your assigned leads, client follow-ups and instructions from the team.",button("Refresh","refresh-work","clock")+button("All tasks","nav","tasks","",'data-page="tasks"'))+
- workOverview(tasks)+
- '<div class="my-work-panels">'+followupManager()+
- '<div class="my-work-bottom"><section class="card work-card my-work-panel"><div class="card-header"><div><h2>My assignments</h2><p>'+esc(state.user.name)+'</p></div></div><div class="work-tabs">'+[["open","Open",open.length],["today","Due today",due.length],["overdue","Overdue",overdue.length],["completed","Completed",completed.length]].map(([id,label,count])=>'<button type="button" data-action="work-tab" data-tab="'+id+'" class="'+(id===workTab?"active":"")+'">'+label+' <span>'+count+'</span></button>').join("")+'</div><div class="card-body my-work-scroll" data-scroll-key="assignments-'+esc(workTab)+'">'+handoffTaskRows(sortTasks(shown),{mine:true})+'</div></section><section class="card my-work-panel my-work-leads"><div class="card-header"><h2>My leads <span class="my-work-lead-count">'+leads.length+'</span></h2>'+link("View leads","nav",'data-page="leads"')+'</div>'+myWorkLeadTabs(leads)+'<div class="card-body my-work-scroll" data-scroll-key="leads">'+myWorkLeadList(leads)+'</div></section></div></div>'
+ const scope=taskWorkspaceScope(),tasks=d("tasks").filter(t=>scope==="all"||assignedToMe(t)),leads=d("leads").filter(assignedToMe),entries=followupEntries(scope),completed=tasks.filter(doneTask).sort((a,b)=>String(b.updated||b.created||"").localeCompare(String(a.updated||a.created||"")));
+ return pageHeader("Tasks","Manage assignments, lead follow-ups and callbacks.",button("Refresh","refresh-work","refresh")+button("New task","new","plus","primary",'data-kind="tasks"'))+
+ workOverview(entries,completed)+
+ '<div class="my-work-panels">'+followupManager(entries,scope)+
+ '<div class="my-work-bottom"><section class="card work-card my-work-panel" id="task-history" tabindex="-1"><div class="card-header"><div><h2>Completed tasks <span class="my-work-lead-count">'+completed.length+'</span></h2><p>'+(scope==="all"?"Team history":"My history")+'</p></div></div><div class="card-body my-work-scroll" data-scroll-key="completed-'+esc(scope)+'">'+(completed.length?handoffTaskRows(completed,{mine:true}):empty("No completed tasks yet","Completed work will appear here."))+'</div></section><section class="card my-work-panel my-work-leads"><div class="card-header"><h2>My leads <span class="my-work-lead-count">'+leads.length+'</span></h2>'+link("View leads","nav",'data-page="leads"')+'</div>'+myWorkLeadTabs(leads)+'<div class="card-body my-work-scroll" data-scroll-key="leads">'+myWorkLeadList(leads)+'</div></section></div></div>'
 }
+function followupActionDialog(kind,id,mode){
+ if(busy||page!=="my-work")return;
+ const item=followupEntries(taskWorkspaceScope()).find(r=>r.kind===kind&&r.id===id),row=record(kind,id);if(!item||!row){toast("This item is no longer open.",true);renderView();return}
+ const done=mode==="done",date=item.date||today();
+ const summary='<div class="followup-dialog-contact">'+avatar(item.name)+'<div><strong>'+esc(item.name)+'</strong><small>'+esc(item.label)+(item.date?" · "+esc(fmtDate(item.date)):"")+'</small></div></div>';
+ const body=summary+(done?'<p class="followup-dialog-copy">Mark this item done and remove its active reminder? This does not change the client status or log a new call.</p>':'<div class="field"><label for="followup-new-date">Follow-up date (Sydney time)</label><input id="followup-new-date" name="newDate" type="date" value="'+esc(date)+'" required></div>');
+ openOverlay(done?"Mark as done":"Reschedule follow-up","",body,cancel()+submit(done?"Mark done":"Save schedule"),true,true,done?"check":"calendar");
+ $("#dialog-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;const payload={kind,id,action:mode,expectedUpdated:row.updated,...(done?{}:{newDate:e.target.elements.newDate.value})};
+  setBusy(true);try{
+   const result=await api("followup-action","POST",payload);
+   closeOverlay();try{await refresh();renderView();toast(result.solicitorUpdated?"Follow-up updated · sent to Melissa":done?"Marked done":"Schedule updated")}catch{toast("Saved. Refresh Tasks to see the updated queue.",true)}
+  }catch(err){errorMessage(err.message)}finally{setBusy(false)}
+ });
+}
+
 function activeAssignees(){
  return [...new Map([...(state.users||[]).filter(u=>u.active),{id:state.user.id,name:state.user.name,email:state.user.email,active:true}].map(u=>[String(u.id),u])).values()].sort((a,b)=>String(a.name).localeCompare(String(b.name)))
 }
@@ -2426,7 +2456,7 @@ function portalSidebarMarkup(role,activePage){
  const navIcons={"automation-chat":"message","my-work":"briefcase","solicitor-tasks":"clipboard","call-history":"phone"};
  const sections=[
   ["Client work",["automation-chat","contacts","conversations","appointments","call-history"]],
-  ["Work management",["my-work","solicitor-tasks","tasks"]],
+  ["Work management",["my-work","solicitor-tasks"]],
   ["Administration",["reports","team","integrations","settings"]]
  ];
  const available=new Set(role==="Owner"?sections.flatMap(([,keys])=>keys):solicitorPages.filter(k=>!["solicitor-overview","solicitor-leads"].includes(k)));
@@ -2445,8 +2475,8 @@ function renderPortal(){
  app.innerHTML='<div class="solicitor-shell executive-portal">'+portalSidebarMarkup(state.user.role,page)+'<header class="solicitor-topbar"><div class="portal-heading">Solicitor Workspace<small>Private practice management</small></div><div class="solicitor-account"><span class="avatar">'+esc(initials(state.user.name))+'</span><div><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><main class="solicitor-main content"><div id="view"></div></main></div>';
  renderView();syncDialer();
 }
-function workspacePage(p){return solicitorPortal?p:["leads","pipeline"].includes(p)?"contacts":p==="calls"?"call-history":p}
-function workspaceHash(p){return !solicitorPortal&&p==="contacts"?"leads":p}
+function workspacePage(p){if(p==="tasks")return "my-work";return solicitorPortal?p:["leads","pipeline"].includes(p)?"contacts":p==="calls"?"call-history":p}
+function workspaceHash(p){if(p==="my-work")return "tasks";return !solicitorPortal&&p==="contacts"?"leads":p}
 function landingPage(){
  const h=workspacePage(location.hash.slice(1));
  if(solicitorPortal)return canNavigate(h)?h:"automation-chat";
@@ -2689,7 +2719,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.64");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.70");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -3166,7 +3196,9 @@ document.addEventListener("click",async e=>{
  case "portal-new":if(solicitorPortal&&!busy&&discardDesk()){deskMode=el.dataset.mode;navigate("solicitor-desk")}break;
  case "desk-mode":if(!busy&&discardDesk()){deskMode=el.dataset.mode;renderView()}break;
  case "desk-reset":if(!busy&&discardDesk())renderView();break;
- case "work-tab":workTab=el.dataset.tab;renderView();break;
+ case "task-history-focus":$("#task-history")?.focus({preventScroll:true});$("#task-history")?.scrollIntoView({block:"nearest",behavior:"smooth"});break;
+ case "followup-done":followupActionDialog(kind,id,"done");break;
+ case "followup-reschedule":followupActionDialog(kind,id,"reschedule");break;
  case "my-work-lead-tab":{
   const key=el.dataset.value;if(page!=="my-work"||!LEAD_TABS.some(([,value])=>key===value))break;
   myWorkLeadTab=key;const panel=$(".my-work-leads"),list=panel?.querySelector(".my-work-scroll");

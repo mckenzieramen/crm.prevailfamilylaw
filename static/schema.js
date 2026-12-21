@@ -162,7 +162,9 @@ export const SCHEMA={
     "assigned_uid": "text",
     "assigned_by": "text",
     "assigned_by_uid": "text",
-    "notes": "text"
+    "notes": "text",
+    "followup_kind": ["", "leads", "contacts", "calls"],
+    "followup_id": "text"
   },
   "payments": {
     "contact": "required",

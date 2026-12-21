@@ -1,4 +1,4 @@
-import {SCHEMA,DEFAULTS,CFG} from "./schema.js?v=5.6.64";
+import {SCHEMA,DEFAULTS,CFG} from "./schema.js?v=5.6.70";
 const emailValid=v=>typeof v==="string"&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 export class ApiError extends Error { constructor(message,status=400){super(message);this.status=status} }
 export const fail=(message,status=400)=>{throw new ApiError(message,status)};

@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.64";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.64";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.70";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.70";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.64";
 import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
@@ -230,7 +230,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   p={...p,stage,type:stageType(stage),status:p.status||"Open"};
  }
 
- p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);validateRecord(kind,p,await config());const id=handoffOptions?.recordId||eventId||newId();
+ p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);if(kind==="tasks"){p.followup_kind="";p.followup_id=""}validateRecord(kind,p,await config());const id=handoffOptions?.recordId||eventId||newId();
  const existingCall=async()=>{
   if(!eventId)return null;
   const old=await getDoc("crmRecords",id,"existing call outcome");
@@ -243,6 +243,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
  const replay=await existingCall();if(replay)return replay;
  const followup=handoffOptions?.task?assignmentFields("tasks",clean("tasks",handoffOptions.task),u,null,handoffOptions.assignment):null;
  const taskId=followup?newId():null;
+ if(followup&&kind==="leads"&&p.next_followup===followup.date){followup.followup_kind="leads";followup.followup_id=id}
  const annotation=handoffOptions?.annotation?aiAnnotation(handoffOptions.annotation,u):null,annotationId=annotation?newId():null;
  let linkedContact=null;
  if(kind==="leads"){
@@ -297,17 +298,19 @@ export function profileRenameLinks(list,kind,id,oldName,newName){
  if(links.length>98)fail("This contact has too many linked records to rename safely at once. Contact your administrator.");
  return links
 }
-async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
+async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null,expectedUpdated=null){
  if(!validId(id))fail("Invalid record ID.");if(remove)owner(u);
  const cfg=await config();
- let confirmedRecord=null,solicitorUpdated=false;
+ let confirmedRecord=null,solicitorUpdated=false,relatedChanged=false;
  const updateId=newId();
  const committed=await retryConcurrent(async()=>{
   const old=await getDoc("crmRecords",id,"record");
   if(!old||old.data.kind!==kind)fail("Record not found.");
+  if(expectedUpdated!==null&&old.data.updated!==expectedUpdated)fail("This item changed. Refresh Tasks and try again.");
   if(kind==="conversations"&&old.data.data.status==="Sent"&&!remove)fail("Sent email history cannot be edited.");
   const previous=old.data.data,writes=[];
   let patch={...p};
+  if(kind==="tasks"){patch.followup_kind=previous.followup_kind||"";patch.followup_id=previous.followup_id||""}
   if(!remove&&kind==="contacts"){
    if(Object.hasOwn(patch,"stage")&&CONTACT_STAGES.includes(patch.stage))patch.type=patch.stage==="Closed"?previous.type||"Prospective client":stageType(patch.stage);
    else if(Object.hasOwn(patch,"type")&&patch.type!==previous.type)patch.stage=typeStage(patch.type);
@@ -338,6 +341,30 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
     for(const {doc,data} of updates.values())writes.push(put("crmRecords",doc.id,{data},{prior:doc,mask:Object.keys(data).map(k=>"data."+k),timestamps:["updated"]}));
    }
   }
+  // A handoff may have a task and a lead reminder for the same due date.
+  // Clear or move only that verified shared schedule, not unrelated reminders.
+  relatedChanged=false;
+  if(next&&kind==="tasks"&&previous.status!=="Completed"&&(next.status==="Completed"||next.date!==previous.date)){
+   const sourceKind=previous.followup_kind,sourceId=previous.followup_id;
+   let candidate=sourceKind==="leads"&&validId(sourceId)?sourceId:null;
+   if(!candidate&&!sourceKind&&old.data.created){
+    const matches=(dataCache?.leads||[]).filter(l=>l.created===old.data.created&&l.name===previous.contact&&l.next_followup===previous.date&&sameWorkAssignee(l,previous));
+    if(matches.length===1)candidate=matches[0].id;
+   }
+   if(candidate){
+    const lead=await getDoc("crmRecords",candidate,"linked follow-up");
+    if(lead?.data.kind==="leads"&&lead.data.data.name===previous.contact&&lead.data.data.next_followup===previous.date&&sameWorkAssignee(lead.data.data,previous)&&sameWorkAssignee(lead.data.data,next)&&(sourceKind==="leads"||lead.data.created===old.data.created)){
+     writes.push(put("crmRecords",candidate,{kind:"leads",data:{...lead.data.data,next_followup:next.status==="Completed"?"":next.date}},{prior:lead,rawFields:{created:lead.fields.created},timestamps:["updated"]}));relatedChanged=true
+    }
+   }
+   if(sourceKind==="calls"&&validId(sourceId)){
+    const call=await getDoc("crmRecords",sourceId,"linked callback");
+    if(call?.data.kind==="calls"&&call.data.data.contact===previous.contact&&call.data.data.next_followup===previous.date){
+     const patch=next.status==="Completed"?{next_followup:"",followup_status:"Finished"}:{next_followup:next.date,followup_status:"Need follow-up"};
+     writes.push(put("crmRecords",sourceId,{kind:"calls",data:{...call.data.data,...patch}},{prior:call,rawFields:{created:call.fields.created},timestamps:["updated"]}));relatedChanged=true
+    }
+   }
+  }
   if(remove)writes.push(del("crmRecords",id,old));
   else writes.push(put("crmRecords",id,{kind,data:next},{prior:old,rawFields:{created:old.fields.created},timestamps:["updated"]}));
   confirmedRecord=next?{...next,kind,id,created:old.data.created||""}:null;
@@ -346,7 +373,57 @@ async function changeRecord(kind,id,p,u,remove=false,trustedAssignment=null){
   writes.push(audit(u,remove?"Deleted":"Updated",kind+" #"+id));return writes
  });
  const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
- return {id,ok:true,solicitorUpdated,...(confirmedRecord&&stamp?{record:{...confirmedRecord,updated:stamp}}:{})}
+ return {id,ok:true,solicitorUpdated,relatedChanged,...(confirmedRecord&&stamp?{record:{...confirmedRecord,updated:stamp}}:{})}
+}
+function sameWorkAssignee(a,b){
+ if(a.assigned_uid&&b.assigned_uid)return a.assigned_uid===b.assigned_uid;
+ return !!a.assigned&&identityKey(a.assigned)===identityKey(b.assigned)
+}
+function workAssignedTo(r,u){return r.assigned_uid?r.assigned_uid===u.id:!!r.assigned&&[u.name,u.email,u.email?.split("@")[0]].map(identityKey).includes(identityKey(r.assigned))}
+const workDay=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+async function followupAction(input,u){
+ const {kind,id,action,expectedUpdated,newDate}=input||{};
+ if(!["tasks","leads","contacts","calls"].includes(kind)||!validId(id)||!["done","reschedule"].includes(action)||typeof expectedUpdated!=="string"||!expectedUpdated)fail("Invalid follow-up action.");
+ if(action==="reschedule"&&(!/^\d{4}-\d{2}-\d{2}$/.test(newDate||"")||!Number.isFinite(Date.parse(newDate))||new Date(newDate).toISOString().slice(0,10)!==newDate))fail("Choose a valid follow-up date.");
+ if(kind==="tasks"){
+  const task=await getDoc("crmRecords",id,"follow-up task");
+  if(!task||task.data.kind!==kind||task.data.updated!==expectedUpdated||task.data.data.status==="Completed")fail("This task changed. Refresh Tasks and try again.");
+  if(u.role!=="Owner"&&!workAssignedTo(task.data.data,u))fail("This task is not assigned to you.");
+  return changeRecord(kind,id,action==="done"?{status:"Completed"}:{date:newDate},u,false,null,expectedUpdated)
+ }
+ const historyId=newId(),updateId=newId();let solicitorUpdated=false;
+ await retryConcurrent(async()=>{
+  const source=await getDoc("crmRecords",id,"follow-up");
+  if(!source||source.data.kind!==kind||source.data.updated!==expectedUpdated)fail("This follow-up changed. Refresh Tasks and try again.");
+  const currentRecord=parseRecord(source),name=kind==="calls"?currentRecord.contact:currentRecord.name;
+  const rows=(await listDocs("crmRecords",{stage:"follow-up association"})).map(parseRecord).filter(Boolean);
+  const people=handoffPerson(rows,{contact:name,phone:currentRecord.phone});
+  if(kind==="calls"&&!people&&u.role!=="Owner")fail("Resolve the linked contact before modifying this callback.");
+  const person=people?.find(x=>x.kind==="contacts"),lead=people?.find(x=>x.kind==="leads");
+  const ownerRecord=currentRecord.assigned_uid||currentRecord.assigned?currentRecord:lead?.assigned_uid||lead?.assigned?lead:person||{};
+  if(u.role!=="Owner"&&!workAssignedTo(ownerRecord,u))fail("This follow-up is not assigned to you.");
+  if(kind==="calls"){
+   const matching=rows.filter(r=>r.kind==="calls"&&r.contact===name).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||String(b.time||"").localeCompare(String(a.time||""))||String(b.created).localeCompare(String(a.created)));
+   if(matching[0]?.id!==id||!(currentRecord.followup_status==="Need follow-up"||currentRecord.next_followup&&!currentRecord.followup_status))fail("This callback is no longer pending.");
+  }else if(kind==="contacts"){
+   if(currentRecord.stage!=="New Lead"&&!(currentRecord.type==="Prospective client"&&!currentRecord.stage))fail("This is no longer a new lead.");
+   if(lead)fail("Open the linked lead follow-up instead.");
+  }else if(["Closed","Lost lead","Completed"].includes(currentRecord.status)||!currentRecord.next_followup&&currentRecord.status!=="New enquiry")fail("This follow-up is no longer pending.");
+  const writes=[],existingReview=rows.some(r=>r.kind==="tasks"&&r.followup_kind===kind&&r.followup_id===id);
+  if(kind!=="calls"&&!currentRecord.next_followup&&existingReview)fail("This lead review has already been handled.");
+  const patch=kind==="calls"?(action==="done"?{next_followup:"",followup_status:"Finished"}:{next_followup:newDate,followup_status:"Need follow-up"}):kind==="leads"?{next_followup:action==="done"?"":newDate}:{};
+  writes.push(put("crmRecords",id,{kind,data:{...source.data.data,...patch}},{prior:source,rawFields:{created:source.fields.created},timestamps:["updated"]}));
+  // Each standalone completed follow-up becomes a real completed task, so
+  // the unified progress total and history remain accurate after refresh.
+  if(action==="done"||kind==="contacts"){
+   const task=clean("tasks",{title:kind==="calls"?"Callback":currentRecord.next_followup?"Lead follow-up":"New lead review",contact:name,date:action==="done"?(currentRecord.next_followup||workDay()):newDate,status:action==="done"?"Completed":"To do",priority:"Normal",assigned:ownerRecord.assigned||u.name,assigned_uid:ownerRecord.assigned_uid||(ownerRecord.assigned?"":u.id),assigned_by:ownerRecord.assigned_by||u.name,assigned_by_uid:ownerRecord.assigned_by_uid||u.id,notes:action==="done"?"Follow-up marked done.":"Follow-up scheduled.",followup_kind:kind,followup_id:id});
+   validateRecord("tasks",task,await config());writes.push(put("crmRecords",historyId,{kind:"tasks",data:task},{prior:null,timestamps:["created","updated"]}));
+  }
+  const msg=kind==="calls"?await leadUpdateWrite(kind,{...currentRecord,...patch},u,updateId,currentRecord):null;
+  solicitorUpdated=!!msg;if(msg)writes.push(msg);
+  writes.push(audit(u,action==="done"?"Completed follow-up":"Rescheduled follow-up",kind+" #"+id));return writes
+ });
+ return {ok:true,id,solicitorUpdated,relatedChanged:true}
 }
 const teamChatEmails=new Set(["cliffjandee@prevailfamilylaw.com.au","melissa@prevailfamilylaw.com.au"]);
 function teamChatAccess(u){if(!teamChatEmails.has(String(u.email||"").toLowerCase()))fail("This private chat is available only to Cliff and Melissa.")}
@@ -535,6 +612,7 @@ export async function request(path,method="GET",p=null){
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
   if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads","tasks"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,updated,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:kind==="tasks"?{id,kind,contact,created,updated,status}:{id,kind,name,created,updated,type,stage,status,email,phone})}}
+  if(path==="followup-action"&&method==="POST")return await followupAction(p,u);
   if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
    owner(u);let next=cleanSettings(p,await config());
