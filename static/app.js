@@ -1558,12 +1558,12 @@ function annotationCommandKeydown(e){
 const noteImageDrafts=new Map(),noteImageWorking=new Set();
 const noteImageSafe=v=>typeof v==="string"&&v.length<=90000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 function notePictureMarkup(){
- return '<div class="note-pictures" id="note-pictures"><div id="note-picture-preview" class="note-picture-preview"></div><div class="note-pictures-tools"><button type="button" class="btn small note-attach-button" id="note-picture-pick" title="Attach up to 3 pictures">'+ic("image")+'<span>Attach image</span></button><input type="file" id="note-picture-file" accept="image/png,image/jpeg,image/webp" multiple hidden><span class="note-picture-help">Paste or drag images here</span><small id="note-picture-status" role="status" title="Up to 3 pictures per note">0/3</small></div></div>'
+ return '<div class="note-pictures" id="note-pictures"><div id="note-picture-preview" class="note-picture-preview"></div><div class="note-pictures-tools"><button type="button" class="btn small note-attach-button" id="note-picture-pick" title="Attach up to 3 pictures">'+ic("image")+'<span>Attach image</span></button><input type="file" id="note-picture-file" accept="image/png,image/jpeg,image/webp" multiple hidden><small id="note-picture-status" role="status" hidden></small></div></div>'
 }
 function noteImagePreview(form,contact){
  const list=noteImageDrafts.get(contact)||[],preview=$("#note-picture-preview",form),status=$("#note-picture-status",form);
  if(preview)preview.innerHTML=list.map((src,i)=>noteImageSafe(src)?'<div class="note-picture-thumb"><img src="'+esc(src)+'" alt="Pending note picture '+(i+1)+'"><button type="button" data-note-remove="'+i+'" title="Remove picture" aria-label="Remove picture '+(i+1)+'">'+ic("close")+'</button></div>':"").join("");
- if(status)status.textContent=noteImageWorking.has(contact)?"Preparing pictures…":list.length+"/3";
+ if(status){status.hidden=!noteImageWorking.has(contact);status.textContent=status.hidden?"":"Preparing pictures…"}
  if(form.elements.message)form.elements.message.required=form.elements.channel.value!=="Note"||!list.length;
  const pick=$("#note-picture-pick",form);if(pick)pick.disabled=noteImageWorking.has(contact)||list.length>=3||busy;
  const save=$("button[type=submit]",form);if(save)save.disabled=noteImageWorking.has(contact)||busy;
