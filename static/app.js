@@ -2557,19 +2557,32 @@ function openBrowserDraft(key){
 }
 function captureBrowserOutcome(snap){
  const c=snap?.call,key=browserCallKey(c);
- if(!state||!key||snap.active||c.state!=="ended"||capturedBrowserCalls.has(key))return false;
+ if(!state||!key||snap.active||c.state!=="ended")return false;
+ if(capturedBrowserCalls.has(key)){const draft=pendingBrowserCalls.find(x=>x.key===key);if(draft)draft.call={...c};return false}
  capturedBrowserCalls.add(key);
  const prior=activeBrowserDraft?.key===browserLiveKey(c)?activeBrowserDraft:null;
  pendingBrowserCalls.push(prior?{...prior,key,call:{...c}}:newBrowserDraft(key,c));
  if(prior)activeBrowserDraft=null;
  dialPanelOpen=true;dialMinimized=false;return true
 }
-function browserOutcomeSuggestion(c){return c.answeredAt!=null?"Answered":c.direction==="Inbound"?"Missed":"No answer"}
+function browserOutcomeSuggestion(c){
+ if(c.answeredAt!=null)return "Answered";
+ if(c.direction==="Inbound")return c.localHangup?"Rejected":"Missed";
+ if([486,600].includes(c.sipStatus))return "Busy";if(c.sipStatus===603)return "Rejected";if([404,410,484,604].includes(c.sipStatus))return "Wrong number";
+ if(c.sipStatus&&![408,480,487].includes(c.sipStatus)||/Connection lost|Disconnected|Unable to start/.test(c.reason||""))return "Failed";
+ return "No answer";
+}
+function browserCallDiagnostics(c){
+ const parts=[c.reason||"End reason unavailable"];
+ if(Number.isFinite(c.attemptDuration))parts.push("Attempt "+callClock(c.attemptDuration));
+ if(Number.isFinite(c.ringDuration))parts.push("Alerting "+callClock(c.ringDuration));
+ return parts.join(" · ");
+}
 function browserOutcomeCard(draft,live=false){
  const c=draft.call,options=CALL_OUTCOMES.map(status=>'<label class="outcome-choice"><input type="radio" name="status" value="'+esc(status)+'" '+(draft.status===status?"checked":"")+' required><span>'+esc(status)+'</span></label>').join("");
  const actions=CALL_FOLLOWUP.map(value=>'<label class="outcome-choice followup-choice"><input type="radio" name="followup_status" value="'+esc(value)+'" '+(draft.followup_status===value?"checked":"")+' required><span>'+esc(value)+'</span></label>').join("");
  const summary='<div class="outcome-summary"><span class="outcome-summary-icon">'+ic("check")+'</span><div><strong>Call ended</strong><small>'+esc(c.direction||"Call")+(pendingBrowserCalls.length>1?" · "+pendingBrowserCalls.length+" pending":"")+'</small></div><span class="outcome-duration">'+esc(callClock(c.duration))+'</span></div>';
- return '<form id="browser-outcome-form" class="browser-outcome-form" data-mode="'+(live?"live":"ended")+'" data-key="'+esc(draft.key)+'">'+(live?'<div class="live-outcome-heading"><strong>Call details</strong><span class="pill gold">Draft</span></div>':summary)+'<div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">'+(live?"Choose a provisional outcome; you can change it after the call.":"Suggested: "+esc(browserOutcomeSuggestion(c))+" · Confirm the actual result.")+'</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea></div>'+(live?'<div class="live-outcome-note">'+ic("info")+' Draft updates appear in Conversations. Review and save after the call.</div>':'<div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div>')+'</form>'
+ return '<form id="browser-outcome-form" class="browser-outcome-form" data-mode="'+(live?"live":"ended")+'" data-key="'+esc(draft.key)+'">'+(live?'<div class="live-outcome-heading"><strong>Call details</strong><span class="pill gold">Draft</span></div>':summary+'<div class="section-note" role="status">'+esc(browserCallDiagnostics(c))+'</div>')+'<div class="outcome-contact"><label for="outcome-contact-name">Contact</label><input id="outcome-contact-name" name="contact" value="'+esc(draft.contact)+'" placeholder="Enter contact name" required><label for="outcome-contact-phone">Phone number</label><input id="outcome-contact-phone" name="phone" type="tel" value="'+esc(draft.phone)+'" placeholder="Enter phone if known"></div><fieldset class="outcome-section"><legend>1. Call outcome</legend><small class="outcome-hint">'+(live?"Choose a provisional outcome; you can change it after the call.":"Suggested: "+esc(browserOutcomeSuggestion(c))+" · Confirm the actual result.")+'</small><div class="outcome-grid">'+options+'</div></fieldset><fieldset class="outcome-section" id="outcome-followup-step" '+(draft.status?"":"hidden")+'><legend>2. Follow-up decision</legend><div class="followup-grid">'+actions+'</div><div id="outcome-callback" class="outcome-callback" '+(draft.followup_status==="Need follow-up"?"":"hidden")+'><label for="outcome-date">Callback date (optional)</label><input type="date" id="outcome-date" name="next_followup" value="'+esc(draft.next_followup)+'"></div></fieldset><div class="outcome-notes"><label for="outcome-notes">Call notes (optional)</label><textarea name="notes" id="outcome-notes" rows="2" maxlength="14000" placeholder="Add a brief summary…">'+esc(draft.notes)+'</textarea></div>'+(live?'<div class="live-outcome-note">'+ic("info")+' Draft updates appear in Conversations. Review and save after the call.</div>':'<div class="outcome-footer"><button type="button" class="btn small" data-action="phone-outcome-later" '+(browserOutcomeSaving?"disabled":"")+'>Later</button><button type="submit" class="btn primary" '+(!draft.status||!draft.followup_status||browserOutcomeSaving?"disabled":"")+'>'+ic("check")+(browserOutcomeSaving?"Saving…":"Save outcome")+'</button></div>')+'</form>'
 }
 function updateBrowserOutcomeDraft(target){
  const form=target?.closest?.("#browser-outcome-form");if(!form)return false;
@@ -2588,7 +2601,7 @@ function browserOutcomePayload(draft){
  if(!CALL_OUTCOMES.includes(draft.status)||!CALL_FOLLOWUP.includes(draft.followup_status))throw Error("Select both the call outcome and follow-up decision.");
  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(started),date=Object.fromEntries(parts.map(p=>[p.type,p.value]));
  const time=new Intl.DateTimeFormat("en-GB",{timeZone:"Australia/Sydney",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(started);
- const notes=["Browser call duration: "+callClock(c.duration)+".",c.reason||"",String(draft.notes||"").trim()].filter(Boolean).join("\n");
+ const notes=["Browser call duration: "+callClock(c.duration)+".",browserCallDiagnostics(c),String(draft.notes||"").trim()].filter(Boolean).join("\n");
  return {contact,phone:String(draft.phone||"").trim(),direction:c.direction==="Inbound"?"Inbound":"Outbound",status:draft.status,followup_status:draft.followup_status,date:date.year+"-"+date.month+"-"+date.day,time,duration:Math.ceil(Math.max(0,Number(c.duration)||0)/60),next_followup:draft.followup_status==="Need follow-up"?draft.next_followup||"":"",notes};
 }
 async function saveBrowserOutcome(form){
@@ -2656,7 +2669,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.57"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.58"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI,onAudioIssue:message=>toast(message,true)})
  });

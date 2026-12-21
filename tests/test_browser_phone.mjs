@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {createLocalRingback,createBrowserPhone,connectionOptions,normalizeNumber,SIP_WSS,SIP_HOST} from "../static/browser-phone.js";
+import {callRejectionReason,createLocalRingback,createBrowserPhone,connectionOptions,normalizeNumber,SIP_WSS,SIP_HOST} from "../static/browser-phone.js";
 class FakeSIP {
  static latest;
  constructor(url,options){this.url=url;this.options=options;this.delegate=options.delegate;FakeSIP.latest=this}
@@ -67,3 +67,19 @@ class FakeContext {constructor(){this.state="suspended";this.sampleRate=8000;thi
 const local=createLocalRingback({AudioContext:FakeContext});await local.prime();local.start();await Promise.resolve();assert.equal(played,1);assert(generated.some(x=>x!==0));assert(generated.slice(10000).every(x=>x===0));local.stop();assert.equal(stopped,1);local.close();assert.equal(closed,1);
 const cancelled=createLocalRingback({AudioContext:FakeContext});cancelled.start();cancelled.stop();await new Promise(r=>setTimeout(r,0));assert.equal(played,1);cancelled.close();
 console.log("PASS: ringback cadence generation, actual alerting, early media, answer, hangup, reject, stale callbacks and cancelled playback");
+
+assert.equal(callRejectionReason({message:{statusCode:486}}).reason,"SIP 486 — Destination busy");
+assert.equal(callRejectionReason({message:{statusCode:603}}).sipStatus,603);
+assert.equal(callRejectionReason({}).sipStatus,null);
+const diagnostic=createBrowserPhone({SimpleUser:FakeSIP,audio,ringback:cue,now:()=>now,timeoutMs:100});
+await diagnostic.connect({username:"example",password:"fake"});
+await diagnostic.dial("+61400000000");const delegate=FakeSIP.latest.invite.requestDelegate;
+now+=2000;delegate.onProgress({message:{statusCode:180}});
+now+=7000;FakeSIP.latest.delegate.onCallHangup();
+assert.equal(diagnostic.snapshot().call.reason,"Ended before answer (no SIP code reported)");
+assert.equal(diagnostic.snapshot().call.duration,0);assert.equal(diagnostic.snapshot().call.attemptDuration,9);assert.equal(diagnostic.snapshot().call.ringDuration,7);
+delegate.onReject({message:{statusCode:486}});
+assert.equal(diagnostic.snapshot().call.sipStatus,486);assert.equal(diagnostic.snapshot().call.reason,"SIP 486 — Destination busy");
+await diagnostic.dial("+61400000000");const invite2=FakeSIP.latest.invite.requestDelegate;await diagnostic.hangup();invite2.onReject({message:{statusCode:487}});assert.equal(diagnostic.snapshot().call.reason,"Ended from CRM (SIP 487)");
+await diagnostic.disconnect();
+console.log("PASS: SIP response, late final response, local hangup and separate attempt/ring duration");

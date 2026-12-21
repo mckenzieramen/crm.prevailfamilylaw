@@ -60,6 +60,12 @@ export function createLocalRingback({AudioContext=globalThis.AudioContext||globa
  function close(){stop();const old=context;context=null;resuming=null;if(old)try{Promise.resolve(old.close()).catch(()=>{})}catch{}}
  return {prime,start,stop,close};
 }
+export function callRejectionReason(response){
+ const status=Number(response?.message?.statusCode);
+ if(!Number.isInteger(status)||status<300||status>699)return {sipStatus:null,reason:"Call rejected or unavailable (no SIP code reported)"};
+ const meaning={400:"Bad call request",401:"Authentication required",402:"Payment required",403:"Call forbidden",404:"Destination not found",407:"Proxy authentication required",408:"Request timed out",410:"Destination gone",480:"Temporarily unavailable",484:"Incomplete address",486:"Destination busy",487:"Request terminated",488:"Media or session not acceptable",500:"Server error",502:"Bad gateway",503:"Service unavailable",504:"Gateway timeout",600:"Busy everywhere",603:"Declined",604:"Destination does not exist",606:"Session not acceptable"}[status]||"Call rejected or unsuccessful";
+ return {sipStatus:status,reason:"SIP "+status+" — "+meaning};
+}
 export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Date.now(),timeoutMs=20000,isOnline=()=>typeof navigator==="undefined"||navigator.onLine!==false,retryDelays=[2000,5000,10000,20000,30000,60000],mediaDevices=globalThis.navigator?.mediaDevices,onAudioIssue=()=>{},ringback=createLocalRingback({onIssue:onAudioIssue})}){
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
  let hasRegistered=false,retryTimer=null,retryIndex=0,retryInFlight=false,retryNotBefore=0;
@@ -67,7 +73,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  let audioTimer=null,audioSwitchBusy=false,audioSwitchAgain=false,audioListening=false,ringbackEligible=false,ringbackPlaying=false,ringbackListening=false;
  const replacementTracks=new Set();
  const busy=()=>!!call&&!call.endedAt;
- const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt?Math.max(0,Math.floor(((call.endedAt||now())-call.answeredAt)/1000)):0}:null,active:busy()});
+ const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt!=null?Math.max(0,Math.floor(((call.endedAt??now())-call.answeredAt)/1000)):0,attemptDuration:Math.max(0,Math.floor(((call.endedAt??now())-call.startedAt)/1000)),ringDuration:call.rangAt!=null?Math.max(0,Math.floor(((call.answeredAt??call.endedAt??now())-call.rangAt)/1000)):null}:null,active:busy()});
  function syncRingback(){
   const remotePlaying=!!audio?.srcObject&&!audio.paused&&audio.readyState>=2;
   const shouldPlay=busy()&&call.direction==="Outbound"&&call.state==="ringing"&&ringbackEligible&&!remotePlaying;
@@ -211,7 +217,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
     onCallCreated(){if(current()&&busy())emit()},
     onCallReceived(){if(!current())return;call={direction:"Inbound",number:"",contact:"",state:"incoming",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit()},
     onCallAnswered(){if(!current()||!busy())return;call.answeredAt=now();call.state="active";call.muted=false;startAudioRouting();emit();try{audio.play()?.catch(()=>{})}catch{}},
-    onCallHangup(){if(current())endCall(call?.reason||"Call ended")}
+    onCallHangup(){if(current())endCall(call?.reason||(call?.localHangup?"Ended from CRM":call?.answeredAt!=null?"Call ended":"Ended before answer (no SIP code reported)"))}
    };
    user=new SimpleUser(SIP_WSS,connectionOptions(credentials,audio,delegate));
    regTimer=setTimeout(()=>failure("Crazytel registration timed out. Verify WebRTC is enabled, credentials and network."),timeoutMs);
@@ -230,16 +236,16 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   const outboundCall=call,client=user;
   try{await client.call("sip:"+n+"@"+SIP_HOST,{}, {requestDelegate:{
    onProgress(response){if(call!==outboundCall||user!==client||!busy()||call.answeredAt||call.state==="ending")return;const status=Number(response?.message?.statusCode);
-    if(status===180){call.state="ringing";ringbackEligible=true}
+    if(status===180){call.state="ringing";call.rangAt??=now();ringbackEligible=true}
     else if(status===183&&response?.message?.body){ringbackEligible=false;call.state="dialing"}
     emit()
    },
-   onReject(){if(call===outboundCall&&user===client&&busy())endCall("Call rejected or unavailable")}
+   onReject(response){if(call!==outboundCall||user!==client||call.answeredAt!=null)return;const result=callRejectionReason(response);call.sipStatus=result.sipStatus;const reason=call.localHangup?"Ended from CRM"+(result.sipStatus?" (SIP "+result.sipStatus+")":""):result.reason;call.reason=reason;if(busy())endCall(reason);else if(call.endedAt!=null)emit()}
   }});}
   catch(e){if(call===outboundCall&&user===client)endCall("Unable to start call");throw Error(e.name==="NotAllowedError"?"Allow microphone access and retry.":"Unable to start the call. Check microphone and Crazytel connection.")}
  }
  async function answer(){if(!busy()||call.state!=="incoming")return;call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
- async function hangup(){if(!busy())return;const ending=call,incoming=call.state==="incoming";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(incoming?"Call rejected":"Call ended")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
+ async function hangup(){if(!busy())return;const ending=call,incoming=call.state==="incoming";call.localHangup=true;call.reason=incoming?"Declined from CRM":"Ended from CRM";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(call.reason||"Ended from CRM")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
  function toggleMute(){if(!busy()||call.state!=="active"||!user)return;call.muted=!call.muted;if(call.muted)user.mute();else user.unmute();emit()}
  // Use negotiated RTP telephone-event tones for IVR, not the dial input.
  // Space fast successive presses so RTCDTMFSender does not replace a pending tone.
