@@ -2746,16 +2746,28 @@ function positionFloatingDialer(){
  const placement=dialerPlacement(anchor?.getBoundingClientRect(),bar?.getBoundingClientRect(),vw,popover.getBoundingClientRect().width);
  popover.style.setProperty("--dial-top",placement.top+"px");popover.style.setProperty("--dial-right",placement.right+"px");
 }
-function closeFloatingDialer(){
- if(!dialPanelOpen)return;
+function closeFloatingDialer(immediate=false){
+ if(!dialPanelOpen&&!immediate)return;
  // Leave active calls accessible in the minimized header; never hang up or unregister.
  if(phoneSnapshot().active){if(!dialMinimized){dialMinimized=true;syncDialer()}return}
  dialPanelOpen=false;dialMinimized=false;updateThreadDialerButtons();
+ if(immediate){clearTimeout(dialClosingTimer);dialClosingTimer=null;if(dialPanel)dialPanel.innerHTML="";return}
  const popover=dialPanel&&$(".floating-dialer",dialPanel);
  if(!popover||window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){syncDialer();return}
  popover.classList.add("dial-closing");popover.setAttribute("aria-hidden","true");popover.inert=true;
  clearTimeout(dialClosingTimer);
  dialClosingTimer=setTimeout(()=>{dialClosingTimer=null;if(!dialPanelOpen&&dialPanel)dialPanel.innerHTML=""},170);
+}
+function deferBrowserOutcome(el){
+ if(browserOutcomeSaving||phoneSnapshot().active)return;
+ const form=el?.closest?.("#browser-outcome-form"),draft=form&&pendingBrowserCalls.find(x=>x.key===form.dataset.key);
+ if(form&&draft){
+  const values=formObject(form);
+  for(const k of ["contact","phone","notes","status","followup_status","next_followup"])if(Object.hasOwn(values,k))draft[k]=values[k];
+ }
+ // Keep the pending in-memory draft, but remove the popover immediately.
+ closeFloatingDialer(true);
+ if(selectedThread)refreshConversationDraftPreview(true);
 }
 function handleDialerOutsideClick(e){
  if(!dialPanelOpen||dialMinimized||!state||overlay?.innerHTML)return;
@@ -2999,7 +3011,8 @@ document.addEventListener("click",async e=>{
  case "phone-mute":phoneController?.toggleMute();break;
  case "phone-dtmf":if(phoneController&&phoneSnapshot().call?.state==="active"){try{await phoneController.sendDTMF(el.dataset.key)}catch(err){toast(err.message||"Unable to send phone menu digit.",true)}}break;
  case "phone-draft-open":openBrowserDraft(el.dataset.key);break;
- case "browser-clear":case "phone-outcome-later":closeFloatingDialer();break;
+ case "browser-clear":closeFloatingDialer();break;
+ case "phone-outcome-later":e.preventDefault();deferBrowserOutcome(el);break;
  case "browser-log":captureBrowserOutcome(phoneSnapshot());dialPanelOpen=true;dialMinimized=false;syncDialer();break;
  case "dial-call":{if(phoneSnapshot().active)break;if(pendingBrowserCalls.length){dialPanelOpen=true;dialMinimized=false;syncDialer();toast("Save the previous call outcome first.");break}if(phoneSnapshot().phase==="reconnecting"){toast("Crazytel is reconnecting automatically. Please wait.");break}if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
   let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");
