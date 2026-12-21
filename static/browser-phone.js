@@ -27,6 +27,7 @@ export function registrationError(response){
 // Local ringback is a playback-only cue for an outbound SIP 180 response.
 // Prime the AudioContext from the Call button gesture; never send tones to the microphone.
 export function createLocalRingback({AudioContext=globalThis.AudioContext||globalThis.webkitAudioContext,onIssue=()=>{}}={}){
+ let endSource=null,endGeneration=0;
  let context=null,source=null,desired=false,generation=0,resuming=null,reported=false;
  function prime(){
   try{
@@ -57,8 +58,18 @@ export function createLocalRingback({AudioContext=globalThis.AudioContext||globa
    }catch{stop();issue()}
   });
  }
- function close(){stop();const old=context;context=null;resuming=null;if(old)try{Promise.resolve(old.close()).catch(()=>{})}catch{}}
- return {prime,start,stop,close};
+ function cancelEnd(){endGeneration++;if(endSource){try{endSource.stop()}catch{}try{endSource.disconnect()}catch{}endSource=null}}
+ function ended(){
+  stop();cancelEnd();const token=endGeneration;
+  void prime().then(ok=>{if(!ok||!context||token!==endGeneration)return;
+   try{const rate=context.sampleRate,buffer=context.createBuffer(1,Math.round(rate*.36),rate),samples=buffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++){const t=i/rate,v=t<.12?t:t>=.20&&t<.32?t-.20:-1;if(v<0)continue;const fade=Math.max(0,Math.min(1,v/.008,(.12-v)/.008));samples[i]=.16*fade*Math.sin(2*Math.PI*480*t)}
+    const cue=context.createBufferSource();endSource=cue;cue.buffer=buffer;cue.connect(context.destination);cue.onended=()=>{try{cue.disconnect()}catch{}if(endSource===cue)endSource=null};cue.start();
+   }catch{issue()}
+  });
+ }
+ function close(){stop();cancelEnd();const old=context;context=null;resuming=null;if(old)try{Promise.resolve(old.close()).catch(()=>{})}catch{}}
+ return {prime,start,stop,close,ended,cancelEnd};
 }
 export function callRejectionReason(response){
  const status=Number(response?.message?.statusCode);
@@ -137,7 +148,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  }
  function endCall(reason="Call ended"){
   if(!busy())return;
-  call.endedAt=now();call.state="ended";call.muted=false;call.reason=reason;stopMedia();emit()
+  call.endedAt=now();call.state="ended";call.muted=false;call.reason=reason;stopMedia();if(!closing)ringback.ended?.();emit()
  }
  async function disconnect(){
   const old=user;epoch++;user=null;hasRegistered=false;clearRetry();clearTimeout(regTimer);regTimer=null;
@@ -232,7 +243,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  }
  async function dial(number,contact=""){
   const n=normalizeNumber(number);if(phase!=="registered"||!user)throw Error("Connect Crazytel first.");if(busy())throw Error("A call is already in progress.");
-  call={direction:"Outbound",number:n,contact:String(contact||""),state:"dialing",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};ringbackEligible=false;void ringback.prime();observeRingbackAudio();emit();
+  call={direction:"Outbound",number:n,contact:String(contact||""),state:"dialing",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};ringbackEligible=false;ringback.cancelEnd?.();void ringback.prime();observeRingbackAudio();emit();
   const outboundCall=call,client=user;
   try{await client.call("sip:"+n+"@"+SIP_HOST,{}, {requestDelegate:{
    onProgress(response){if(call!==outboundCall||user!==client||!busy()||call.answeredAt||call.state==="ending")return;const status=Number(response?.message?.statusCode);
@@ -244,8 +255,8 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   }});}
   catch(e){if(call===outboundCall&&user===client)endCall("Unable to start call");throw Error(e.name==="NotAllowedError"?"Allow microphone access and retry.":"Unable to start the call. Check microphone and Crazytel connection.")}
  }
- async function answer(){if(!busy()||call.state!=="incoming")return;call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
- async function hangup(){if(!busy())return;const ending=call,incoming=call.state==="incoming";call.localHangup=true;call.reason=incoming?"Declined from CRM":"Ended from CRM";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(call.reason||"Ended from CRM")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
+ async function answer(){if(!busy()||call.state!=="incoming")return;ringback.cancelEnd?.();void ringback.prime();call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
+ async function hangup(){if(!busy())return;void ringback.prime();const ending=call,incoming=call.state==="incoming";call.localHangup=true;call.reason=incoming?"Declined from CRM":"Ended from CRM";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(call.reason||"Ended from CRM")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
  function toggleMute(){if(!busy()||call.state!=="active"||!user)return;call.muted=!call.muted;if(call.muted)user.mute();else user.unmute();emit()}
  // Use negotiated RTP telephone-event tones for IVR, not the dial input.
  // Space fast successive presses so RTCDTMFSender does not replace a pending tone.
