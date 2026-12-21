@@ -159,6 +159,32 @@ console.log("PASS: handoff completion clears only its linked schedule; standalon
 
 await assert.rejects(()=>request("records/leads/"+ids.leads,"DELETE"),/Owner access required/);
 await request("logout","POST",{});await request("login","POST",{email:owner.email,password:owner.password});await request("state");
+// Schedules are optional and can be explicitly added/removed without completing a task.
+const unscheduled=await request("records/tasks","POST",{title:"No deadline",priority:"Normal",status:"To do",assigned:"Test Owner"});
+assert.equal(unscheduled.record.date,"");
+await request("followup-action","POST",{kind:"tasks",id:unscheduled.id,action:"reschedule",newDate:"2027-01-15",expectedUpdated:unscheduled.record.updated});
+state=await request("state");let blankTask=state.tasks.find(t=>t.id===unscheduled.id);assert.equal(blankTask.date,"2027-01-15");
+await request("followup-action","POST",{kind:"tasks",id:blankTask.id,action:"clear-date",expectedUpdated:blankTask.updated});
+state=await request("state");blankTask=state.tasks.find(t=>t.id===unscheduled.id);assert.equal(blankTask.date,"");assert.equal(blankTask.status,"To do");
+await request("followup-action","POST",{kind:"tasks",id:blankTask.id,action:"done",expectedUpdated:blankTask.updated});
+state=await request("state");blankTask=state.tasks.find(t=>t.id===unscheduled.id);assert.equal(blankTask.date,"");assert.equal(blankTask.status,"Completed");
+const pairLead=await request("records/leads","POST",{name:"Paired callback",email:"pair@example.test",source:"Referral",service:"Family law advice",status:"Contacted",priority:"Normal",assigned:"Test Owner",next_followup:"2027-01-12"});
+const pairCall=await request("records/calls","POST",{contact:"Paired callback",direction:"Outbound",status:"Left voicemail",followup_status:"Need follow-up",date:"2027-01-10",next_followup:"2027-01-13"});
+let pairAction={kind:"calls",id:pairCall.id,action:"done",expectedUpdated:pairCall.record.updated,relatedLeadId:pairLead.id,relatedLeadUpdated:pairLead.record.updated};
+await assert.rejects(()=>request("followup-action","POST",pairAction),/linked reminder changed/i);
+await request("followup-action","POST",{kind:"calls",id:pairCall.id,action:"clear-date",expectedUpdated:pairCall.record.updated});
+state=await request("state");
+const pairCurrent=state.calls.find(c=>c.id===pairCall.id);assert.equal(pairCurrent.next_followup,"");assert.equal(pairCurrent.followup_status,"Need follow-up");
+pairAction.expectedUpdated=pairCurrent.updated;
+await request("followup-action","POST",pairAction);
+await assert.rejects(()=>request("followup-action","POST",pairAction),/changed/);
+state=await request("state");const pairAfterLead=state.leads.find(l=>l.id===pairLead.id),pairAfterCall=state.calls.find(c=>c.id===pairCall.id);
+assert.equal(pairAfterLead.next_followup,"");assert.equal(pairAfterLead.status,"Contacted");
+assert.equal(pairAfterCall.status,"Left voicemail");assert.equal(pairAfterCall.followup_status,"Finished");
+const pairHistory=state.tasks.filter(t=>t.followup_kind==="calls"&&t.followup_id===pairCall.id);
+assert.equal(pairHistory.length,1);assert.equal(pairHistory[0].status,"Completed");
+await request("records/leads/"+pairLead.id,"DELETE");await request("records/calls/"+pairCall.id,"DELETE");
+console.log("PASS: optional task dates, clear-date without completion, paired atomic completion and distinct deadlines/stale replay protection.");
 const callbackAck=await request("records/calls/"+ids.calls,"PUT",{followup_status:"Need follow-up",next_followup:"2027-01-12"});
 await request("followup-action","POST",{kind:"calls",id:ids.calls,action:"done",expectedUpdated:callbackAck.record.updated});
 state=await request("state");

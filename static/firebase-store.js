@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.70";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.70";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.71";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.71";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.64";
 import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
@@ -382,14 +382,16 @@ function sameWorkAssignee(a,b){
 function workAssignedTo(r,u){return r.assigned_uid?r.assigned_uid===u.id:!!r.assigned&&[u.name,u.email,u.email?.split("@")[0]].map(identityKey).includes(identityKey(r.assigned))}
 const workDay=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Australia/Sydney",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 async function followupAction(input,u){
- const {kind,id,action,expectedUpdated,newDate}=input||{};
- if(!["tasks","leads","contacts","calls"].includes(kind)||!validId(id)||!["done","reschedule"].includes(action)||typeof expectedUpdated!=="string"||!expectedUpdated)fail("Invalid follow-up action.");
+ const {kind,id,action,expectedUpdated,newDate,relatedLeadId,relatedLeadUpdated}=input||{};
+ const done=action==="done"||action==="dismiss",schedule=action==="reschedule"?newDate:"";
+ if(!["tasks","leads","contacts","calls"].includes(kind)||!validId(id)||!["done","dismiss","reschedule","clear-date"].includes(action)||typeof expectedUpdated!=="string"||!expectedUpdated)fail("Invalid follow-up action.");
  if(action==="reschedule"&&(!/^\d{4}-\d{2}-\d{2}$/.test(newDate||"")||!Number.isFinite(Date.parse(newDate))||new Date(newDate).toISOString().slice(0,10)!==newDate))fail("Choose a valid follow-up date.");
+ if(relatedLeadId&&(kind!=="calls"||!validId(relatedLeadId)||typeof relatedLeadUpdated!=="string"||!relatedLeadUpdated))fail("Invalid linked reminder.");
  if(kind==="tasks"){
   const task=await getDoc("crmRecords",id,"follow-up task");
   if(!task||task.data.kind!==kind||task.data.updated!==expectedUpdated||task.data.data.status==="Completed")fail("This task changed. Refresh Tasks and try again.");
   if(u.role!=="Owner"&&!workAssignedTo(task.data.data,u))fail("This task is not assigned to you.");
-  return changeRecord(kind,id,action==="done"?{status:"Completed"}:{date:newDate},u,false,null,expectedUpdated)
+  return changeRecord(kind,id,done?{status:"Completed"}:{date:schedule},u,false,null,expectedUpdated)
  }
  const historyId=newId(),updateId=newId();let solicitorUpdated=false;
  await retryConcurrent(async()=>{
@@ -411,17 +413,29 @@ async function followupAction(input,u){
   }else if(["Closed","Lost lead","Completed"].includes(currentRecord.status)||!currentRecord.next_followup&&currentRecord.status!=="New enquiry")fail("This follow-up is no longer pending.");
   const writes=[],existingReview=rows.some(r=>r.kind==="tasks"&&r.followup_kind===kind&&r.followup_id===id);
   if(kind!=="calls"&&!currentRecord.next_followup&&existingReview)fail("This lead review has already been handled.");
-  const patch=kind==="calls"?(action==="done"?{next_followup:"",followup_status:"Finished"}:{next_followup:newDate,followup_status:"Need follow-up"}):kind==="leads"?{next_followup:action==="done"?"":newDate}:{};
+  // A displayed combined callback may finish or reschedule the matching lead
+  // reminder too. Verify both record versions, identity, assignee and dates.
+  let pairedLead=null;
+  if(relatedLeadId){
+   pairedLead=await getDoc("crmRecords",relatedLeadId,"paired lead reminder");
+   const linked=pairedLead?.data.data;
+   if(!linked||pairedLead.data.kind!=="leads"||pairedLead.data.updated!==relatedLeadUpdated||lead?.id!==relatedLeadId||!linked.next_followup||["Closed","Lost lead","Completed"].includes(linked.status)||(currentRecord.next_followup&&currentRecord.next_followup!==linked.next_followup)||!(sameWorkAssignee(ownerRecord,linked)||!ownerRecord.assigned&&!ownerRecord.assigned_uid&&!linked.assigned&&!linked.assigned_uid))fail("The linked reminder changed. Refresh Tasks and try again.");
+   if(u.role!=="Owner"&&!workAssignedTo(linked,u))fail("The linked reminder is not assigned to you.");
+   const hasSeparateAssignment=rows.some(t=>t.kind==="tasks"&&t.contact===linked.name&&t.date===linked.next_followup&&sameWorkAssignee(t,linked)&&((t.followup_kind==="leads"&&t.followup_id===relatedLeadId)||!t.followup_kind&&!!lead.created&&t.created===lead.created)&&(t.status!=="Completed"||t.updated&&t.updated>=lead.updated));
+   if(hasSeparateAssignment)fail("This lead has a separate linked assignment. Refresh Tasks and try again.");
+   writes.push(put("crmRecords",relatedLeadId,{kind:"leads",data:{...linked,next_followup:done?"":schedule}},{prior:pairedLead,rawFields:{created:pairedLead.fields.created},timestamps:["updated"]}))
+  }
+  const patch=kind==="calls"?(done?{next_followup:"",followup_status:"Finished"}:{next_followup:schedule,followup_status:"Need follow-up"}):kind==="leads"?{next_followup:done?"":schedule}:{};
   writes.push(put("crmRecords",id,{kind,data:{...source.data.data,...patch}},{prior:source,rawFields:{created:source.fields.created},timestamps:["updated"]}));
   // Each standalone completed follow-up becomes a real completed task, so
   // the unified progress total and history remain accurate after refresh.
-  if(action==="done"||kind==="contacts"){
-   const task=clean("tasks",{title:kind==="calls"?"Callback":currentRecord.next_followup?"Lead follow-up":"New lead review",contact:name,date:action==="done"?(currentRecord.next_followup||workDay()):newDate,status:action==="done"?"Completed":"To do",priority:"Normal",assigned:ownerRecord.assigned||u.name,assigned_uid:ownerRecord.assigned_uid||(ownerRecord.assigned?"":u.id),assigned_by:ownerRecord.assigned_by||u.name,assigned_by_uid:ownerRecord.assigned_by_uid||u.id,notes:action==="done"?"Follow-up marked done.":"Follow-up scheduled.",followup_kind:kind,followup_id:id});
+  if(done||kind==="contacts"||kind==="leads"&&action==="clear-date"){
+   const task=clean("tasks",{title:kind==="calls"?(pairedLead?"Client follow-up":"Callback"):currentRecord.next_followup?"Lead follow-up":"New lead review",contact:name,date:done?(currentRecord.next_followup||pairedLead?.data.data.next_followup||""):schedule,status:done?"Completed":"To do",priority:"Normal",assigned:ownerRecord.assigned||u.name,assigned_uid:ownerRecord.assigned_uid||(ownerRecord.assigned?"":u.id),assigned_by:ownerRecord.assigned_by||u.name,assigned_by_uid:ownerRecord.assigned_by_uid||u.id,notes:action==="dismiss"?"No further follow-up needed.":done?"Follow-up marked done.":schedule?"Follow-up scheduled.":"Open follow-up without a due date.",followup_kind:kind,followup_id:id});
    validateRecord("tasks",task,await config());writes.push(put("crmRecords",historyId,{kind:"tasks",data:task},{prior:null,timestamps:["created","updated"]}));
   }
   const msg=kind==="calls"?await leadUpdateWrite(kind,{...currentRecord,...patch},u,updateId,currentRecord):null;
   solicitorUpdated=!!msg;if(msg)writes.push(msg);
-  writes.push(audit(u,action==="done"?"Completed follow-up":"Rescheduled follow-up",kind+" #"+id));return writes
+  writes.push(audit(u,done?"Completed follow-up":action==="clear-date"?"Removed follow-up date":"Rescheduled follow-up",kind+" #"+id));return writes
  });
  return {ok:true,id,solicitorUpdated,relatedChanged:true}
 }
@@ -574,7 +588,7 @@ async function saveAILead(l,p,u,snapshot=null,bulk=false){
     if(priority==="Urgent"&&/^(?:asap|as soon as possible|urgent|immediately)\b/i.test(intakeFields.legal_timing.trim())&&prior.priority!=="Urgent")patch.priority="Urgent";
     if(Object.keys(patch).length)writes.push(put("crmRecords",doc.id,{data:patch},{prior:doc,mask:Object.keys(patch).map(k=>"data."+k),timestamps:["updated"]}));
    }
-   if(!existing&&!await getDoc("crmRecords",annotationId,"AI annotation duplicate check"))writes.push(put("crmRecords",annotationId,{kind:"conversations",data:aiAnnotation({name:duplicate.name,message:annotationMessage,date},u)},{prior:null,timestamps:["created","updated"]}));
+   if(!existing&&!await getDoc("crmRecords",annotationId,"AI annotation duplicate check"))writes.push(put("crmRecords",annotationId,{kind:"conversations",data:aiAnnotation({name:duplicate.name,message:annotationMessage,date:workDay()},u)},{prior:null,timestamps:["created","updated"]}));
    changed=!!writes.length;
    writes.push(audit(u,changed?"AI intake enriched":"AI intake checked","Matched client intake details"));return writes;
   });
@@ -589,7 +603,7 @@ async function saveAILead(l,p,u,snapshot=null,bulk=false){
  const id="ai-"+await hashKey(email||digits);
  const contactId="ai-contact-"+await hashKey(digits||email);
  let saved;
- try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,contactId,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date}})}
+ try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,contactId,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date:workDay()}})}
  catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const fresh=await state();const old=[...fresh.leads,...fresh.contacts].find(sameIdentity);if(old)return {status:"duplicate",name:old.name};throw err}
  let acknowledgement=false;if(!bulk)try{await sendTeamMessage({id:newId(),text:"Automation: Lead created for "+name+". Cliff will call the client as soon as he sees the task."},u);acknowledgement=true}catch{}
  return {status:"created",name,id:saved.id,taskId:saved.taskId,acknowledgement}

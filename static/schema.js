@@ -147,7 +147,7 @@ export const SCHEMA={
   "tasks": {
     "title": "required",
     "contact": "text",
-    "date": "date_required",
+    "date": "date",
     "priority": [
       "Normal",
       "High",

@@ -1733,3 +1733,24 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 @media(max-width:930px){.view-my-work .followup-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}}
 
 .compact-modal:has(.followup-dialog-copy) .dialog-footer-hint{display:none}
+
+/* Minimal work actions with a top-layer menu (no clipping inside queues). */
+.view-my-work .followup-actions{gap:5px}
+.view-my-work .followup-actions .followup-done{min-width:62px}
+.followup-options[popover]{position:fixed;inset:auto;margin:0;width:185px;max-width:calc(100vw - 16px);padding:5px;border:1px solid #dce3eb;border-radius:9px;background:#fff;color:#28394a;box-shadow:0 12px 30px #14233529;overflow:auto;z-index:100}
+.followup-options:popover-open{display:flex;flex-direction:column;gap:2px}
+.followup-options .btn.followup-option,.btn.followup-option{width:100%;justify-content:flex-start;gap:8px;text-align:left;min-height:34px;padding:7px 9px;border:0;border-radius:6px;background:#fff;color:#35475a;box-shadow:none;font-size:12px;font-weight:550}
+.followup-options .btn.followup-option:hover,.followup-options .btn.followup-option:focus-visible{background:#f0f4f7}
+.followup-options .followup-option .icon{width:15px;height:15px}
+.followup-due.unscheduled{background:#f2f4f6;color:#778392}
+.view-my-work .completed-task-list{width:100%;min-width:0}
+.view-my-work .completed-task-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 1px;text-align:left;background:transparent;color:#263442}
+.view-my-work .completed-task-row:hover{background:#f7f9fa}
+.completed-task-check{display:grid;place-items:center;width:30px;height:30px;flex:0 0 30px;background:#e9f5ed;color:#328259;border:1px solid #d2e9da;border-radius:50%}
+.completed-task-check .icon{width:15px;height:15px}
+.completed-task-main{flex:1;min-width:0;display:grid;gap:4px}
+.completed-task-main strong,.completed-task-main small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.completed-task-main strong{font-size:12px;font-weight:650;color:#28394a}
+.completed-task-main small{font-size:11px;color:#718092}
+.completed-task-badge{flex-shrink:0;background:#e8f5ed;color:#286648;border-radius:5px;padding:4px 6px;font-size:10px;font-weight:650;white-space:nowrap}
+.completed-task-row>.icon{width:14px;height:14px;color:#8793a0}

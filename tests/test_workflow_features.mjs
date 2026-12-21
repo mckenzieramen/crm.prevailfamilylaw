@@ -53,7 +53,7 @@ state.leads=Array.from({length:35},(_,i)=>({id:"lead"+i,name:"Client "+i,assigne
 state.tasks=Array.from({length:30},(_,i)=>({id:"task"+i,title:"Follow-up "+i,assigned_uid:"cliff",assigned:"Cliff",assigned_by:"Team",status:i<13?"Completed":"To do",priority:"Medium",date:today()}));
 [myWorkPage(),followupEntries("mine"),threadComposer({name:"Client 0"})]`,context);
 assert.equal((workspace[0].match(/class="work-lead-row"/g)||[]).length,35);
-assert.equal((workspace[0].match(/class="work-task-row"/g)||[]).length,13);
+assert.equal((workspace[0].match(/class="work-task-row completed-task-row"/g)||[]).length,13);
 assert.equal(workspace[1].length,52);
 assert.match(workspace[0],/aria-valuenow="20"/);
 assert.match(workspace[0],/data-scroll-key="followup-mine-all"/);
@@ -130,3 +130,28 @@ assert.match(unified[1],/2 of 3 done · 1 remaining/);
 assert.match(unified[2],/aria-valuenow="50"/);
 assert.equal(unified[3],"my-work");assert.equal(unified[4],"tasks");
 console.log("PASS: single Tasks route, shared handoff deduplication, independent due reminders, scope-aligned progress and completion history.");
+
+// Unscheduled work stays open and never becomes overdue. Compatible lead
+// reminders and callbacks share a row, while conflicting dates stay distinct.
+const simpler=vm.runInContext(`
+state.leads=[
+ {kind:"leads",id:"leadA",name:"A",phone:"0412345678",status:"Contacted",assigned:"Cliff",assigned_uid:"cliff",next_followup:today(),updated:"2026-12-21T01:00:00Z"},
+ {kind:"leads",id:"leadB",name:"B",status:"On hold",assigned:"Cliff",assigned_uid:"cliff",next_followup:today(),updated:"2026-12-21T01:00:00Z"}
+];
+state.calls=[
+ {kind:"calls",id:"callA",contact:"A",phone:"0412345678",date:today(),time:"12:00",status:"Left voicemail",followup_status:"Need follow-up",next_followup:"",created:"2026-12-21T02:00:00Z"},
+ {kind:"calls",id:"callB",contact:"B",date:today(),time:"12:00",status:"No answer",followup_status:"Need follow-up",next_followup:"2099-01-01",created:"2026-12-21T02:00:00Z"}
+];
+state.tasks=[{id:"unscheduled",title:"Review file",assigned:"Cliff",assigned_uid:"cliff",date:"",status:"To do"},{id:"finished",title:"Completed example",assigned:"Cliff",assigned_uid:"cliff",date:"",status:"Completed",notes:"Long completed notes should remain in the detail view"}];state.contacts=[];
+followupScope="mine";followupTab="all";
+[followupEntries("mine"),myWorkPage(),dueLabel(state.tasks[0]),defaults("tasks").date,definitions.tasks.fields.find(x=>x.key==="date").required]
+`,context);
+assert.equal(simpler[0].length,4);
+assert.equal(simpler[0].find(r=>r.id==="callA").relatedLeadId,"leadA");
+assert.ok(!simpler[0].some(r=>r.id==="leadA"));
+assert.ok(simpler[0].some(r=>r.id==="leadB")&&simpler[0].some(r=>r.id==="callB"));
+assert.equal(simpler[2],"No due date");assert.equal(simpler[3],"");assert.ok(!simpler[4]);
+assert.match(simpler[1],/No due date/);assert.match(simpler[1],/popover="auto"/);
+assert.match(simpler[1],/No follow-up needed/);assert.match(simpler[1],/Completed example/);
+assert.doesNotMatch(simpler[1],/Long completed notes should remain in the detail view|>Reopen</);
+console.log("PASS: optional schedules, compatible callback/lead grouping, distinct deadlines, overflow actions and compact completed history.");
