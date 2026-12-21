@@ -4,6 +4,7 @@ import {SCHEMA,CFG} from "./schema.js?v=5.6.44";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.44";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage} from "./firebase-rest.js?v=5.6.61";
+import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
@@ -147,7 +148,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   if(!list.some(c=>stagePersonMatch(c,p)||(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
    linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",priority:p.priority==="Normal"?"Medium":p.priority||"",service:p.service,tags:p.tags||"",notes:"",...Object.fromEntries(AI_INTAKE_FIELDS.map(k=>[k,p[k]||""]))};
  }
- const contactId=linkedContact?newId():null;
+ const contactId=linkedContact?(handoffOptions?.contactId||newId()):null;
  const committed=await retryConcurrent(async()=>{
   const writes=[];
   if(kind==="appointments"&&activeBooking(p)){
@@ -282,11 +283,50 @@ async function createAILead(p,u){
  teamChatAccess(u);
  if(!["Owner","Solicitor"].includes(u.role))fail("Solicitor or owner access required.");
  if(p?.consent!==true)fail("Authorised AI processing must be confirmed.");
- const result=await extractLeadImage({image:p.image,consent:true,intakeVersion:"5.6.45"});
- const l=result?.lead||{},name=String(l.name||"").trim(),email=String(l.email||"").trim().toLowerCase(),phone=String(l.phone||"").trim();
- const normPhone=v=>String(v||"").replace(/\D/g,"").replace(/^61(?=[2-478])/,"0"),digits=normPhone(phone);
- if(!name||(!email&&!phone)||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone&&(digits.length<6||digits.length>16))fail("AI could not identify valid contact details. No lead created.");
+ const result=await extractLeadImage({image:p.image,images:p.images,consent:true,intakeVersion:"5.6.62"});
+ const rows=result?.leads;
+ if(!Array.isArray(rows)||!rows.length||rows.length>30)fail("AI returned no valid lead rows. No leads created.");
+ if(rows.length===1&&!contactIssue(rows[0]))return await saveAILead(rows[0],p,u);
  const latest=await state();if(latest.user.id!==u.id)fail("Session changed. Please sign in again.");
+ const existing=[...latest.leads,...latest.contacts],results=[];
+ // Each row commits its lead, linked contact, task and annotation atomically.
+ // Process sequentially, checking saved rows locally rather than rereading the whole CRM for each row.
+ for(const [index,row] of rows.entries()){
+  const name=String(row?.name||"").trim().slice(0,150),entry={row:index+1,name};
+  const issue=contactIssue(row);
+  if(issue){results.push({...entry,status:"review",reason:issue});continue}
+  if(possibleDuplicate(row,existing)){results.push({...entry,status:"duplicate",reason:"Existing contact or matching name; not changed"});continue}
+  try{
+   const saved=await saveAILead(row,p,u,latest,true);
+   results.push({...entry,status:saved.status,reason:saved.status==="duplicate"?"Existing contact; not changed":""});
+   if(saved.status==="created")existing.push(row);
+  }catch(error){
+   results.push({...entry,status:"failed",reason:"Save not confirmed; check CRM before retrying"});
+   // After an uncertain write, stop rather than risk creating further records in an expired session.
+   for(let i=index+1;i<rows.length;i++)results.push({row:i+1,name:String(rows[i]?.name||"").slice(0,150),status:"failed",reason:"Not attempted after save failure"});
+   break;
+  }
+ }
+ const summary=importSummary(results);
+ const heading="Bulk lead import: "+summary.total+" detected · "+summary.created+" created · "+summary.duplicates+" duplicates · "+summary.review+" need review · "+summary.failed+" not confirmed";
+ const details=results.map(r=>"#"+r.row+" "+(r.name||"Unreadable name")+" — "+r.status+(r.reason?": "+r.reason:"")).join("\n");
+ let acknowledgement=false;
+ try{
+  const messages=["Automation: "+heading];
+  for(const line of details.split("\n")){
+   if(messages.at(-1).length+line.length+1>3900)messages.push("Automation: Bulk lead import: continued");
+   messages[messages.length-1]+="\n"+line;
+  }
+  for(const text of messages)await sendTeamMessage({id:newId(),text},u);
+  acknowledgement=true;
+ }catch{}
+ return {status:"bulk",summary,acknowledgement};
+}
+async function saveAILead(l,p,u,snapshot=null,bulk=false){
+ const name=String(l.name||"").trim(),email=String(l.email||"").trim().toLowerCase(),phone=String(l.phone||"").trim();
+ const normPhone=normalizePhone,digits=normPhone(phone);
+ if(!name||(!email&&!phone)||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone&&(digits.length<6||digits.length>16))fail("AI could not identify valid contact details. No lead created.");
+ const latest=snapshot||await state();if(latest.user.id!==u.id||(await authUser()).uid!==u.id)fail("Session changed. Please sign in again.");
  const sameIdentity=x=>(email&&String(x.email||"").trim().toLowerCase()===email)||(digits&&normPhone(x.phone)===digits);
  const matches=[...latest.leads,...latest.contacts].filter(sameIdentity);
  const service=String(l.service||"").trim().slice(0,500);
@@ -296,6 +336,7 @@ async function createAILead(p,u){
  const priority=/^(?:asap|as soon as possible|urgent|immediately)\b/i.test(intakeFields.legal_timing.trim())&&p.priority!=="Urgent"?"Urgent":(["Low","Normal","High","Urgent"].includes(p.priority)?p.priority:"Normal");
  const duplicate=matches[0]||[...latest.leads,...latest.contacts].find(x=>String(x.name||"").trim().toLowerCase()===name.toLowerCase());
  if(duplicate){
+  if(bulk)return {status:"duplicate",name:duplicate.name};
   if(!matches.length||matches.some(x=>x.name!==duplicate.name)||matches.filter(x=>x.kind==="leads").length>1||matches.filter(x=>x.kind==="contacts").length>1)return {status:"duplicate",name:duplicate.name};
   const fields={service,...intakeFields},annotationMessage=summary||"Client contact details confirmed from the enquiry screenshot.";
   const existing=latest.conversations.some(x=>x.contact===duplicate.name&&x.author_name==="AI Prevail Family Law"&&x.message===annotationMessage);
@@ -322,12 +363,13 @@ async function createAILead(p,u){
  const lead=clean("leads",{name,email,phone,source:String(l.source||"").trim()||"Referral",service:service||"Not specified",...intakeFields,status:"New enquiry",priority:priority==="Normal"?"Medium":priority,notes,next_followup:date,...assignment});
  const task=clean("tasks",{title:"Follow up new enquiry",contact:name,date,priority:priority==="Low"?"Normal":priority,status:"To do",notes,...assignment});
  validateRecord("tasks",task,await config());
- const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(email||digits));
- const id="ai-"+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+ const hashKey=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,"0")).join("");
+ const id="ai-"+await hashKey(email||digits);
+ const contactId="ai-contact-"+await hashKey(digits||email);
  let saved;
- try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date}})}
- catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const old=await getDoc("crmRecords",id,"lead duplicate check");if(old?.data?.kind==="leads"&&sameIdentity(old.data.data))return {status:"duplicate",name:old.data.data.name};throw err}
- let acknowledgement=false;try{await sendTeamMessage({id:newId(),text:"Automation: Lead created for "+name+". Cliff will call the client as soon as he sees the task."},u);acknowledgement=true}catch{}
+ try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,contactId,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date}})}
+ catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const fresh=await state();const old=[...fresh.leads,...fresh.contacts].find(sameIdentity);if(old)return {status:"duplicate",name:old.name};throw err}
+ let acknowledgement=false;if(!bulk)try{await sendTeamMessage({id:newId(),text:"Automation: Lead created for "+name+". Cliff will call the client as soon as he sees the task."},u);acknowledgement=true}catch{}
  return {status:"created",name,id:saved.id,taskId:saved.taskId,acknowledgement}
 }
 export async function request(path,method="GET",p=null){
