@@ -1648,9 +1648,11 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 @media(max-height:650px){.unified-compose .compose-editor .compose-row textarea{height:65px;min-height:58px}}
 @media(max-width:520px){.unified-compose .note-picture-help{display:none}.unified-compose .compose-footer{gap:6px;padding:6px}.unified-compose .note-pictures-tools{gap:5px}.unified-compose .compose-submit{padding:6px 8px}}
 
-/* Keep the lead sorting control accessible without expanding the panel. */
-.my-work-lead-actions{display:flex;align-items:center;gap:9px;min-width:0;flex-shrink:0}
-.my-work-lead-actions select{max-width:135px;height:29px;padding:3px 7px;border:1px solid #dce2e9;border-radius:6px;background:#fff;color:#46576a;font:inherit;font-size:11px;font-weight:600;cursor:pointer}
-.my-work-lead-actions select:hover{border-color:#c6a464}
-.my-work-lead-actions .link-btn{white-space:nowrap}
-@media(max-width:400px){.my-work-lead-actions{gap:6px}.my-work-lead-actions select{max-width:110px}}
+/* The My Leads panel uses the same navy-and-gold status filters as Contacts. */
+.view-my-work .my-work-lead-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:3px;margin:0 10px 7px;padding:4px;min-width:0;flex-shrink:0;background:#fff;border:1px solid #dde3eb;border-radius:9px;box-shadow:0 1px 3px #16233308}
+.my-work-lead-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:0 0 auto;white-space:nowrap;padding:5px 7px;min-height:29px;border:1px solid transparent;border-radius:6px;color:#435366;font-size:11px;font-weight:600;line-height:1.2}
+.my-work-lead-tabs button:not(.active):hover{background:#f4f6f9;color:#14283a;border-color:#e9edf2}
+.my-work-lead-tabs button.active{background:linear-gradient(180deg,#23384b,#172839);color:#fff;border-color:#172839;font-weight:650;box-shadow:0 1px 3px #18283826}
+.my-work-lead-tabs button span{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:18px;padding:0 5px;border-radius:5px;background:#edf1f5;color:#536477;font-size:10px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.my-work-lead-tabs button.active span{background:#ead6a8;color:#382b15}
+@media(min-width:1050px) and (max-width:1250px){.view-my-work .my-work-lead-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}}

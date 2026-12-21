@@ -63,25 +63,35 @@ assert.match(workspace[0],/data-scroll-key="leads"/);
 assert.match(workspace[2],/class="compose-editor".*name="message".*class="compose-footer".*id="note-picture-preview".*id="note-picture-file".*id="compose-submit-label">Save note/);
 console.log("PASS: compact My Work layout retains all leads, open/completed tasks and independent queue identities; integrated note editor retains attachment controls.");
 
-// Smart attention sorting keeps due/overdue leads above future and terminal
-// leads; alternative modes preserve all records and are deterministic.
-const sortedLeadIds=vm.runInContext(`
-const demoSortLeads=[
- {id:"lost",name:"Lost",status:"Lost lead",next_followup:"2026-12-19",created:"2026-12-21T12:00:00Z"},
- {id:"future",name:"Harry",status:"Contacted",next_followup:"2027-01-04",created:"2026-12-21T10:00:00Z"},
- {id:"today",name:"Ramiz",status:"New enquiry",next_followup:"2026-12-21",created:"2026-12-21T09:00:00Z"},
- {id:"overdue",name:"Zara",status:"Contacted",next_followup:"2026-12-20",created:"2026-12-20T09:00:00Z"},
- {id:"new",name:"Alex",status:"New enquiry",created:"2026-12-21T11:00:00Z"},
- {id:"unscheduled",name:"Bob",status:"Contacted",created:"2026-12-19T09:00:00Z"},
- {id:"closed",name:"Closed",status:"Closed",created:"2026-12-18T09:00:00Z"}
+// The My Leads status tabs reuse the directory's categories and include only
+// assigned leads. All Leads restores the full list, including unknown stages.
+const leadTabsResult=vm.runInContext(`
+state.leads=[
+ {id:"new-old",name:"Alex",status:"New enquiry",assigned_uid:"cliff",created:"2026-12-20T09:00:00Z"},
+ {id:"new-latest",name:"Ramiz",status:"New enquiry",assigned_uid:"cliff",created:"2026-12-21T09:00:00Z"},
+ {id:"hold1",name:"Hold 1",status:"On hold",assigned_uid:"cliff"},
+ {id:"hold2",name:"Hold 2",status:"On hold",assigned_uid:"cliff"},
+ {id:"hold3",name:"Hold 3",status:"On hold",assigned_uid:"cliff"},
+ {id:"progress1",name:"Harry",status:"Contacted",assigned_uid:"cliff"},
+ {id:"progress2",name:"Sunil",status:"Intake sent",assigned_uid:"cliff"},
+ ...Array.from({length:4},(_,i)=>({id:"lost"+i,name:"Lost "+i,status:"Lost lead",assigned_uid:"cliff"})),
+ {id:"other",name:"Not mine",status:"New enquiry",assigned_uid:"another"}
 ];
-MY_WORK_LEAD_SORTS.map(([mode])=>sortWorkLeads(demoSortLeads,mode,"2026-12-21").map(r=>r.id).join(","))
+const mine=state.leads.filter(assignedToMe);
+myWorkLeadTab="New Lead";
+[myWorkPage(),LEAD_TABS.map(([,key])=>myWorkLeadsInTab(mine,key).length).join(","),
+ ...LEAD_TABS.map(([,key])=>{myWorkLeadTab=key;return myWorkLeadList(mine)})]
 `,context);
-assert.equal(sortedLeadIds[0],"overdue,today,new,future,unscheduled,lost,closed");
-assert.equal(sortedLeadIds[1],"lost,overdue,today,future,new,unscheduled,closed");
-assert.equal(sortedLeadIds[2].split(",").slice(0,2).join(","),"today,new");
-assert.equal(sortedLeadIds[3].split(",")[0],"lost");
-assert.equal(sortedLeadIds[4].split(",")[0],"closed");
-assert.equal(sortedLeadIds[5].split(",")[0],"new");
-assert.match(workspace[0],/id="my-work-lead-sort".*value="priority" selected/);
-console.log("PASS: My Leads smart priority, date, status, newest, oldest and alphabetical sort modes.");
+assert.match(leadTabsResult[0],/class="my-work-lead-tabs" role="group"/);
+assert.match(leadTabsResult[0],/class="active" aria-pressed="true" data-action="my-work-lead-tab" data-value="New Lead">New Lead <span>2/);
+assert.equal(leadTabsResult[1],"2,3,2,0,0,4,11");
+assert.equal((leadTabsResult[2].match(/class="work-lead-row"/g)||[]).length,2);
+assert.ok(leadTabsResult[2].indexOf("Ramiz")<leadTabsResult[2].indexOf("Alex"));
+assert.equal((leadTabsResult[3].match(/class="work-lead-row"/g)||[]).length,3);
+assert.equal((leadTabsResult[4].match(/class="work-lead-row"/g)||[]).length,2);
+assert.match(leadTabsResult[5],/No leads in this status/);
+assert.equal((leadTabsResult[7].match(/class="work-lead-row"/g)||[]).length,4);
+assert.equal((leadTabsResult[8].match(/class="work-lead-row"/g)||[]).length,11);
+assert.doesNotMatch(leadTabsResult[8],/Not mine/);
+assert.doesNotMatch(leadTabsResult[0],/my-work-lead-sort/);
+console.log("PASS: My Leads status tabs, assigned-only counts, newest-first rows, empty states and All Leads.");
