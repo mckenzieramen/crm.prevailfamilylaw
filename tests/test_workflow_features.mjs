@@ -44,3 +44,20 @@ assert.match(rendered[1],/Generate AI summary/);assert.match(rendered[1],/Draft/
 assert.match(rendered[2],/data:image\/jpeg/);assert.ok(!rendered[2].includes("javascript:"));
 assert.equal(rendered[3].text,"Reply text");assert.equal(rendered[4],"2026-12-21");
 console.log("PASS: note picture UI markup, call summary review control, safe JPEG rendering, lead replies and client-side Sydney report schedule.");
+
+// Layout regression: the compact workspace never drops records, and both the
+// attachment picker and labeled save action remain in the integrated editor.
+const workspace=vm.runInContext(`
+state.leads=Array.from({length:35},(_,i)=>({id:"lead"+i,name:"Client "+i,assigned_uid:"cliff",assigned:"Cliff",status:"New enquiry",service:"Family law enquiry",phone:"+61400000000",next_followup:today()}));
+state.tasks=Array.from({length:30},(_,i)=>({id:"task"+i,title:"Follow-up "+i,assigned_uid:"cliff",assigned:"Cliff",assigned_by:"Team",status:i<13?"Completed":"To do",priority:"Medium",date:today()}));
+[myWorkPage(),(workTab="completed",myWorkPage()),threadComposer({name:"Client 0"})]`,context);
+assert.equal((workspace[0].match(/class="work-lead-row"/g)||[]).length,35);
+assert.equal((workspace[0].match(/class="work-task-row"/g)||[]).length,17);
+assert.equal((workspace[1].match(/class="work-task-row"/g)||[]).length,13);
+assert.match(workspace[0],/aria-valuenow="43"/);
+assert.match(workspace[0],/data-scroll-key="followup-all-all"/);
+assert.match(workspace[0],/data-scroll-key="assignments-open"/);
+assert.match(workspace[1],/data-scroll-key="assignments-completed"/);
+assert.match(workspace[0],/data-scroll-key="leads"/);
+assert.match(workspace[2],/class="compose-editor".*name="message".*class="compose-footer".*id="note-picture-preview".*id="note-picture-file".*id="compose-submit-label">Save note/);
+console.log("PASS: compact My Work layout retains all leads, open/completed tasks and independent queue identities; integrated note editor retains attachment controls.");
