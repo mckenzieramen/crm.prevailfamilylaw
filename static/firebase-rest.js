@@ -46,6 +46,7 @@ function validateSession(s){
 // Local tests can still exercise the official REST endpoint directly.
 export function relayURL(url){
  if(url==="ai-lead")return "/api/firebase/ai-lead";
+ if(url==="ai-call-summary")return "/api/firebase/ai-call-summary";
  if(url==="phone-credentials")return "/api/firebase/phone-credentials";
  const hosted=typeof location!=="undefined"&&location.protocol==="https:"&&!["localhost","127.0.0.1"].includes(location.hostname);
  if(!hosted)return url;
@@ -122,6 +123,7 @@ async function firestore(path,opts={}){
  await authUser();
  return http(FS_URL+path,{...opts,headers:{Authorization:"Bearer "+session.idToken},stage:opts.stage||"firestore"})
 }
+export async function summarizeCallNotes(payload){await authUser();return http("ai-call-summary",{method:"POST",body:payload,headers:{Authorization:"Bearer "+session.idToken},stage:"AI call summary",signalTimeout:35000})}
 export async function extractLeadImage(payload){await authUser();return http("ai-lead",{method:"POST",body:payload,headers:{Authorization:"Bearer "+session.idToken},stage:"AI lead extraction",signalTimeout:65000})}
 export async function requestReset(email){
  await http(AUTH_URL+"sendOobCode"+key,{method:"POST",body:{requestType:"PASSWORD_RESET",email},stage:"reset"})

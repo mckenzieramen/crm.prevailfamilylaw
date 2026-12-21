@@ -1,10 +1,11 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.44";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.44";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.64";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.64";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage} from "./firebase-rest.js?v=5.6.61";
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.64";
 import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
+import {dailyReportDay,dailyActivityText,leadUpdateRef,parseLeadReply} from "./workflow.js";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const owner=u=>{if(u.role!=="Owner")fail("Owner access required.")};
@@ -197,12 +198,13 @@ function leadUpdateText(type,r,{edited=false}={}){
   r.date?"Date: "+r.date+(r.time?" "+r.time+" (Sydney time)":""):"",
   r.followup_status?"Follow-up: "+r.followup_status:"",
   r.followup_status==="Need follow-up"&&r.next_followup?"Callback date: "+r.next_followup:"",
-  "Summary: "+(summary||"No call notes provided.")
+  "Summary: "+(String(r.summary||"").trim()||summary||"No call notes provided.")
  ]:[
   edited?"Annotation updated by Cliff Jandee:":"Annotation by Cliff Jandee:",
   "Lead: "+r.contact,
   r.date?"Date: "+r.date:"",
-  "Summary: "+r.message
+  "Summary: "+r.message,
+  r.attachments?.length?"Pictures attached in CRM: "+r.attachments.length:""
  ];
  const text=lines.filter(Boolean).join("\n"),chars=Array.from(text);
  return chars.length>4000?chars.slice(0,3900).join("")+"…\nFull details are saved in the CRM.":text;
@@ -210,7 +212,7 @@ function leadUpdateText(type,r,{edited=false}={}){
 async function leadUpdateWrite(kind,r,u,id,previous=null){
  const type=leadUpdateType(kind,r,u,previous);
  if(!type)return null;
- if(previous&&leadUpdateText(type,previous)===leadUpdateText(type,r))return null;
+ if(previous&&leadUpdateText(type,previous)===leadUpdateText(type,r)&&JSON.stringify(previous.attachments||[])===JSON.stringify(r.attachments||[]))return null;
  if(!await melissaHandoff(r,u))return null;
  const text=leadUpdateText(type,r,{edited:!!previous});
  return put("teamMessages","lead-update-"+id,{senderUid:u.id,senderEmail:u.email,text},{prior:null,timestamps:["created"]});
@@ -234,7 +236,7 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   const old=await getDoc("crmRecords",id,"existing call outcome");
   if(!old)return null;
   if(old.data.kind!==kind||old.data.data.author_uid!==u.id)fail("Unable to confirm the existing call outcome.");
-  if(Object.keys(p).some(k=>old.data.data[k]!==p[k]))fail("This call was already saved. Open Call History to edit its outcome.");
+  if(Object.keys(p).some(k=>JSON.stringify(old.data.data[k]??(k==="summary"?"":undefined))!==JSON.stringify(p[k])))fail("This call was already saved. Open Call History to edit its outcome.");
   const sent=identityKey(u.email)===CLIFF_EMAIL&&!!await getDoc("teamMessages","lead-update-"+id,"existing call update");
   return {id,solicitorUpdated:sent,record:parseRecord(old)};
  };
@@ -378,6 +380,43 @@ async function sendTeamMessage(p,u){
  catch(error){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(error.code))throw error;const saved=await getDoc("teamMessages",id,"private team chat");if(saved?.data.senderUid===u.id&&saved.data.text===text)return {message:{id,...saved.data}};throw error}
  return {message:{id,senderUid:u.id,senderEmail:u.email,text,created:result.commitTime||result.writeResults?.[0]?.updateTime||""}}
 }
+// A reply references the immutable lead-update message. The root contact is
+// looked up from stored chat, never trusted from client-supplied text.
+async function replyToLeadUpdate(p,u){
+ teamChatAccess(u);
+ if(!validId(p?.id)||!validId(p?.replyTo)||typeof p?.text!=="string"||!p.text.trim()||Array.from(p.text).length>3400)fail("Enter a reply of 1–3,400 characters.");
+ const target=await getDoc("teamMessages",p.replyTo,"private lead reply");
+ if(!target||target.data.senderUid===u.id)fail("Choose an incoming lead update or reply.");
+ const message={id:target.id,...target.data},direct=leadUpdateRef(message),thread=parseLeadReply(message);
+ let root=direct;
+ if(!root&&thread){
+  const source=await getDoc("teamMessages",thread.id,"private lead update");
+  if(source&&identityKey(source.data.senderEmail)===CLIFF_EMAIL)root=leadUpdateRef({id:source.id,...source.data});
+ }
+ if(!root||direct&&identityKey(target.data.senderEmail)!==CLIFF_EMAIL)fail("This message is not a lead update.");
+ return sendTeamMessage({id:"lead-reply-"+p.id,text:"Lead reply to "+root.id+"\nLead: "+root.name+"\n"+p.text.trim()},u);
+}
+async function sendDailyReport(u){
+ teamChatAccess(u);if(identityKey(u.email)!==CLIFF_EMAIL)fail("Only Cliff may send his daily activity report.");
+ const day=dailyReportDay(),id="daily-report-"+day;
+ const old=await getDoc("teamMessages",id,"daily activity report");
+ if(old)return {day,alreadySent:true};
+ // Fresh CRM snapshot for the most recent business day at/after 5:30pm Sydney.
+ const snapshot=await state();if(snapshot.user.id!==u.id)fail("Your session changed. Please sign in again.");
+ const text=dailyActivityText(snapshot,u,day);
+ try{
+  const result=await commit([put("teamMessages",id,{senderUid:u.id,senderEmail:u.email,text},{prior:null,timestamps:["created"]})]);
+  return {day,alreadySent:false,message:{id,senderUid:u.id,senderEmail:u.email,text,created:result.commitTime||result.writeResults?.[0]?.updateTime||""}};
+ }catch(error){
+  if(["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(error.code)&&await getDoc("teamMessages",id,"daily activity report"))return {day,alreadySent:true};
+  throw error;
+ }
+}
+async function aiCallSummary(p,u){
+ teamChatAccess(u);
+ if(p?.consent!==true||typeof p?.notes!=="string"||!p.notes.trim()||p.notes.length>12000)fail("Enter call notes and confirm authorised AI processing.");
+ return summarizeCallNotes({notes:p.notes.trim(),consent:true});
+}
 const AI_INTAKE_FIELDS=["legal_timing","separated","enquiry_reason","preferred_contact","intake_details"];
 function aiAnnotation({name,message,date},u){
  return {...clean("conversations",{contact:name,channel:"Other",direction:"Inbound",subject:"Annotation / Note",message,date,status:"Logged",recipient:""}),author_name:"AI Prevail Family Law",author_uid:u.id};
@@ -489,6 +528,9 @@ export async function request(path,method="GET",p=null){
   if(path==="team-directory")return await teamDirectory();
   const u=await current();
   if(path==="ai-lead"&&method==="POST")return await createAILead(p,u);
+  if(path==="ai-call-summary"&&method==="POST")return await aiCallSummary(p,u);
+  if(path==="daily-activity-report"&&method==="POST")return await sendDailyReport(u);
+  if(path==="team-reply"&&method==="POST")return await replyToLeadUpdate(p,u);
   if(path==="team-presence"&&method==="POST")return await teamPresence(p,u);
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);

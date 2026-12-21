@@ -88,7 +88,8 @@ export const SCHEMA={
     "time": "text",
     "duration": "number",
     "next_followup": "date",
-    "notes": "text"
+    "notes": "text",
+    "summary": "text"
   },
   "conversations": {
     "contact": "required",

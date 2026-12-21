@@ -1,4 +1,4 @@
-import {SCHEMA,DEFAULTS,CFG} from "./schema.js?v=5.6.44";
+import {SCHEMA,DEFAULTS,CFG} from "./schema.js?v=5.6.64";
 const emailValid=v=>typeof v==="string"&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 export class ApiError extends Error { constructor(message,status=400){super(message);this.status=status} }
 export const fail=(message,status=400)=>{throw new ApiError(message,status)};
@@ -8,6 +8,15 @@ const timeMinutes=v=>Number(v.slice(0,2))*60+Number(v.slice(3,5));
 export function clean(kind,p){
  if(!p||typeof p!=="object"||Array.isArray(p))fail("Expected a record object.");
  const out={};
+ // Store a compact, re-encoded JPEG array in the private note document.
+ // Never accept remote URLs, SVG, markup, or unbounded binary data.
+ if(kind==="conversations"&&Object.hasOwn(p,"attachments")){
+  const images=p.attachments;
+  if(!Array.isArray(images)||images.length>3||images.some(v=>typeof v!=="string"||v.length>90000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v))||images.reduce((n,v)=>n+v.length,0)>200000)fail("Choose up to 3 compressed JPEG pictures (200 KB combined).");
+  if(images.length&&(p.channel!=="Other"||p.subject!=="Annotation / Note"||p.status!=="Logged"))fail("Pictures can only be attached to internal notes.");
+  if(images.length)out.attachments=[...images];
+  if(images.length&&!String(p.message||"").trim())p={...p,message:"Image attachment"};
+ }
  for(const [key,rule] of Object.entries(SCHEMA[kind])){
   let v=Object.hasOwn(p,key)?p[key]:DEFAULTS[kind]?.[key]??"";
   if(Array.isArray(rule)){if(!rule.includes(v))fail("Invalid "+key.replaceAll("_"," "));out[key]=v;continue}
