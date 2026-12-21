@@ -95,3 +95,14 @@ assert.equal((leadTabsResult[8].match(/class="work-lead-row"/g)||[]).length,11);
 assert.doesNotMatch(leadTabsResult[8],/Not mine/);
 assert.doesNotMatch(leadTabsResult[0],/my-work-lead-sort/);
 console.log("PASS: My Leads status tabs, assigned-only counts, newest-first rows, empty states and All Leads.");
+
+// Sidebar redesign must not expose new navigation destinations to solicitors.
+const portalNav=vm.runInContext(`[portalSidebarMarkup("Owner","my-work"),portalSidebarMarkup("Solicitor","automation-chat")]`,context);
+const destinations=html=>[...html.matchAll(/data-page="([^"]+)"/g)].map(m=>m[1]).sort();
+assert.deepEqual(destinations(portalNav[0]),["automation-chat","contacts","conversations","appointments","solicitor-tasks","my-work","tasks","call-history","reports","team","integrations","settings"].sort());
+assert.deepEqual(destinations(portalNav[1]),["solicitor-tasks","automation-chat","settings"].sort());
+assert.match(portalNav[0],/data-page="my-work" class="active" aria-current="page"/);
+assert.match(portalNav[0],/Client work.*Work management.*Administration/);
+assert.match(portalNav[0],/class="portal-crm-link" href="\/"/);
+assert.doesNotMatch(portalNav[1],/class="portal-crm-link"/);
+console.log("PASS: solicitor sidebar groups, active state, branding/footer and unchanged owner/solicitor navigation permissions.");

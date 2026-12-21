@@ -1656,3 +1656,62 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .my-work-lead-tabs button span{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:18px;padding:0 5px;border-radius:5px;background:#edf1f5;color:#536477;font-size:10px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .my-work-lead-tabs button.active span{background:#ead6a8;color:#382b15}
 @media(min-width:1050px) and (max-width:1250px){.view-my-work .my-work-lead-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}}
+
+/* Solicitor workspace: a dedicated, compact navigation shell. */
+.solicitor-shell.executive-portal{--portal-sidebar-width:238px;--portal-header-height:72px;display:grid;grid-template-columns:var(--portal-sidebar-width) minmax(0,1fr);grid-template-rows:var(--portal-header-height) 1fr;min-height:100dvh;max-width:none;gap:0;background:#f7f5ef}
+.executive-portal .solicitor-topbar{grid-column:2;grid-row:1;display:flex;justify-content:space-between;min-width:0;background:#fff;border-bottom:1px solid #e9e4da;padding:12px 24px;position:static}
+.solicitor-shell.executive-portal .solicitor-nav{grid-column:1;grid-row:1/3;position:sticky;top:0;left:auto;transform:none;display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%;min-width:0;height:100dvh;min-height:0;box-sizing:border-box;padding:0;background:#14202c;border:0;border-right:1px solid #253442;overflow:hidden;white-space:normal;z-index:15}
+.executive-portal .portal-side-brand{display:flex;align-items:center;gap:11px;margin:0 13px;padding:19px 6px 18px;border-bottom:1px solid #ffffff13;flex-shrink:0;min-width:0}
+.executive-portal .portal-side-mark{display:grid;place-items:center;width:37px;height:37px;flex:0 0 37px;border:1px solid #d8b97947;border-radius:9px;background:#f9f2dd;overflow:hidden}
+.executive-portal .portal-side-mark img{width:100%;height:100%;object-fit:contain;padding:4px}
+.executive-portal .portal-side-brand>div{display:grid;gap:4px;min-width:0}
+.executive-portal .portal-side-brand strong{color:#f5ead1;font-size:18px;font-weight:750;letter-spacing:1.7px;line-height:1}
+.executive-portal .portal-side-brand small{font-size:9px;letter-spacing:2px;font-weight:600;color:#b7c3d1;line-height:1}
+.executive-portal .portal-side-menu{min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:13px;overflow:auto;overscroll-behavior:contain;padding:15px 12px 10px;scrollbar-width:thin;scrollbar-color:#3d4b5a transparent}
+.executive-portal .portal-nav-group{display:flex;flex-direction:column;gap:3px;flex-shrink:0;min-width:0}
+.executive-portal .portal-nav-label{font-size:10px;font-weight:650;letter-spacing:1px;text-transform:uppercase;color:#92a3b6;margin:0 0 4px;padding:0 10px;line-height:1.3}
+.solicitor-shell.executive-portal .solicitor-nav button{display:flex;align-items:center;gap:11px;position:relative;width:100%;min-width:0;height:36px;min-height:36px;padding:0 10px;color:#dce3ea;background:transparent;border:1px solid transparent;border-radius:7px;text-align:left;font-size:12px;font-weight:550;line-height:1.3;white-space:nowrap;flex-shrink:0;box-shadow:none;transition:background .15s,color .15s,border-color .15s}
+.solicitor-shell.executive-portal .solicitor-nav button .icon{width:17px;height:17px;color:#afbdcc}
+.solicitor-shell.executive-portal .solicitor-nav button:hover:not(.active){background:#ffffff0c;color:#fff;border-color:#ffffff06}
+.solicitor-shell.executive-portal .solicitor-nav button.active{background:#e6c77a19;border-color:#e8c87924;color:#f1d391;font-weight:700;box-shadow:none}
+.solicitor-shell.executive-portal .solicitor-nav button.active .icon{color:#efd28e}
+.solicitor-shell.executive-portal .solicitor-nav button.active:before{display:block;content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;height:auto;border-radius:0 3px 3px 0;background:#e7c478}
+.solicitor-shell.executive-portal .solicitor-nav button:focus-visible,.executive-portal .portal-crm-link:focus-visible{outline:2px solid #e7c478;outline-offset:-2px}
+.executive-portal .portal-side-footer{margin:0 13px;padding:12px 0 13px;border-top:1px solid #ffffff13;flex:0 0 auto}
+.executive-portal .portal-crm-link{display:flex;align-items:center;gap:9px;width:100%;margin:0;padding:10px;border:1px solid #ffffff18;border-radius:8px;color:#dce3ea;background:#ffffff05;text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap;transition:color .15s,background .15s}
+.executive-portal .portal-crm-link:hover{color:#f1d391;background:#ffffff0b}
+.executive-portal .portal-crm-link .icon{width:16px;height:16px;color:#b1bfce}
+.executive-portal .portal-crm-link .icon:last-child{margin-left:auto;width:13px;height:13px}
+.executive-portal .solicitor-main.content{grid-column:2;grid-row:2;width:100%;max-width:none;min-width:0;min-height:calc(100dvh - var(--portal-header-height));padding:24px;box-sizing:border-box}
+.executive-portal .card{border-radius:14px;box-shadow:0 3px 16px #30281908}
+.executive-portal .portal-heading{font-size:15px;font-weight:650;color:#263442;line-height:1.4}
+.executive-portal .portal-heading small{display:block;margin-top:3px;font-size:11px;color:#718092;font-weight:400}
+.executive-portal .solicitor-account{color:#292820;gap:12px}
+.executive-portal .solicitor-account strong{color:#292820;font-weight:600}
+.executive-portal .solicitor-account small{color:#68645b}
+.executive-portal .solicitor-account .portal-logout{color:#39352d;background:#fff;border:1px solid #d9d2c4;box-shadow:none}
+.executive-portal .solicitor-account .portal-logout:hover{background:#f4f0e7}
+.executive-portal .portal-overview-stats .card{border:1px solid #e5dfd3}
+@media(min-width:1050px) and (min-height:660px){
+ .executive-portal .solicitor-main.content:has(>.view-my-work){height:calc(100dvh - var(--portal-header-height));min-height:0;padding:14px 16px 16px}
+}
+@media(max-height:750px) and (min-width:761px){
+ .executive-portal .portal-side-brand{padding-top:14px;padding-bottom:14px}
+ .executive-portal .portal-side-menu{gap:10px;padding-top:11px}
+ .solicitor-shell.executive-portal .solicitor-nav button{height:33px;min-height:33px}
+ .executive-portal .portal-side-footer{padding:9px 0}
+}
+@media(max-width:1000px) and (min-width:761px){.solicitor-shell.executive-portal{--portal-sidebar-width:215px}.executive-portal .solicitor-main.content{padding:18px 14px}}
+@media(max-width:760px){
+ .solicitor-shell.executive-portal{display:flex;flex-direction:column;min-height:100dvh}
+ .executive-portal .solicitor-topbar{order:0;min-height:60px;padding:10px 14px;gap:8px;flex-wrap:wrap}
+ .solicitor-shell.executive-portal .solicitor-nav{order:1;position:sticky;top:0;width:100%;height:auto;min-height:0;flex-direction:row;align-items:center;gap:8px;padding:8px 10px;border-right:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+ .executive-portal .portal-side-brand,.executive-portal .portal-nav-label{display:none}
+ .executive-portal .portal-side-menu,.executive-portal .portal-nav-group{display:contents}
+ .solicitor-shell.executive-portal .solicitor-nav button{width:auto;min-width:max-content;height:34px;min-height:34px;padding:0 9px;gap:6px}
+ .solicitor-shell.executive-portal .solicitor-nav button.active:before{display:none}
+ .executive-portal .portal-side-footer{margin:0;padding:0;border:0;flex-shrink:0}
+ .executive-portal .portal-crm-link{padding:7px 9px}
+ .executive-portal .solicitor-main.content{order:2;padding:16px 12px;min-height:0}
+ .executive-portal .solicitor-account{gap:8px}
+}
