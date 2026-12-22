@@ -164,18 +164,20 @@ function workspaceCooldownUntil(){let until=0;try{until=Number(sessionStorage.ge
 function workspaceWaitMessage(){return "Connection paused. Reconnecting automatically in "+Math.max(1,Math.ceil((workspaceCooldownUntil()-Date.now())/1000))+" seconds."}
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.86");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.87");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
-async function refresh(){state=await api("state");lastWorkRefresh=Date.now();syncNotificationState();}
+const managementPages=new Set(["team","settings","integrations"]);let managementLoading=false;
+async function refresh(){state=await api(state?.managementOnly&&managementPages.has(page)?"management-state":"state");lastWorkRefresh=Date.now();syncNotificationState()}
+async function loadWorkspace(){const route=workspacePage(location.hash.slice(1));state=await api(solicitorPortal&&managementPages.has(route)?"management-state":"state");if(state.managementOnly&&!managementPages.has(landingPage()))state=await api("state");lastWorkRefresh=Date.now();syncNotificationState()}
 let ownerLoading=false,ownerDataError="";
 async function fetchOwnerData(){
- if(ownerLoading||state?.user?.role!=="Owner")return;
- ownerLoading=true;ownerDataError="";const uid=state.user.id;
- try{const data=await api("owner-state");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);}
+ if(ownerLoading||state?.user?.role!=="Owner"||settingsTab==="roles")return;
+ ownerLoading=true;ownerDataError="";const uid=state.user.id,requestedTab=settingsTab;
+ try{if(settingsTab==="roles")return;const data=await api(settingsTab==="audit"?"owner-audit":"team-directory");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);}
  catch(e){if(state?.user?.id===uid){ownerDataError=e.message||"Unable to load team management.";toast(ownerDataError,true)}}
- finally{ownerLoading=false;if(state?.user?.id===uid&&["settings","team"].includes(page)&&["team","audit"].includes(settingsTab))renderView()}
+ finally{ownerLoading=false;if(state?.user?.id===uid&&["settings","team"].includes(page)&&["team","audit"].includes(settingsTab)){renderView();if(requestedTab!==settingsTab)void fetchOwnerData()}}
 }
 function toast(message,error=false){clearTimeout(toastTimer);$("#toast").innerHTML='<div class="toast '+(error?"error":"")+'">'+ic(error?"info":"check")+esc(message)+'</div>';toastTimer=setTimeout(()=>$("#toast").innerHTML="",3500)}
 function errorMessage(message){const el=$(".alert",overlay);if(el){el.textContent=message;el.classList.add("show")}else toast(message,true)}
@@ -2514,7 +2516,7 @@ function bindDesk(){
  loadDirectory()
 }
 async function refreshWork(manual=false){
- if(!state||workRefreshing||busy||overlay.innerHTML||(!manual&&workspaceCooldownUntil()>Date.now())||(!manual&&($("#desk-form")?.dataset.dirty==="true"||Date.now()-lastWorkRefresh<300000)))return;
+ if(!state||state.managementOnly||workRefreshing||busy||overlay.innerHTML||(!manual&&workspaceCooldownUntil()>Date.now())||(!manual&&($("#desk-form")?.dataset.dirty==="true"||Date.now()-lastWorkRefresh<300000)))return;
  if(manual&&!discardDesk())return;workRefreshing=true;lastWorkRefresh=Date.now();
  const requestedPage=page,uid=state.user.id,form=$("#desk-form");
  if(manual&&form)form.dataset.dirty="false";
@@ -2686,6 +2688,7 @@ function renderResults(kind){
 function navigate(p,linked=null,fromHistory=false){
  closeNotifications();p=workspacePage(p);
  if(!canNavigate(p)||busy&&page==="solicitor-desk"||page==="solicitor-desk"&&p!==page&&!discardDesk()||!discardDirectoryDock())return;
+ if(state.managementOnly&&!managementPages.has(p)){if(managementLoading)return;managementLoading=true;const previous=state;toast("Loading client workspace…");void api("state").then(next=>{if(state!==previous)return;state=next;lastWorkRefresh=Date.now();syncNotificationState();navigate(p,linked,fromHistory)}).catch(e=>{if(state===previous){toast(e.message,true);if(fromHistory)history.replaceState(null,"","#"+workspaceHash(page))}}).finally(()=>managementLoading=false);return}
  
  if(page==="conversations"&&(p!=="conversations"||linked&&(linked.name!==selectedThread||intakeActiveFor(selectedThread)))&&!discardIntakeWorkspace())return;
  page=p;closeOverlay();
@@ -2695,7 +2698,7 @@ function navigate(p,linked=null,fromHistory=false){
  window.scrollTo(0,0);if(location.hash.slice(1)!==workspaceHash(p)){if(fromHistory)history.replaceState(null,"","#"+workspaceHash(p));else history.pushState(null,"","#"+workspaceHash(p))}if(p==="contacts")void pollNotifications(true);
  if(p==="team")fetchOwnerData()
 }
-function restoreNavigationRoute(){if(!state)return;const target=landingPage();if(target===page)return;navigate(target,null,true);if(page!==target)history.replaceState(null,"","#"+workspaceHash(page))}
+function restoreNavigationRoute(){if(!state)return;const target=landingPage();if(target===page)return;navigate(target,null,true);if(page!==target&&!managementLoading)history.replaceState(null,"","#"+workspaceHash(page))}
 window.addEventListener("popstate",restoreNavigationRoute);
 window.addEventListener("hashchange",restoreNavigationRoute);
 function bindSettings(){
@@ -2713,7 +2716,7 @@ function loginAlert(error){
  const tick=()=>{
   if(!el.isConnected)return;
   const remaining=Math.ceil((Math.max(until,authenticated?workspaceCooldownUntil():0)-Date.now())/1000);
-  if(remaining>0){for(const b of controls)b.disabled=true;el.textContent=authenticated?"Firebase is temporarily limiting database requests. Retrying automatically in "+remaining+" seconds.":"Too many requests. Try again in "+remaining+" seconds.";if(authenticated&&retry)retry.textContent="Reconnecting in "+remaining+"s";loginCooldownTimer=setTimeout(tick,1000);return}
+  if(remaining>0){for(const b of controls)b.disabled=true;const wait=remaining>=60?Math.ceil(remaining/60)+" min":remaining+" sec";el.textContent=authenticated?(error?.rateKind==="daily"?"Firebase daily read quota is exhausted. Next check in ":error?.rateKind==="quota"?"Firebase quota is still unavailable. Next check in ":error?.rateAttempts>1?"Firebase is still rate-limited. Next check in ":"Database requests are temporarily limited. Next check in ")+wait+". Your saved sign-in session has not been cleared.":"Too many requests. Try again in "+wait+".";if(authenticated&&retry)retry.textContent="Next connection check in "+wait;loginCooldownTimer=setTimeout(tick,1000);return}
   if(loginBusy||authenticated&&document.hidden){loginCooldownTimer=setTimeout(tick,1000);return}
   for(const b of controls)b.disabled=false;
   if(authenticated&&retry){retry.textContent="Reload authenticated workspace";retry.click()}else el.textContent="You can try signing in again.";
@@ -2729,7 +2732,7 @@ function renderLogin(demoFlag=false,setup="",hasSession=false,error=null){
  const form=$("#login-form"),b=$("button[type=submit]",form);
  if(setup||error)loginAlert(error||setup);
  form.addEventListener("submit",async e=>{e.preventDefault();if(loginBusy||b.disabled||hasSession)return;loginBusy=true;loginAlert("");b.disabled=true;b.textContent="Verifying Firebase account…";let authenticated=false;
-  try{await api("login","POST",formObject(form));authenticated=true;$("#login-password").value="";b.textContent="Authenticated · Loading workspace…";await refresh();startWorkspace()}
+  try{await api("login","POST",formObject(form));authenticated=true;$("#login-password").value="";b.textContent="Authenticated · Loading workspace…";await loadWorkspace();startWorkspace()}
   catch(err){loginBusy=false;if(authenticated){const cfg=await api("public-config");renderLogin(demoFlag,"",cfg.hasSession,err)}else{b.innerHTML='Sign in '+ic("chevron");loginAlert(err)}}
   finally{loginBusy=false}
  });
@@ -2797,7 +2800,7 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(workspaceCooldownUntil()>Date.now()||teamChatLoading||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
+ if(workspaceCooldownUntil()>Date.now()||teamChatLoading||state?.managementOnly||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
  const uid=state.user.id,epoch=notificationEpoch,initialState=state;notificationFetching=true;notificationLastPoll=Date.now();
  try{
   const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;
@@ -2824,7 +2827,7 @@ async function openNotificationItem(key){
  if(busy||!state)return;const item=notificationItems().find(x=>x.key===key);if(!item)return;
  try{if(!record(item.kind,item.id))await refresh();const r=record(item.kind,item.id);if(!r){toast("This record is no longer available.",true);return}if(item.kind==="tasks"&&r.contact&&canNavigate("conversations")){openTaskConversation(r.id);return}if(item.group==="conversation"){if(page==="conversations"&&selectedThread!==r.contact&&!discardIntakeWorkspace())return;if(page!=="conversations"){navigate("conversations");if(page!=="conversations")return}selectedThread=r.contact;threadMobileOpen=true;threadComposeMode="Note";threadQuery="";threadChannel="All";inboxStatus=inboxStageGroup(threadStageRecord({name:r.contact}));markConversationNotificationsRead(r.contact);closeNotifications();renderView();return}if(item.group==="lead"){if(page!=="contacts"){navigate("leads");if(page!=="contacts")return}markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}else{markNotificationRead(key);closeNotifications();detail(item.kind,item.id)}}catch(err){toast(err.message||"Unable to open notification.",true)}
 }
-function globalSearch(){openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).filter(k=>k!=="leads").flatMap(k=>(k==="contacts"?directoryRows():d(k)).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))||k==="contacts"&&contactStage(r).toLowerCase().includes(q)).map(r=>({k:k==="contacts"?directoryKind(r):k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(["contacts","leads"].includes(k)?contactStage(r):r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
+function globalSearch(){if(state?.managementOnly){toast("Open Overview to load the client workspace before searching.");return}openOverlay("Search workspace","Find contacts, leads, calls, appointments and more.",'<label class="filterbox">'+ic("search")+'<input id="global-search" style="width:100%" placeholder="Search names, records or notes…" autocomplete="off"></label><div class="search-results" id="search-results">'+empty("Start typing","Search across all CRM records.")+'</div>',"",false,true);$("#global-search").addEventListener("input",e=>{let q=e.target.value.trim().toLowerCase();if(!q){$("#search-results").innerHTML=empty("Start typing","Search across all CRM records.");return}let results=Object.keys(definitions).filter(k=>k!=="leads").flatMap(k=>(k==="contacts"?directoryRows():d(k)).filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(q))||k==="contacts"&&contactStage(r).toLowerCase().includes(q)).map(r=>({k:k==="contacts"?directoryKind(r):k,r}))).slice(0,30);$("#search-results").innerHTML=results.length?results.map(({k,r})=>'<button class="record-row" data-action="detail" data-kind="'+k+'" data-id="'+esc(r.id)+'">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(r.name||r.contact||r.title)+'</strong><small>'+esc(definitions[k].title+" · "+(["contacts","leads"].includes(k)?contactStage(r):r.status||r.service||"Record"))+'</small></div>'+ic("chevron")+'</button>').join(""):empty("No results","Try another search.")})}
 function phoneSnapshot(){
  const snap=phoneController?.snapshot()||{phase:"disconnected",message:"",call:null,active:false};
  return phoneAutoTask&&snap.phase==="disconnected"?{...snap,phase:"connecting",message:"Checking saved Crazytel connection…"}:snap
@@ -2869,7 +2872,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.86");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.87");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -3455,7 +3458,7 @@ document.addEventListener("click",async e=>{
  if(busy)return;const form=$("#dialog-form");if(!form.reportValidity())return;const p=formObject(form);if(p.channel!=="Email"||p.direction!=="Outbound")throw new Error("Select an outbound email.");if(!confirm("Send this email now to "+p.recipient+"?"))return;setBusy(true);
  try{await api("send-email","POST",p);await refresh();closeOverlay();render();toast("Email accepted by SMTP server")}catch(e){errorMessage(e.message);setBusy(false)}break}
  case "logout":if(busy||browserOutcomeSaving||pendingBrowserCalls.some(x=>x.summaryWorking)||!discardDesk()||!discardIntakeWorkspace())break;if([...noteImageDrafts.values()].some(x=>x.length)&&!confirm("Discard unsaved note pictures?"))break;if(pendingBrowserCalls.length&&!confirm("You have unsaved call outcomes. Sign out without saving them?"))break;if(phoneSnapshot().active&&!confirm("Signing out will end your browser call. Continue?"))break;{const uid=state.user.id;cancelPhoneRestore();await phoneController?.disconnect();try{await (await phoneDeviceVault()).forgetPhone(uid)}catch{toast("Could not clear saved phone data. Clear this site’s browser data on shared devices.",true)}await api("logout","POST",{});}inboxComposerDrafts.clear();noteImageDrafts.clear();noteImageWorking.clear();inlineProfileDrafts.clear();for(const timer of profileAutoTimers.values())clearTimeout(timer);profileAutoTimers.clear();profileCommittedFields.clear();profileSaveFailures.clear();profileSectionsOpen.clear();for(const section of defaultProfileSections)profileSectionsOpen.add(section);intakeWorkspace=null;directoryReady=false;directoryLoading=false;lastWorkRefresh=0;workTab="open";followupTab="all";followupScope="";deskMode="lead";deskQueue="open";selectedThread="";threadQuery="";threadComposeMode="Note";threadChannel="All";threadMobileOpen=false;dialValue="";dialContact="";filters={};pages={};const demo=state.demo;state=null;page="dashboard";history.replaceState(null,"",location.pathname);renderLogin(demo);break;
- case "retry-workspace":{if(loginBusy||el.disabled)break;loginBusy=true;loginAlert("");el.disabled=true;el.textContent="Loading workspace…";try{await refresh();startWorkspace()}catch(err){loginBusy=false;const cfg=await api("public-config");renderLogin(cfg.demo,"",cfg.hasSession,err)}finally{loginBusy=false}break}
+ case "retry-workspace":{if(loginBusy||el.disabled)break;loginBusy=true;loginAlert("");el.disabled=true;el.textContent="Loading workspace…";try{await loadWorkspace();startWorkspace()}catch(err){loginBusy=false;const cfg=await api("public-config");renderLogin(cfg.demo,"",cfg.hasSession,err)}finally{loginBusy=false}break}
  case "switch-login-account":{if(loginBusy)break;loginBusy=true;try{await api("logout","POST",{});renderLogin()}catch(err){loginBusy=false;loginAlert(err)}finally{loginBusy=false}break}
  case "show-password":{const p=$("#login-password");p.type=p.type==="password"?"text":"password";break}
  case "fill-demo":$("#login-email").value="owner@prevail.demo";$("#login-password").value="PrevailDemo!2026";break;
@@ -3479,7 +3482,7 @@ document.addEventListener("dragover",e=>{const stage=e.target.closest(".stage");
 document.addEventListener("dragleave",e=>{const stage=e.target.closest(".stage");if(stage&&!stage.contains(e.relatedTarget))stage.classList.remove("dragover")});
 document.addEventListener("dragend",()=>{$$(".stage").forEach(s=>s.classList.remove("dragover"));dragId=null});
 document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");if(!stage||!dragId)return;e.preventDefault();let id=dragId;dragId=null;$$(".stage").forEach(s=>s.classList.remove("dragover"));let r=record("leads",id);if(!r||r.status===stage.dataset.stage)return;try{await api("records/leads/"+id,"PUT",{...r,status:stage.dataset.stage});await refresh();render();toast("Lead moved to "+stage.dataset.stage)}catch(e){toast(e.message,true)}});
-(async function init(){try{await refresh();startWorkspace()}catch(e){try{let cfg=await api("public-config");renderLogin(cfg.demo,cfg.ready===false?cfg.setup:"",cfg.hasSession,e.status===401&&!cfg.hasSession?null:e)}catch(e){app.innerHTML='<div class="boot"><img class="boot-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div>Unable to connect to the CRM server.</div><div>Check your Firebase configuration, network connection and published Firestore rules.</div></div>'}}})();
+(async function init(){try{await loadWorkspace();startWorkspace()}catch(e){try{let cfg=await api("public-config");renderLogin(cfg.demo,cfg.ready===false?cfg.setup:"",cfg.hasSession,e.status===401&&!cfg.hasSession?null:e)}catch(e){app.innerHTML='<div class="boot"><img class="boot-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div>Unable to connect to the CRM server.</div><div>Check your Firebase configuration, network connection and published Firestore rules.</div></div>'}}})();
 
 window.addEventListener("focus",()=>{if(["dashboard","my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["dashboard","my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});

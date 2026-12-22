@@ -3,7 +3,7 @@
 import {SCHEMA,CFG} from "./schema.js?v=5.6.71";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.71";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.84";
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.87";
 import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
 import {dailyReportDay,dailyActivityText,leadUpdateRef,parseLeadReply} from "./workflow.js";
 const fail=message=>{throw Error(message)};
@@ -38,17 +38,17 @@ function parseRecord(s){
  return {...data.data,kind:data.kind,id:s.id,created:data.created||"",updated:data.updated||""}
 }
 const resultFromRecords=(list)=>{let result=Object.fromEntries(Object.keys(SCHEMA).map(k=>[k,[]]));for(const s of list){const r=parseRecord(s);if(r)result[r.kind].push(r)}for(const arr of Object.values(result))arr.sort((a,b)=>b.created.localeCompare(a.created));return result};
-async function state(){
+async function state(managementOnly=false){
  // Run membership, records and settings reads concurrently, all protected by
  // the same Firebase Security Rules. No SDK polling or extra account lookup.
  const u=await current(true);
  // Verify membership before spending any record-read quota.
- const [all,firm]=await Promise.all([listDocs("crmRecords",{stage:"CRM records"}),getDoc("crmSettings","firm","firm settings")]);
+ const [all,firm]=await Promise.all([managementOnly?Promise.resolve([]):listDocs("crmRecords",{stage:"CRM records"}),getDoc("crmSettings","firm","firm settings")]);
  const settings={...CFG,...firm?.data},result=resultFromRecords(all);
- Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false});
+ Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false,managementOnly});
  // Render the main dashboard without waiting on optional owner-only lists.
  // Fetch these separately in the team / audit screen through owner-state.
- if(u.role==="Owner"){result.users=dataCache?.users||[{id:u.id,firebase_uid:u.id,name:u.name,email:u.email,role:u.role,active:true}];result.audit=dataCache?.audit||[]}
+ if(u.role==="Owner"){result.users=dataCache?.users||[{id:u.id,firebase_uid:u.id,name:u.name,email:u.email,role:u.role,active:true}];result.audit=dataCache?.audit}
  dataCache=result;return result
 }
 function teamProfiles(team){return team.map(s=>({id:s.id,firebase_uid:s.id,name:s.data.Name||s.data.Email||s.id,email:s.data.Email||"",role:roleFor(s.data),active:s.data.Active===true}))}
@@ -618,9 +618,10 @@ export async function request(path,method="GET",p=null){
   if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase",hasSession:hasSession()};
   if(path==="login"&&method==="POST"){cachedUser=null;dataCache=null;teamMessageCache=null;await signIn(p.email,p.password);return {ok:true}}
   if(path==="logout"&&method==="POST"){logout();cachedUser=null;dataCache=null;teamMessageCache=null;return {ok:true}}
-  if(path==="state")return await state();
+  if(path==="state"||path==="management-state")return await state(path==="management-state");
   if(path==="phone-credentials"&&method==="GET")return await savedPhoneCredentials();
   if(path==="owner-state")return await ownerState();
+  if(path==="owner-audit"){const u=await current();owner(u);const history=await listDocs("crmAudit",{maximum:100,orderBy:"created desc",stage:"audit"});const audit=history.map(s=>({...s.data,id:s.id}));if(dataCache)dataCache.audit=audit;return {audit}}
   if(path==="team-directory")return await teamDirectory();
   const u=await current();
   if(path==="ai-lead"&&method==="POST")return await createAILead(p,u);
@@ -670,5 +671,5 @@ export async function request(path,method="GET",p=null){
    if(match[2]&&["PUT","DELETE"].includes(method))return await changeRecord(match[1],match[2],p,u,method==="DELETE")
   }
   fail("Unknown CRM action.")
- }catch(e){let err=Error(message(e));err.status=e.status;err.code=e.code;err.stage=e.stage;err.retryAt=e.retryAt;throw err}
+ }catch(e){let err=Error(message(e));err.status=e.status;err.code=e.code;err.stage=e.stage;err.retryAt=e.retryAt;err.rateKind=e.rateKind;err.rateAttempts=e.rateAttempts;throw err}
 }

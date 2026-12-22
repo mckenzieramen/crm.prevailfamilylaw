@@ -15,8 +15,33 @@ const cooldowns=new Map();
 const rateCodes=new Set(["TOO_MANY_ATTEMPTS_TRY_LATER","QUOTA_EXCEEDED","RESOURCE_EXHAUSTED","TOO_MANY_REQUESTS"]);
 function cooldownKey(url){return url.startsWith(AUTH_URL)||url.startsWith(TOKEN_URL)?"auth":url.startsWith(FS_URL)?"firestore":""}
 function cooldownUntil(scope){let persisted=0,shared=0;try{persisted=Number(sessionStorage.getItem(storageKey+"-cooldown-"+scope))||0}catch{}if(scope==="firestore")try{shared=Number(localStorage.getItem(storageKey+"-cooldown-"+scope))||0}catch{}return Math.max(cooldowns.get(scope)||0,persisted,shared)}
-function rateError(scope,stage,retryAt){const seconds=Math.max(1,Math.ceil((retryAt-Date.now())/1000));return new RestError((scope==="auth"?"Firebase authentication":"Firebase workspace")+" is temporarily rate-limited. Wait "+seconds+" seconds before retrying.",{code:"RATE_LIMITED",status:429,stage,retryAt})}
-function blockRate(scope,stage,value){const seconds=Number(value);const date=Date.parse(value||"");const delay=value&&Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():0;const retryAt=Math.max(cooldownUntil(scope),Date.now()+Math.max(60000,delay));cooldowns.set(scope,retryAt);try{sessionStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}if(scope==="firestore")try{localStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}return rateError(scope,stage,retryAt)}
+// Persist only non-sensitive retry metadata across the two workspace tabs.
+function rateInfo(scope){
+ try{return JSON.parse((scope==="firestore"?localStorage:sessionStorage).getItem(storageKey+"-rate-info-"+scope)||"null")||{}}catch{return {}}
+}
+function pacificReset(now){
+ // Find the next midnight in Pacific time, including DST transitions.
+ const fmt=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ for(let t=Math.ceil((now+60000)/60000)*60000;t<=now+26*3600000;t+=60000)if(fmt.format(t)==="00:00")return t+60000;
+ return now+300000
+}
+function rateError(scope,stage,retryAt){
+ const info=rateInfo(scope),seconds=Math.max(1,Math.ceil((retryAt-Date.now())/1000));
+ const e=new RestError((scope==="auth"?"Firebase authentication":"Firebase workspace")+(info.kind==="daily"?" daily quota is exhausted.":info.kind==="quota"?" quota is temporarily unavailable.":" is temporarily rate-limited.")+" Retry in "+seconds+" seconds.",{code:"RATE_LIMITED",status:429,stage,retryAt});
+ e.rateKind=info.kind||"throttle";e.rateAttempts=Number(info.attempts)||1;return e
+}
+function blockRate(scope,stage,value,detail=""){
+ const now=Date.now(),seconds=Number(value),date=Date.parse(value||""),delay=value&&Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-now:0;
+ const old=rateInfo(scope),active=cooldownUntil(scope)>now;
+ const attempts=active?Math.max(1,Number(old.attempts)||1):now-(Number(old.at)||0)<20*60000?Math.min(5,(Number(old.attempts)||0)+1):1;
+ const kind=scope==="firestore"&&/daily|per[ -]?day|requests?\/day|reads?\/day/i.test(detail)?"daily":scope==="firestore"&&/quota|resource_exhausted/i.test(detail)?"quota":active&&old.kind?old.kind:"throttle";
+ const retryAt=Math.max(cooldownUntil(scope),now+Math.max(60000,delay,Math.min(300000,60000*2**(attempts-1))),kind==="daily"?pacificReset(now):0);
+ cooldowns.set(scope,retryAt);
+ try{sessionStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}
+ if(scope==="firestore")try{localStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}
+ try{(scope==="firestore"?localStorage:sessionStorage).setItem(storageKey+"-rate-info-"+scope,JSON.stringify({kind,attempts,at:now}))}catch{}
+ return rateError(scope,stage,retryAt)
+}
 export class RestError extends Error{
  constructor(message,{code="",status=0,stage="",retryAt=0}={}){super(message);this.code=code;this.status=status;this.stage=stage;this.retryAt=retryAt}
 }
@@ -71,7 +96,7 @@ async function http(url,{method="GET",body,headers={},stage="data",form=false,al
   raw=await response.text()
  }catch(e){fail(e.name==="AbortError"?stage+" request timed out. Please retry.":stage+" connection failed to the CRM website. Please reload and retry.",{code:"NETWORK",stage})}
  finally{clearTimeout(timer)}
- if(scope&&response.status===429)throw blockRate(scope,stage,response.headers.get("Retry-After"));
+ if(scope&&response.status===429){let detail="";try{const err=JSON.parse(raw)?.error;detail=[err?.status,err?.message].filter(Boolean).join(" ")}catch{}throw blockRate(scope,stage,response.headers.get("Retry-After"),detail)}
  if(relayURL(url).startsWith("/")&&response.headers.get("X-CRM-Firebase-Relay")!=="1")
   fail("The Firebase connection bridge is not deployed yet. Wait for the latest Cloudflare Pages deployment and reload.",{code:"BRIDGE_NOT_DEPLOYED",status:503,stage});
  let data={};
@@ -81,7 +106,7 @@ async function http(url,{method="GET",body,headers={},stage="data",form=false,al
   let code=String(data?.error?.status||data?.error?.message||"HTTP_"+response.status).split(" : ")[0];
   // Identity Toolkit's status is often INVALID_ARGUMENT while the message has the useful code.
   if(stage==="auth"||stage==="reset")code=String(data?.error?.message||code).split(" : ")[0];
-  if(scope&&rateCodes.has(code))throw blockRate(scope,stage,response.headers.get("Retry-After"));
+  if(scope&&rateCodes.has(code))throw blockRate(scope,stage,response.headers.get("Retry-After"),[code,data?.error?.message].filter(Boolean).join(" "));
   fail(stage==="AI lead extraction"&&typeof data?.error?.message==="string"?data.error.message:stage+" request returned "+response.status+" ("+code+").",{status:response.status,code,stage})
  }
  return data
