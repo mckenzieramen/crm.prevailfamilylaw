@@ -1983,3 +1983,47 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .audit-table-scroll::-webkit-scrollbar-thumb{background:#b2bac1;border-radius:8px;border:2px solid #f0f2f3}
 .audit-table-scroll::-webkit-scrollbar-track{background:#f0f2f3}
 @media(max-width:760px){.view-team .audit-table-scroll,.view-settings .audit-table-scroll{max-height:max(220px,calc(100dvh - 310px))}}
+
+/* Unified Admin / Owner navigation: a stable desktop rail and mobile drawer. */
+.executive-portal .owner-mobile-menu,.executive-portal .owner-mobile-scrim{display:none}
+.shell>.sidebar,.solicitor-shell.executive-portal .solicitor-nav{background:#142231}
+.shell>.sidebar .nav,.executive-portal .portal-side-menu{scrollbar-width:thin;scrollbar-color:#3c4a59 transparent;overscroll-behavior:contain}
+.solicitor-shell.executive-portal .solicitor-nav button[data-page]{height:38px;min-height:38px;gap:11px;padding:0 10px;color:#c9d4df;font-weight:550}
+.solicitor-shell.executive-portal .solicitor-nav button[data-page].active{background:#d7b36e20;color:#f3d590;border-color:#e0bd7829;font-weight:650}
+.solicitor-shell.executive-portal .solicitor-nav button[data-page].active>.icon{color:#f3d590}
+.executive-portal .portal-nav-label{font-weight:600;color:#a1afbf;letter-spacing:1px}
+@media(min-width:761px){
+ .executive-portal .solicitor-topbar{position:sticky;top:0;z-index:12}
+ .solicitor-shell.executive-portal.owner-sidebar-collapsed .solicitor-nav button[data-page]{height:40px;min-height:40px;padding:0;gap:0;justify-content:center}
+}
+@media(max-height:760px) and (min-width:761px){
+ .solicitor-shell.executive-portal:not(.owner-sidebar-collapsed) .solicitor-nav button[data-page]{height:34px;min-height:34px}
+}
+@media(max-width:760px){
+ .executive-portal .solicitor-topbar{position:sticky;top:0;z-index:14;flex-wrap:nowrap}
+ .executive-portal .owner-mobile-menu{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex:0 0 36px;border-radius:8px;background:#f5f7f9;color:#40576a;border:1px solid #e3e8ed}
+ .executive-portal .owner-mobile-menu .icon{width:20px;height:20px}
+ .solicitor-shell.executive-portal .solicitor-nav{position:fixed;inset:0 auto 0 0;width:min(264px,85vw);height:100dvh;z-index:51;flex-direction:column;align-items:stretch;gap:0;padding:0;overflow:hidden;visibility:hidden;transform:translateX(-100%);transition:transform 240ms cubic-bezier(.22,.76,.26,1),visibility 240ms;box-shadow:8px 0 30px #111a2630}
+ .solicitor-shell.executive-portal.mobile-open .solicitor-nav{visibility:visible;transform:translateX(0)}
+ .executive-portal .owner-mobile-scrim{display:block;position:fixed;inset:0;z-index:50;background:#10192570;opacity:0;visibility:hidden;transition:opacity 240ms ease,visibility 240ms}
+ .executive-portal.mobile-open .owner-mobile-scrim{opacity:1;visibility:visible}
+ .executive-portal .portal-side-brand{display:flex}
+ .executive-portal .portal-nav-label{display:block}
+ .executive-portal .portal-side-menu,.executive-portal .portal-nav-group{display:flex;flex-direction:column}
+ .executive-portal .portal-side-menu{flex:1 1 auto;overflow:auto;min-height:0;padding:12px}
+ .solicitor-shell.executive-portal .solicitor-nav button[data-page]{width:100%;min-width:0;height:40px;min-height:40px;padding:0 10px;gap:11px}
+ .solicitor-shell.executive-portal .solicitor-nav button.active:before{display:block}
+ .executive-portal .portal-side-footer{display:flex;flex-direction:column;margin:0 13px;padding:12px 0 16px;border-top:1px solid #ffffff16}
+ .executive-portal .owner-sidebar-profile{display:flex}
+ .executive-portal .portal-crm-link{width:100%;padding:9px}
+ .executive-portal .owner-sidebar-profile .icon-btn{margin-left:auto}
+ .executive-portal .portal-heading{font-size:14px;white-space:nowrap}
+ .executive-portal .portal-heading small{font-size:10px}
+ .executive-portal .solicitor-account>div{display:none}
+ .executive-portal .solicitor-account .portal-logout{font-size:11px;padding:7px 9px}
+}
+@media(max-width:720px){
+ .shell>.sidebar{visibility:hidden;transition:transform 240ms cubic-bezier(.22,.76,.26,1),visibility 240ms}
+ .shell.mobile-open>.sidebar{visibility:visible}
+}
+@media(prefers-reduced-motion:reduce){.executive-portal .solicitor-nav,.executive-portal .owner-mobile-scrim,.shell>.sidebar{transition:none!important}}
