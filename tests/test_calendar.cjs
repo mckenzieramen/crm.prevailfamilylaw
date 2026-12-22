@@ -11,11 +11,19 @@ state.leads=[{id:"L",name:"Client A",status:"New enquiry",assigned_uid:"cliff",n
 state.tasks=[{id:"T",title:"Follow up new enquiry",contact:"Client A",assigned_uid:"cliff",date:iso,status:"To do",followup_kind:"leads",followup_id:"L"},{id:"C",title:"Done",contact:"Client A",date:iso,status:"Completed"},{id:"X",title:"Admin task",date:iso,status:"To do"}];
 state.appointments=[{id:"A",contact:"Client A",service:"Consultation",date:iso,time:"10:00",duration:30,status:"Confirmed"}];
 const rows=calendarItems();
-if(rows.length!==4||rows.some(r=>r.id==="L")||!rows.some(r=>r.id==="C"&&r.completed))throw Error("Saved schedules must be visible by default without duplicate reminders");
+if(rows.length!==3||rows.some(r=>r.id==="L"||r.id==="C"))throw Error("Completed hidden by default or duplicate reminders failed");
 if(rows.find(r=>r.id==="T").assigneeName!=="Cliff Jandee"||rows.find(r=>r.id==="T").type!=="lead")throw Error("Task identity or color failed");
 for(const mode of ["calendar","week","day","list"]){calendarView=mode;const html=appointmentsPage();if(!html.includes('data-action="cal-open"')||!html.includes("Client A")||!html.includes("Cliff Jandee"))throw Error("Missing calendar event in "+mode)}
+const savedMonth=month;month=new Date(2026,1,1);const monthHtml=calendar();if((monthHtml.match(/class="day /g)||[]).length!==35||!monthHtml.includes("calendar-weekend"))throw Error("Month grid week count failed");month=savedMonth;
 const overlap=calendarTimedLanes([{time:"10:00",duration:30},{time:"10:15",duration:30},{time:"11:00",duration:30}],v=>Number(v.split(":")[0])*60+Number(v.split(":")[1]));if(overlap[0].lanes!==2||overlap[1].lane!==1||overlap[2].lanes!==1)throw Error("Overlap lanes failed");
-calendarShowCompleted=false;if(calendarItems().some(r=>r.type==="completed"))throw Error("Hide completed failed");calendarShowCompleted=true;if(!calendarItems().some(r=>r.type==="completed"))throw Error("Show completed failed");
+const previous=isoDate(dateShift(new Date(iso+"T12:00:00"),-1));
+state.tasks.push({id:"O",title:"Overdue follow-up",date:previous,status:"To do"},{id:"CO",title:"Finished",date:previous,status:"Completed"});
+state.appointments.push({id:"AC",date:previous,time:"10:00",status:"Completed"},{id:"AX",date:previous,time:"10:00",status:"Cancelled"});
+if(!calendarItems().find(r=>r.id==="O")?.overdue||calendarItems().find(r=>r.id==="T")?.overdue||calendarItems().some(r=>r.id==="AC")||calendarItems().find(r=>r.id==="AX")?.overdue)throw Error("Overdue and completed status rules failed");
+if(!calendarEvent(calendarItems().find(r=>r.id==="O")).includes("calendar-overdue"))throw Error("Red event class missing");
+calendarTypeFilter="overdue";if(calendarItems().map(r=>r.id).join()!=="O")throw Error("Overdue filter incorrect");calendarTypeFilter="all";
+calendarShowCompleted=true;if(!calendarItems().some(r=>r.id==="CO"&&r.completed&&!r.overdue)||!calendarItems().some(r=>r.id==="AC"&&r.completed&&!r.overdue))throw Error("Completed history rules failed");
+calendarShowCompleted=false;if(calendarItems().some(r=>r.completed))throw Error("Hide completed failed");calendarShowCompleted=true;
 state.leads=[];state.appointments=[];state.tasks=state.tasks.filter(r=>r.id==="C");calendarView="week";if(!appointmentsPage().includes('data-id="C"'))throw Error("Completed-only week lost its saved schedule");state.tasks.push({id:"T",title:"Follow up",contact:"Client A",status:"To do",date:iso},{id:"X",title:"Admin",status:"To do",date:iso});state.leads.push({id:"L",name:"Client A"});state.appointments.push({id:"A",contact:"Client A",date:iso,time:"10:00",duration:30});
 calendarTypeFilter="consultation";if(calendarItems().length!==1)throw Error("Type filter failed");
 let route=[];navigate=(p,linked)=>route.push([p,linked]);detail=(k,id)=>route.push([k,id]);openTaskConversation=id=>route.push(["task-conversation",id]);

@@ -2185,3 +2185,26 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .calendar-month-overflow .day{min-height:155px}
 
 .calendar-event-completed{display:flex!important;align-items:center;gap:4px;font-weight:600;color:var(--cal-ink)}.calendar-event-completed .icon{width:11px;height:11px}
+
+/* Date-based overdue styles override task category colors without changing category filters. */
+.calendar-type-overdue,.crm-calendar-event.calendar-overdue{--cal-bg:#fde8e8;--cal-ink:#9c282e;--cal-accent:#d34b55}
+.crm-calendar-event.calendar-overdue{border-color:#f1c1c3;border-left-color:var(--cal-accent)}
+.crm-calendar-event.calendar-overdue:hover{border-color:var(--cal-accent)}
+.calendar-event-overdue{display:flex!important;align-items:center;gap:4px;font-weight:700;color:var(--cal-ink)}.calendar-event-overdue .icon{width:11px;height:11px}
+
+/* Month grid: consistent columns and shared row heights, with an in-panel scrollbar. */
+.calendar-month-overflow{padding:0;max-height:clamp(350px,calc(100dvh - 295px),950px);min-height:350px;overflow:auto;border-radius:0 0 12px 12px}
+.calendar-month-overflow .date-grid{grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:38px;grid-auto-rows:minmax(116px,auto);min-width:770px;border:0;border-radius:0;align-items:stretch;gap:1px;background:#dfe4e7;overflow:visible}
+.calendar-month-overflow .day-head{position:sticky;top:0;z-index:3;background:#f5f6f7;color:#596674;font-weight:700;box-shadow:0 1px 0 #dfe4e7}
+.calendar-month-overflow .day{min-height:116px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:5px}
+.calendar-month-overflow .day.calendar-weekend{background:#f9fafb}
+.calendar-month-overflow .day.other{background:#f3f5f6;color:#87929b}
+.calendar-month-overflow .day.today{background:#fff9e9;box-shadow:inset 0 0 0 1px #d6b56b}
+.calendar-month-overflow .calendar-day-heading{margin:0}
+.calendar-month-overflow .day-number{width:26px;height:26px;border-radius:50%;font-size:12px}
+.calendar-month-overflow .day.today .day-number{background:#d6b56b;color:#352911}
+.calendar-month-overflow .calendar-month-events{display:flex;flex-direction:column;gap:4px}
+.calendar-month-overflow .crm-calendar-event{padding:5px 6px;border-radius:5px}
+.calendar-month-overflow .calendar-more{display:flex;align-items:center;justify-content:space-between;margin-top:1px}
+.calendar-month-overflow .calendar-more .icon{width:11px;height:11px}
+@media(max-width:720px){.calendar-month-overflow{max-height:65vh;min-height:300px}.calendar-month-overflow .date-grid{min-width:770px}}

@@ -1061,7 +1061,8 @@ const calendarTypes={
  task:{label:"Other task",icon:"tasks"},
  completed:{label:"Completed",icon:"check"}
 };
-let calendarTypeFilter="all",calendarShowCompleted=true;
+let calendarTypeFilter="all",calendarShowCompleted=false;
+function calendarIsOverdue(r,day=today()){return !!r.date&&r.date<day&&!r.completed&&!["Completed","Cancelled","No show"].includes(r.status)}
 function calendarTaskType(item){
  if(item.completed)return "completed";
  if(item.kind==="appointments")return "consultation";
@@ -1080,27 +1081,27 @@ function calendarItems(){
   const q=queuedTasks.get(String(r.id)),assignment=q?.assignee||r;
   rows.push({kind:"tasks",id:r.id,date:r.date,name:r.contact||"",label:r.title||"Task",status:r.status,completed:doneTask(r),assigneeName:taskDisplayPerson(assignment.assigned,assignment.assigned_uid)||"Unassigned"});
  }
- for(const r of d("appointments").filter(a=>a.date)){
-  rows.push({kind:"appointments",id:r.id,date:r.date,time:r.time||"",duration:Number(r.duration)||30,name:r.contact||"",label:r.service||"Consultation",status:r.status,assigneeName:taskDisplayPerson(r.assigned,r.assigned_uid)||""});
+ for(const r of d("appointments").filter(a=>a.date&&(calendarShowCompleted||a.status!=="Completed"))){
+  rows.push({kind:"appointments",id:r.id,date:r.date,time:r.time||"",duration:Number(r.duration)||30,name:r.contact||"",label:r.service||"Consultation",status:r.status,completed:r.status==="Completed",assigneeName:taskDisplayPerson(r.assigned,r.assigned_uid)||""});
  }
- return rows.map(r=>({...r,type:calendarTaskType(r)})).filter(r=>calendarTypeFilter==="all"||r.type===calendarTypeFilter).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"")||a.label.localeCompare(b.label)||String(a.name||"").localeCompare(String(b.name||"")));
+ const day=today();return rows.map(r=>({...r,type:calendarTaskType(r),overdue:calendarIsOverdue(r,day)})).filter(r=>calendarTypeFilter==="all"||(calendarTypeFilter==="overdue"?r.overdue:r.type===calendarTypeFilter)).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"")||a.label.localeCompare(b.label)||String(a.name||"").localeCompare(String(b.name||"")));
 }
 function calendarEvent(r,cls=""){
  const type=calendarTypes[r.type],title=r.name&&r.name!==r.label?r.name:r.label;
  const subtitle=[r.name&&r.name!==r.label?r.label:"",r.assigneeName].filter(Boolean).join(" · ");
- const description=[r.time?fmtTime(r.time):"",title,subtitle,r.status].filter(Boolean).join(" · ");
- return '<button type="button" class="crm-calendar-event calendar-type-'+r.type+' '+cls+(r.status==="Cancelled"?" cancelled":"")+'" data-action="cal-open" data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'" title="'+esc(description)+'" aria-label="'+esc("Open "+description)+'"><span class="cal-card-heading">'+ic(type.icon)+'<strong>'+esc((r.time?fmtTime(r.time)+" · ":"")+title)+'</strong></span>'+(r.name&&r.name!==r.label?'<small class="calendar-task-label">'+esc(r.label)+'</small>':"")+(r.assigneeName?'<small class="calendar-assignee">'+ic("users")+esc(r.assigneeName)+'</small>':"")+(r.completed?'<small class="calendar-event-completed">'+ic("check")+'Completed</small>':"")+'</button>';
+ const description=[r.time?fmtTime(r.time):"",title,subtitle,r.status,r.overdue?"Overdue":""].filter(Boolean).join(" · ");
+ return '<button type="button" class="crm-calendar-event calendar-type-'+r.type+' '+cls+(r.overdue?" calendar-overdue":"")+(r.status==="Cancelled"?" cancelled":"")+'" data-action="cal-open" data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'" title="'+esc(description)+'" aria-label="'+esc("Open "+description)+'"><span class="cal-card-heading">'+ic(type.icon)+'<strong>'+esc((r.time?fmtTime(r.time)+" · ":"")+title)+'</strong></span>'+(r.name&&r.name!==r.label?'<small class="calendar-task-label">'+esc(r.label)+'</small>':"")+(r.assigneeName?'<small class="calendar-assignee">'+ic("users")+esc(r.assigneeName)+'</small>':"")+(r.overdue?'<small class="calendar-event-overdue">'+ic("clock")+'Overdue</small>':"")+(r.completed?'<small class="calendar-event-completed">'+ic("check")+'Completed</small>':"")+'</button>';
 }
 function calendarDayEvents(rows,iso){return rows.filter(r=>r.date===iso)}
 function calendarLegend(){
- return '<div class="calendar-controls"><div class="calendar-legend" role="group" aria-label="Filter calendar by event type">'+[["all","All events"],...Object.entries(calendarTypes).filter(([k])=>k!=="completed"||calendarShowCompleted).map(([k,v])=>[k,v.label])].map(([k,label])=>'<button type="button" class="calendar-filter '+(calendarTypeFilter===k?"active":"")+(k==="all"?"":" calendar-type-"+k)+'" data-action="cal-filter" data-value="'+k+'" aria-pressed="'+(calendarTypeFilter===k)+'">'+(k==="all"?"":'<i></i>')+esc(label)+'</button>').join("")+'</div><button type="button" class="calendar-completed-toggle" data-action="cal-completed" aria-pressed="'+calendarShowCompleted+'">'+ic(calendarShowCompleted?"check":"tasks")+(calendarShowCompleted?"Hide completed":"Show completed")+'</button></div>';
+ return '<div class="calendar-controls"><div class="calendar-legend" role="group" aria-label="Filter calendar by event type">'+[["all","All events"],["overdue","Overdue"],...Object.entries(calendarTypes).filter(([k])=>k!=="completed"||calendarShowCompleted).map(([k,v])=>[k,v.label])].map(([k,label])=>'<button type="button" class="calendar-filter '+(calendarTypeFilter===k?"active":"")+(k==="all"?"":" calendar-type-"+k)+'" data-action="cal-filter" data-value="'+k+'" aria-pressed="'+(calendarTypeFilter===k)+'">'+(k==="all"?"":'<i></i>')+esc(label)+'</button>').join("")+'</div><button type="button" class="calendar-completed-toggle" data-action="cal-completed" aria-pressed="'+calendarShowCompleted+'">'+ic(calendarShowCompleted?"check":"tasks")+(calendarShowCompleted?"Hide completed":"Show completed")+'</button></div>';
 }
 function calendarHeader(label,period){
  return '<div class="card-header"><div class="btn-group"><button class="icon-btn" data-action="cal-prev" title="Previous '+period+'">'+ic("left")+'</button><h2>'+esc(label)+'</h2><button class="icon-btn" data-action="cal-next" title="Next '+period+'">'+ic("chevron")+'</button>'+button("Today","cal-today","","small")+'</div><span class="muted calendar-zone">Australia/Sydney</span></div>';
 }
 function calendar(){
- const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,start=new Date(y,m,1-offset),rows=calendarItems();let grid="";
- for(let i=0;i<42;i++){const date=dateShift(start,i),iso=isoDate(date),events=calendarDayEvents(rows,iso);grid+='<div class="day '+(date.getMonth()!==m?"other ":"")+(iso===today()?"today":"")+'"><div class="calendar-day-heading"><button type="button" class="day-number" data-action="cal-day" data-date="'+iso+'" title="View day '+iso+'">'+date.getDate()+'</button><button type="button" class="calendar-add-day" data-action="new" data-kind="appointments" data-date="'+iso+'" aria-label="Add consultation on '+iso+'">'+ic("plus")+'</button></div><div class="calendar-month-events">'+events.slice(0,3).map(r=>calendarEvent(r)).join("")+(events.length>3?'<button type="button" class="calendar-more" data-action="cal-day" data-date="'+iso+'">+'+(events.length-3)+' more</button>':"")+'</div></div>'}
+ const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,start=new Date(y,m,1-offset),rows=calendarItems(),dayCount=Math.ceil((offset+new Date(y,m+1,0).getDate())/7)*7,currentDay=today();let grid="";
+ for(let i=0;i<dayCount;i++){const date=dateShift(start,i),iso=isoDate(date),events=calendarDayEvents(rows,iso).sort((a,b)=>Number(b.overdue)-Number(a.overdue));grid+='<div class="day '+(date.getMonth()!==m?"other ":"")+([0,6].includes(date.getDay())?"calendar-weekend ":"")+(iso===currentDay?"today":"")+'"><div class="calendar-day-heading"><button type="button" class="day-number" data-action="cal-day" data-date="'+iso+'" title="View day '+iso+'">'+date.getDate()+'</button><button type="button" class="calendar-add-day" data-action="new" data-kind="appointments" data-date="'+iso+'" aria-label="Add consultation on '+iso+'">'+ic("plus")+'</button></div><div class="calendar-month-events">'+events.slice(0,2).map(r=>calendarEvent(r)).join("")+(events.length>2?'<button type="button" class="calendar-more" data-action="cal-day" data-date="'+iso+'" aria-label="View all '+events.length+' events on '+iso+'">+'+(events.length-2)+' more '+ic("chevron")+'</button>':"")+'</div></div>'}
  return '<div class="card calendar-workspace">'+calendarHeader(month.toLocaleDateString("en-AU",{month:"long",year:"numeric"}),"month")+'<div class="calendar-overflow calendar-month-overflow"><div class="date-grid">'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>'<div class="day-head">'+x+'</div>').join("")+grid+'</div></div></div>';
 }
 function isoDate(date){return date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0")}
@@ -3604,7 +3605,7 @@ document.addEventListener("click",async e=>{
  case "pager":pages[kind]=(pages[kind]||0)+Number(el.dataset.step);renderResults(kind);break;
  case "lead-view":leadView=el.dataset.view;renderView();break;
  case "cal-view":calendarView=el.dataset.view;renderView();break;
- case "cal-filter":if(el.dataset.value==="all"||Object.hasOwn(calendarTypes,el.dataset.value)){calendarTypeFilter=el.dataset.value;renderView()}break;
+ case "cal-filter":if(["all","overdue"].includes(el.dataset.value)||Object.hasOwn(calendarTypes,el.dataset.value)){calendarTypeFilter=el.dataset.value;renderView()}break;
  case "cal-completed":calendarShowCompleted=!calendarShowCompleted;if(!calendarShowCompleted&&calendarTypeFilter==="completed")calendarTypeFilter="all";renderView();break;
  case "cal-day":month=new Date(el.dataset.date+"T12:00:00");calendarView="day";renderView();break;
  case "cal-open":openCalendarItem(kind,id);break;
