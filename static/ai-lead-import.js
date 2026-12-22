@@ -16,7 +16,7 @@ export function contactIssue(row){
 }
 export function identityMatch(a,b){
  const email=emailKey(a.email),phone=normalizePhone(a.phone);
- return !!((email&&email===emailKey(b.email))||(phone&&phone===normalizePhone(b.phone)));
+ return !!((email&&email===emailKey(b.email))||(phone.length>=6&&phone===normalizePhone(b.phone)));
 }
 export function possibleDuplicate(row,existing){
  return existing.find(x=>identityMatch(row,x))||existing.find(x=>nameKey(row.name)&&nameKey(row.name)===nameKey(x.name));
@@ -24,4 +24,22 @@ export function possibleDuplicate(row,existing){
 export function importSummary(rows){
  const count=status=>rows.filter(r=>r.status===status).length;
  return {total:rows.length,created:count("created"),duplicates:count("duplicate"),review:count("review"),failed:count("failed"),rows};
+}
+
+// Review only records of the same kind. A linked lead + contact is intentional.
+// Exact identifiers are signals for review, not evidence to merge or delete.
+export function duplicateGroups(leads=[],contacts=[]){
+ const groups=[];
+ for(const [kind,rows] of [["leads",leads],["contacts",contacts]]){
+  const unique=[...new Map(rows.filter(r=>r?.id).map(r=>[r.id,r])).values()];
+  const parent=unique.map((_,i)=>i);
+  const root=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}return i};
+  const join=(a,b)=>{const x=root(a),y=root(b);if(x!==y)parent[y]=x};
+  const known=new Map;
+  unique.forEach((r,i)=>{const email=emailKey(r.email),phone=normalizePhone(r.phone);for(const key of [email?"e:"+email:"",phone.length>=6?"p:"+phone:""].filter(Boolean)){if(known.has(key))join(known.get(key),i);else known.set(key,i)}});
+  const clusters=new Map;
+  unique.forEach((r,i)=>{const key=root(i);if(!clusters.has(key))clusters.set(key,[]);clusters.get(key).push(r)});
+  for(const records of clusters.values())if(records.length>1)groups.push({kind,records,sharedName:new Set(records.map(r=>nameKey(r.name))).size===1});
+ }
+ return groups;
 }

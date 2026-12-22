@@ -164,7 +164,7 @@ function workspaceCooldownUntil(){let until=0;try{until=Number(sessionStorage.ge
 function workspaceWaitMessage(){return "Connection paused. Reconnecting automatically in "+Math.max(1,Math.ceil((workspaceCooldownUntil()-Date.now())/1000))+" seconds."}
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.87");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.88");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -1072,7 +1072,17 @@ function genericPage(kind){
  if(kind==="calls")metrics=metricGrid([metric("Total calls",d(kind).length,"Manually logged calls","phone"),metric("Answered",d(kind).filter(x=>x.status==="Answered").length,"Successful connections","check",true),metric("Voicemail",d(kind).filter(x=>["Voicemail","Left voicemail","Voicemail full"].includes(x.status)).length,"Voicemail messages","inbox"),metric("Callbacks due",d(kind).filter(x=>x.next_followup&&x.next_followup<=today()).length,"Today or overdue","clock")]);
  if(kind==="tasks")metrics=metricGrid([taskProgressMetric(d(kind)),metric("Due today",d(kind).filter(t=>t.date===today()&&!doneTask(t)).length,"Due on Sydney date","calendar"),metric("Overdue",d(kind).filter(t=>t.date&&t.date<today()&&!doneTask(t)).length,"Requires attention","clock"),metric("Completed",d(kind).filter(doneTask).length,"All completed tasks","check",true)]);
  let tabs=kind==="contacts"?quickTabs(kind,contactStageTabs()):kind==="tasks"?quickTabs(kind,[["All","All",d(kind).length],["My tasks","Mine",d(kind).filter(assignedToMe).length],["Due today","Due today",d(kind).filter(t=>!doneTask(t)&&t.date===today()).length],["Overdue","Overdue",d(kind).filter(t=>!doneTask(t)&&t.date&&t.date<today()).length],["Completed","Completed",d(kind).filter(doneTask).length]]):"";
+ if(kind==="contacts")extras+=button("Review duplicates","review-duplicates","users");
  return pageHeader(def.title,(kind==="contacts"?directoryRows().length+" total records":def.description),extras+button("Add "+def.singular.toLowerCase(),"new","plus","primary",'data-kind="'+(kind==="contacts"?"leads":kind)+'"'))+tabs+metrics+'<div class="card table-card">'+toolbar(kind)+'<div id="results">'+table(kind)+'</div></div>'
+}
+async function reviewDuplicates(){
+ if(!state||state.managementOnly)return;const snapshot=state,uid=state.user.id;
+ const {duplicateGroups}=await import(ASSET_ROOT+"ai-lead-import.js?v=5.6.88");
+ if(state!==snapshot||state?.user.id!==uid||page!=="contacts")return;
+ const leads=d("leads"),contacts=d("contacts"),groups=duplicateGroups(leads,contacts);
+ const rows=groups.map((g,i)=>'<section class="card" style="margin:12px 0"><div class="card-header"><strong>'+esc(g.kind==="leads"?"Lead records":"Contact records")+' · '+g.records.length+' matches</strong><span class="muted">'+(g.sharedName?"Same name":"Shared contact details")+'</span></div><div class="card-body">'+g.records.map(r=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eceae4"><div style="min-width:0;overflow-wrap:anywhere"><strong>'+esc(r.name||"Unnamed")+'</strong><div class="muted">'+esc([r.email,r.phone,r.created?.slice(0,10)].filter(Boolean).join(" · "))+'</div></div>'+button("Review","detail","eye","small",'data-kind="'+g.kind+'" data-id="'+esc(r.id)+'"')+'</div>').join("")+'</div></section>').join("");
+ const body='<div class="notice">'+ic("info")+'Read-only review of the currently loaded data. Matching contact details can belong to different people. A linked lead and contact are not duplicates. Nothing is deleted.</div><div class="metric-grid" style="margin:12px 0">'+metric("Lead records",leads.length,"Loaded","users")+metric("Contact records",contacts.length,"Loaded","users")+metric("Possible duplicate groups",groups.length,"Review required","clipboard")+'</div>'+(groups.length?rows:empty("No matching duplicate groups","No repeated email or phone within the same record type in the loaded data."));
+ openOverlay("Duplicate review","Uses already loaded data — no additional database scan.",body,button("Close","close",""),false,"record","users")
 }
 function marketing(){
  let leads=d("leads"),converted=leads.filter(l=>["Retained","Completed"].includes(l.status)).length;
@@ -2872,7 +2882,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.87");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.88");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -3402,6 +3412,7 @@ document.addEventListener("click",async e=>{
  case "contact-autosave-retry":await flushDirectoryAutosave(activeDirectoryAutosave(),true);break;
  case "contact-directory-open":openContactDirectoryProfile(id);break;
  case "contact-directory-conversation":{const r=record("contacts",id);if(!r)break;navigate("conversations",{name:r.name});break}
+ case "review-duplicates":await reviewDuplicates();break;
  case "detail":detail(kind,id);break;
  case "delete":{
  const ok=confirm("Delete this record permanently? This cannot be undone.");if(!ok)return;

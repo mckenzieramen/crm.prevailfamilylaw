@@ -4,7 +4,7 @@ import {SCHEMA,CFG} from "./schema.js?v=5.6.71";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.71";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.87";
-import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
+import {normalizePhone,identityMatch,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js?v=5.6.88";
 import {dailyReportDay,dailyActivityText,leadUpdateRef,parseLeadReply} from "./workflow.js";
 const fail=message=>{throw Error(message)};
 const validId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -228,7 +228,20 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   p={...p,stage,type:stageType(stage),status:p.status||"Open"};
  }
 
- p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);if(kind==="tasks"){p.followup_kind="";p.followup_id=""}validateRecord(kind,p,await config());const id=handoffOptions?.recordId||eventId||newId();
+ p=communicationAuthor(kind,assignmentFields(kind,clean(kind,p),u,null,handoffOptions?.assignment),u);if(kind==="tasks"){p.followup_kind="";p.followup_id=""}validateRecord(kind,p,await config());
+ // Use the already loaded authorised snapshot; do not scan all records per save.
+ const personKind=["leads","contacts"].includes(kind);
+ const email=String(p.email||"").trim().toLowerCase(),digits=normalizePhone(p.phone),phone=digits.length>=6?digits:"";
+ const identityHash=async key=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key))),b=>b.toString(16).padStart(2,"0")).join("");
+ const duplicateError=()=>Object.assign(new Error("A "+(kind==="leads"?"lead":"contact")+" with this email or phone already exists. Review the existing record in Leads before adding another."),{code:"DUPLICATE_RECORD"});
+ if(personKind&&(!dataCache||dataCache.managementOnly||dataCache.user?.id!==u.id))await state();
+ if(personKind&&dataCache?.user?.id!==u.id)fail("Session changed. Please sign in again.");
+ if(personKind&&(dataCache?.[kind]||[]).some(r=>identityMatch(p,r)))throw duplicateError();
+ // Manual and AI creations share deterministic identity IDs, preventing simultaneous
+ // identical entries or an uncertain response retry from creating another record.
+ const stableKey=personKind?(kind==="leads"?email||phone:phone||email):"";
+ const stableId=stableKey?(kind==="leads"?"ai-":"ai-contact-")+await identityHash(stableKey):"";
+ const id=handoffOptions?.recordId||eventId||stableId||newId();
  const existingCall=async()=>{
   if(!eventId)return null;
   const old=await getDoc("crmRecords",id,"existing call outcome");
@@ -246,11 +259,10 @@ async function makeRecord(kind,p,u,handoffOptions=null){
  let linkedContact=null;
  if(kind==="leads"){
   const list=dataCache?.contacts||[];
-  const phone=p.phone.replace(/\D/g,""),email=p.email.toLowerCase();
-  if(!list.some(c=>stagePersonMatch(c,p)||(email&&String(c.email||"").toLowerCase()===email)||(phone&&String(c.phone||"").replace(/\D/g,"")===phone)))
+  if(!list.some(c=>stagePersonMatch(c,p)||identityMatch(p,c)))
    linkedContact={name:p.name,email:p.email,phone:p.phone,stage:LEAD_CONTACT_STAGE[p.status]||"",type:stageType(LEAD_CONTACT_STAGE[p.status]||"New Lead"),status:"Open",priority:p.priority==="Normal"?"Medium":p.priority||"",service:p.service,tags:p.tags||"",notes:"",...Object.fromEntries(AI_INTAKE_FIELDS.map(k=>[k,p[k]||""]))};
  }
- const contactId=linkedContact?(handoffOptions?.contactId||newId()):null;
+ const contactId=linkedContact?(handoffOptions?.contactId||(phone||email?"ai-contact-"+await identityHash(phone||email):newId())):null;
  const leadUpdate=await leadUpdateWrite(kind,p,u,id);
  let committed;try{committed=await retryConcurrent(async()=>{
   const writes=[];
@@ -265,8 +277,13 @@ async function makeRecord(kind,p,u,handoffOptions=null){
   if(annotation)writes.push(put("crmRecords",annotationId,{kind:"conversations",data:annotation},{prior:null,timestamps:["created","updated"]}));
   if(leadUpdate)writes.push(leadUpdate);
   writes.push(audit(u,followup?"Created lead & assigned follow-up":handoffOptions?(kind==="leads"?"Assigned lead":"Delegated task"):"Created",kind+" #"+id+(taskId?" · tasks #"+taskId:"")));return writes
- })}catch(err){if(eventId&&["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code)){const replay=await existingCall();if(replay)return replay}throw err}
+ })}catch(err){if(eventId&&["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code)){const replay=await existingCall();if(replay)return replay}if(personKind&&stableId&&["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw duplicateError();throw err}
  const stamp=committed?.commitTime||committed?.writeResults?.at(-1)?.updateTime;
+ if(personKind&&stamp&&dataCache?.user?.id===u.id){
+  const remember=(k,r)=>{const list=dataCache[k];if(Array.isArray(list)&&!list.some(x=>x.id===r.id))list.unshift(r)};
+  remember(kind,{...p,kind,id,created:stamp,updated:stamp});
+  if(linkedContact)remember("contacts",{...linkedContact,kind:"contacts",id:contactId,created:stamp,updated:stamp});
+ }
  return {id,solicitorUpdated:!!leadUpdate,...(taskId?{taskId}:{}),...(stamp?{record:{...p,kind,id,created:stamp,updated:stamp}}:{})}
 }
 // This workspace's existing history references contact names. A rename must
@@ -578,7 +595,7 @@ async function saveAILead(l,p,u,snapshot=null,bulk=false){
  const duplicate=matches[0]||[...latest.leads,...latest.contacts].find(x=>String(x.name||"").trim().toLowerCase()===name.toLowerCase());
  if(duplicate){
   if(bulk)return {status:"duplicate",name:duplicate.name};
-  if(!matches.length||matches.some(x=>x.name!==duplicate.name)||matches.filter(x=>x.kind==="leads").length>1||matches.filter(x=>x.kind==="contacts").length>1)return {status:"duplicate",name:duplicate.name};
+  if(String(duplicate.name||"").trim().toLowerCase().replace(/\s+/g," ")!==name.toLowerCase().replace(/\s+/g," ")||!matches.length||matches.some(x=>x.name!==duplicate.name)||matches.filter(x=>x.kind==="leads").length>1||matches.filter(x=>x.kind==="contacts").length>1)return {status:"duplicate",name:duplicate.name};
   const fields={service,...intakeFields},annotationMessage=summary||"Client contact details confirmed from the enquiry screenshot.";
   const existing=latest.conversations.some(x=>x.contact===duplicate.name&&x.author_name==="AI Prevail Family Law"&&x.message===annotationMessage);
   const annotationHash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(duplicate.id+"|"+annotationMessage));
@@ -609,7 +626,7 @@ async function saveAILead(l,p,u,snapshot=null,bulk=false){
  const contactId="ai-contact-"+await hashKey(digits||email);
  let saved;
  try{saved=await makeRecord("leads",lead,u,{assignment,task,recordId:id,contactId,annotation:{name,message:summary||"Client contact details extracted from the enquiry screenshot.",date:workDay()}})}
- catch(err){if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const fresh=await state();const old=[...fresh.leads,...fresh.contacts].find(sameIdentity);if(old)return {status:"duplicate",name:old.name};throw err}
+ catch(err){if(err.code==="DUPLICATE_RECORD")return {status:"duplicate",name};if(!["ALREADY_EXISTS","FAILED_PRECONDITION"].includes(err.code))throw err;const fresh=await state();const old=[...fresh.leads,...fresh.contacts].find(sameIdentity);if(old)return {status:"duplicate",name:old.name};throw err}
  let acknowledgement=false;if(!bulk)try{await sendTeamMessage({id:newId(),text:"Automation: Lead created for "+name+". Cliff will call the client as soon as he sees the task."},u);acknowledgement=true}catch{}
  return {status:"created",name,id:saved.id,taskId:saved.taskId,acknowledgement}
 }
