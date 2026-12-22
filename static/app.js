@@ -1061,7 +1061,7 @@ const calendarTypes={
  task:{label:"Other task",icon:"tasks"},
  completed:{label:"Completed",icon:"check"}
 };
-let calendarTypeFilter="all",calendarShowCompleted=false;
+let calendarTypeFilter="all",calendarShowCompleted=true;
 function calendarTaskType(item){
  if(item.completed)return "completed";
  if(item.kind==="appointments")return "consultation";
@@ -1072,11 +1072,13 @@ function calendarTaskType(item){
  if(/follow[ -]?up/.test(title))return "client";
  return "task";
 }
-// Reuse the Tasks workspace queue, including its linked lead/callback deduplication.
+// Every saved task date belongs on the calendar, regardless of whether it is still in the work queue.
 function calendarItems(){
- const rows=followupEntries("all").filter(r=>r.date).map(r=>({...r,assigneeName:taskDisplayPerson(r.assignee?.assigned,r.assignee?.assigned_uid)||"Unassigned"}));
- if(calendarShowCompleted)for(const r of d("tasks").filter(t=>doneTask(t)&&t.date)){
-  rows.push({kind:"tasks",id:r.id,date:r.date,name:r.contact||"",label:r.title||"Task",status:r.status,completed:true,assigneeName:taskDisplayPerson(r.assigned,r.assigned_uid)||"Unassigned"});
+ const queue=followupEntries("all"),queuedTasks=new Map(queue.filter(r=>r.kind==="tasks").map(r=>[String(r.id),r]));
+ const rows=queue.filter(r=>r.date&&r.kind!=="tasks").map(r=>({...r,assigneeName:taskDisplayPerson(r.assignee?.assigned,r.assignee?.assigned_uid)||"Unassigned"}));
+ for(const r of d("tasks").filter(t=>t.date&&(calendarShowCompleted||!doneTask(t)))){
+  const q=queuedTasks.get(String(r.id)),assignment=q?.assignee||r;
+  rows.push({kind:"tasks",id:r.id,date:r.date,name:r.contact||"",label:r.title||"Task",status:r.status,completed:doneTask(r),assigneeName:taskDisplayPerson(assignment.assigned,assignment.assigned_uid)||"Unassigned"});
  }
  for(const r of d("appointments").filter(a=>a.date)){
   rows.push({kind:"appointments",id:r.id,date:r.date,time:r.time||"",duration:Number(r.duration)||30,name:r.contact||"",label:r.service||"Consultation",status:r.status,assigneeName:taskDisplayPerson(r.assigned,r.assigned_uid)||""});
@@ -1087,7 +1089,7 @@ function calendarEvent(r,cls=""){
  const type=calendarTypes[r.type],title=r.name&&r.name!==r.label?r.name:r.label;
  const subtitle=[r.name&&r.name!==r.label?r.label:"",r.assigneeName].filter(Boolean).join(" · ");
  const description=[r.time?fmtTime(r.time):"",title,subtitle,r.status].filter(Boolean).join(" · ");
- return '<button type="button" class="crm-calendar-event calendar-type-'+r.type+' '+cls+(r.status==="Cancelled"?" cancelled":"")+'" data-action="cal-open" data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'" title="'+esc(description)+'" aria-label="'+esc("Open "+description)+'"><span class="cal-card-heading">'+ic(type.icon)+'<strong>'+esc((r.time?fmtTime(r.time)+" · ":"")+title)+'</strong></span>'+(r.name&&r.name!==r.label?'<small class="calendar-task-label">'+esc(r.label)+'</small>':"")+(r.assigneeName?'<small class="calendar-assignee">'+ic("users")+esc(r.assigneeName)+'</small>':"")+'</button>';
+ return '<button type="button" class="crm-calendar-event calendar-type-'+r.type+' '+cls+(r.status==="Cancelled"?" cancelled":"")+'" data-action="cal-open" data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'" title="'+esc(description)+'" aria-label="'+esc("Open "+description)+'"><span class="cal-card-heading">'+ic(type.icon)+'<strong>'+esc((r.time?fmtTime(r.time)+" · ":"")+title)+'</strong></span>'+(r.name&&r.name!==r.label?'<small class="calendar-task-label">'+esc(r.label)+'</small>':"")+(r.assigneeName?'<small class="calendar-assignee">'+ic("users")+esc(r.assigneeName)+'</small>':"")+(r.completed?'<small class="calendar-event-completed">'+ic("check")+'Completed</small>':"")+'</button>';
 }
 function calendarDayEvents(rows,iso){return rows.filter(r=>r.date===iso)}
 function calendarLegend(){

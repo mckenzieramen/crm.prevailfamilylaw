@@ -2183,3 +2183,5 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .calendar-assignee .icon{width:11px;height:11px;flex:none}
 .calendar-timed-card .calendar-assignee{margin-top:1px}
 .calendar-month-overflow .day{min-height:155px}
+
+.calendar-event-completed{display:flex!important;align-items:center;gap:4px;font-weight:600;color:var(--cal-ink)}.calendar-event-completed .icon{width:11px;height:11px}
