@@ -1926,3 +1926,42 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .team-composer-skeleton .team-skeleton-send{width:38px;height:38px;flex:0 0 38px;border-radius:50%}
 @media(max-width:760px){.team-chat:has(#team-chat-messages[aria-busy="true"]) .team-header-skeleton,.team-chat:has(#team-chat-messages[aria-busy="true"]) .team-composer-skeleton{padding:10px 12px;gap:8px}.team-header-skeleton .team-skeleton-private{display:none}.team-composer-skeleton{flex-wrap:wrap;justify-content:flex-end}.team-composer-skeleton .team-skeleton-input{flex:1 1 100%;order:-1;height:38px}.team-composer-skeleton .team-skeleton-create{margin-right:auto;width:90px;height:31px}.team-composer-skeleton .team-skeleton-send{width:34px;height:34px;flex-basis:34px}}
 @media(prefers-reduced-motion:reduce){.team-header-skeleton i,.team-composer-skeleton i{animation:none}}
+
+/* Owner Portal uses the same compact outline navigation, profile and motion language as Admin CRM. */
+.executive-portal .owner-topbar-left{display:flex;align-items:center;gap:10px;min-width:0}
+.executive-portal .owner-sidebar-toggle{display:inline-flex;flex:0 0 34px;width:34px;height:34px;align-items:center;justify-content:center;border-radius:7px;color:#4a5c6d;background:#f5f7f9;border:1px solid #e3e8ed}
+.executive-portal .owner-sidebar-toggle .icon{width:19px;height:19px}
+.executive-portal .owner-sidebar-toggle:hover{background:#e8edf1}
+.executive-portal .portal-side-brand{gap:10px;padding-top:19px;padding-bottom:14px}
+.executive-portal .portal-side-brand strong{font-family:Georgia,serif;font-size:17px;letter-spacing:.5px;color:#f0dcae;white-space:nowrap}
+.executive-portal .portal-side-brand small{font-size:11px;font-weight:400;letter-spacing:0;color:#b8c5d1}
+.executive-portal .solicitor-nav button>.icon{width:18px;height:18px;flex:0 0 18px}
+.executive-portal .solicitor-nav button>.icon svg{stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.executive-portal .portal-side-footer{display:flex;flex-direction:column;gap:10px}
+.executive-portal .owner-sidebar-profile{display:flex;align-items:center;gap:8px;padding:8px 1px 2px;min-width:0;color:#e6eaf0}
+.executive-portal .owner-sidebar-profile>.avatar{width:33px;height:33px;flex:0 0 33px;background:#d9bd85;color:#283645}
+.executive-portal .owner-profile-text{flex:1;min-width:0;display:grid;gap:3px}
+.executive-portal .owner-profile-text strong,.executive-portal .owner-profile-text small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.executive-portal .owner-profile-text strong{font-size:12px;font-weight:650}
+.executive-portal .owner-profile-text small{font-size:11px;color:#b8c5d1}
+.executive-portal .solicitor-nav .owner-sidebar-profile .icon-btn{width:30px;min-width:30px;height:30px;min-height:30px;justify-content:center;padding:0;flex:0 0 30px;color:#c9d4df}
+@media(min-width:761px){
+ .solicitor-shell.executive-portal.owner-sidebar-collapsed{grid-template-columns:64px minmax(0,1fr)}
+ .solicitor-shell.executive-portal.owner-sidebar-animating{transition:grid-template-columns 270ms cubic-bezier(.22,.76,.26,1)}
+ .executive-portal.owner-sidebar-animating .portal-side-menu,.executive-portal.owner-sidebar-animating .solicitor-nav button{transition:padding 270ms cubic-bezier(.22,.76,.26,1),gap 270ms cubic-bezier(.22,.76,.26,1)}
+ .executive-portal .owner-nav-text{display:block;max-width:180px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:1;transition:max-width 240ms ease,opacity 150ms ease}
+ .executive-portal.owner-sidebar-collapsed .portal-side-brand{margin:0 8px;padding:15px 0;justify-content:center}
+ .executive-portal.owner-sidebar-collapsed .portal-side-brand>div{display:none}
+ .executive-portal.owner-sidebar-collapsed .portal-side-menu{padding:8px;gap:8px;overflow-x:hidden}
+ .executive-portal.owner-sidebar-collapsed .portal-nav-group{gap:4px}
+ .executive-portal.owner-sidebar-collapsed .portal-nav-label{height:1px;padding:0;margin:5px 7px;font-size:0;line-height:0;overflow:hidden;background:#ffffff18}
+ .executive-portal.owner-sidebar-collapsed .solicitor-nav button{height:40px;min-height:40px;justify-content:center;gap:0;padding:0}
+ .executive-portal.owner-sidebar-collapsed .solicitor-nav button>.icon{width:20px;height:20px;flex-basis:20px}
+ .executive-portal.owner-sidebar-collapsed .owner-nav-text{max-width:0;opacity:0;flex:0 0 0}
+ .executive-portal.owner-sidebar-collapsed .portal-side-footer{margin:0 8px;padding:12px 0;align-items:center}
+ .executive-portal.owner-sidebar-collapsed .portal-crm-link{justify-content:center;padding:9px 0;width:100%}
+ .executive-portal.owner-sidebar-collapsed .portal-crm-link>span:not(.icon),.executive-portal.owner-sidebar-collapsed .portal-crm-link>.icon:last-child,.executive-portal.owner-sidebar-collapsed .owner-profile-text{display:none}
+ .executive-portal.owner-sidebar-collapsed .owner-sidebar-profile{flex-direction:column;gap:9px;padding:0}
+}
+@media(max-width:760px){.executive-portal .owner-sidebar-toggle{display:none!important}.executive-portal .owner-sidebar-profile{display:none}.executive-portal .portal-side-footer{display:contents}.executive-portal .portal-crm-link{width:auto;flex-shrink:0}}
+@media(prefers-reduced-motion:reduce){.executive-portal.owner-sidebar-animating,.executive-portal.owner-sidebar-animating .portal-side-menu,.executive-portal.owner-sidebar-animating .solicitor-nav button,.executive-portal .owner-nav-text{transition:none!important}}
