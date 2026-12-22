@@ -167,13 +167,13 @@ async function api(url,method="GET",data=null){
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
 async function refresh(){state=await api("state");syncNotificationState();}
-let ownerLoading=false;
+let ownerLoading=false,ownerDataError="";
 async function fetchOwnerData(){
  if(ownerLoading||state?.user?.role!=="Owner")return;
- ownerLoading=true;
- try{const data=await api("owner-state");if(state)Object.assign(state,data);}
- catch(e){toast(e.message,true)}
- finally{ownerLoading=false;if(state&&["settings","team"].includes(page)&&["team","audit"].includes(settingsTab))renderView()}
+ ownerLoading=true;ownerDataError="";const uid=state.user.id;
+ try{const data=await api("owner-state");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);}
+ catch(e){if(state?.user?.id===uid){ownerDataError=e.message||"Unable to load team management.";toast(ownerDataError,true)}}
+ finally{ownerLoading=false;if(state?.user?.id===uid&&["settings","team"].includes(page)&&["team","audit"].includes(settingsTab))renderView()}
 }
 function toast(message,error=false){clearTimeout(toastTimer);$("#toast").innerHTML='<div class="toast '+(error?"error":"")+'">'+ic(error?"info":"check")+esc(message)+'</div>';toastTimer=setTimeout(()=>$("#toast").innerHTML="",3500)}
 function errorMessage(message){const el=$(".alert",overlay);if(el){el.textContent=message;el.classList.add("show")}else toast(message,true)}
@@ -1085,9 +1085,15 @@ function reports(){
  metricGrid([metric("Leads",leads.length,retained+" retained","users"),metric("Call answer rate",calls.length?Math.round(answered/calls.length*100)+"%":"0%",answered+" of "+calls.length+" calls","phone",true),metric("Conversion rate",leads.length?Math.round(retained/leads.length*100)+"%":"0%","Retained leads","report"),metric("Booked consultations",ap.filter(a=>["Scheduled","Confirmed","Completed"].includes(a.status)).length,"During selected period","calendar",true)])+
  '<div class="dash-grid equal">'+card("Leads by source","",sourceChart(leads))+card("Leads over time","",graph)+'</div><div class="dash-grid equal">'+card("Lead status breakdown","",bars(STAGES.map(s=>[s,leads.filter(l=>l.status===s).length])))+card("Call outcomes","",bars([...CALL_OUTCOMES,"Voicemail"].map(s=>[s,calls.filter(c=>c.status===s).length]),"#71ab85"))+'</div>'+card("Data exports","Export individual CRM datasets as CSV.",'<div class="form-grid">'+Object.keys(definitions).map(k=>'<div class="integration-row">'+ic(definitions[k].icon)+'<div class="record-main"><strong>'+esc(definitions[k].title)+'</strong><small>'+d(k).length+' records</small></div>'+button("CSV","export","download","small",'data-kind="'+k+'"')+'</div>').join("")+'</div>')
 }
+function ownerTableStatus(rows,columns,label){
+ if(Array.isArray(rows)&&rows.length)return "";
+ if(ownerDataError)return '<tr><td colspan="'+columns+'"><div class="empty"><strong>Unable to load '+esc(label)+'</strong><p>'+esc(ownerDataError)+'</p>'+button("Retry","owner-data-retry","refresh")+'</div></td></tr>';
+ if(Array.isArray(rows))return '<tr><td colspan="'+columns+'">'+empty("No "+label+" yet","Records will appear here.")+'</td></tr>';
+ return '<tr aria-busy="true"><td colspan="'+columns+'"><div class="owner-table-skeleton" role="status" aria-label="Loading '+esc(label)+'">'+Array.from({length:3},()=>'<div><i></i><i></i><i></i></div>').join("")+'</div></td></tr>';
+}
 function settingsPage(){
  const s=state.settings,owner=state.user.role==="Owner";
- let tabs=solicitorPortal?[["account","My account"]]:page==="team"&&owner?[["team","Team Members"],["roles","Roles & Permissions"],["audit","Activity Log"]]:page==="integrations"?[["integrations","Business tools"]]:[["firm","Firm & booking"],["account","My account"]];
+ let tabs=page==="team"&&owner?[["team","Team Members"],["roles","Roles & Permissions"],["audit","Activity Log"]]:page==="integrations"&&owner?[["integrations","Business tools"]]:solicitorPortal&&!owner?[["account","My account"]]:page==="integrations"?[["integrations","Business tools"]]:[["firm","Firm & booking"],["account","My account"]];
  if(!tabs.some(t=>t[0]===settingsTab))settingsTab=tabs[0][0];
  let header=pageHeader(page==="team"?"Team Management":page==="integrations"?"Integrations":"Settings",page==="team"?"Manage your team’s workspace access.":page==="integrations"?"Manage connected business tools.":"Manage firm preferences and access.")+'<div class="subtabs">'+tabs.map(([k,v])=>'<button data-action="settings-tab" data-tab="'+k+'" class="'+(k===settingsTab?"active":"")+'">'+esc(v)+'</button>').join("")+'</div>';
  let body="";
@@ -1100,11 +1106,11 @@ function settingsPage(){
  }else if(settingsTab==="account"){
  body=state.authProvider==="firebase"?card("Account security",state.user.email+" · "+state.user.role,'<div class="section-note">Your password is managed by Firebase Authentication. Request a secure password-reset email to your registered address. Never share your password with the CRM team.</div>'+button("Send password reset","firebase-reset","inbox","primary")):card("Account security",state.user.email+" · "+state.user.role,'<form id="password-form"><div class="form-grid">'+field(F("current","Current password","password",true),"")+field(F("password","New password","password",true),"")+'</div><p class="hint">Use at least 14 characters. Changing your password revokes other sessions.</p>'+submit("Change password")+'</form>');
  }else if(settingsTab==="team"){
- body=card("Team access","Owners can add and deactivate workspace users.",'<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>'+(state.users||[]).map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+esc(u.email)+(state.authProvider==="firebase"&&!u.firebase_uid?' <span class="muted">(Not linked)</span>':"")+'</td><td>'+esc(u.role)+'</td><td>'+pill(u.active?"Active":"Disabled")+'</td><td>'+(u.id!==state.user.id?button(u.active?"Deactivate":"Activate","toggle-user","","small",'data-id="'+esc(u.id)+'" data-active="'+(u.active?0:1)+'"'):"Current user")+'</td></tr>').join("")+'</tbody></table></div>',button("Add user","new-user","plus","primary"));
+ body=card("Team access","Owners can add and deactivate workspace users.",'<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>'+(state.users||[]).map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+esc(u.email)+(state.authProvider==="firebase"&&!u.firebase_uid?' <span class="muted">(Not linked)</span>':"")+'</td><td>'+esc(u.role)+'</td><td>'+pill(u.active?"Active":"Disabled")+'</td><td>'+(u.id!==state.user.id?button(u.active?"Deactivate":"Activate","toggle-user","","small",'data-id="'+esc(u.id)+'" data-active="'+(u.active?0:1)+'"'):"Current user")+'</td></tr>').join("")+ownerTableStatus(state.users,5,"team members")+'</tbody></table></div>',button("Add user","new-user","plus","primary"));
  }else if(settingsTab==="roles"){
  body=card("Workspace permissions","Current Firestore access model",'<div class="table-wrap"><table><thead><tr><th>Permission</th><th>Owner</th><th>Solicitor / Staff</th></tr></thead><tbody><tr><td>Read and edit client CRM records</td><td>Allowed</td><td>Allowed</td></tr><tr><td>Delete CRM records</td><td>Allowed</td><td>Restricted</td></tr><tr><td>Manage team, firm settings and audit history</td><td>Allowed</td><td>Restricted</td></tr></tbody></table></div><div class="section-note">All active members can access all CRM records. Matter-specific access controls are not configured.</div>');
  }else if(settingsTab==="audit"){
- body=card("Audit history","Most recent 100 actions. Client notes are excluded.",'<div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Record</th></tr></thead><tbody>'+(state.audit||[]).map(a=>'<tr><td>'+esc(a.created.slice(0,19).replace("T"," "))+'</td><td>'+esc(a.actor)+'</td><td>'+esc(a.action)+'</td><td>'+esc(a.detail)+'</td></tr>').join("")+'</tbody></table></div>')
+ body=card("Audit history","Most recent 100 actions. Client notes are excluded.",'<div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Record</th></tr></thead><tbody>'+(state.audit||[]).map(a=>'<tr><td>'+esc(a.created.slice(0,19).replace("T"," "))+'</td><td>'+esc(a.actor)+'</td><td>'+esc(a.action)+'</td><td>'+esc(a.detail)+'</td></tr>').join("")+ownerTableStatus(state.audit,4,"activity records")+'</tbody></table></div>')
  }return header+body
 }
 /* Workspace channels use existing, authorised Firebase records. No demo counts,
@@ -2689,7 +2695,7 @@ function bindSettings(){
 let loginBusy=false,loginCooldownTimer=null;
 function loginAlert(error){const el=$("#login-error");if(!el)return;el.textContent=typeof error==="string"?error:error?.message||"";el.classList[el.textContent?"add":"remove"]("show");clearTimeout(loginCooldownTimer);const until=Number(error?.retryAt)||0;const controls=[$("#login-form button[type=submit]"),$("#retry-workspace button")].filter(Boolean);if(until>Date.now()){for(const b of controls)b.disabled=true;loginCooldownTimer=setTimeout(()=>{if(!loginBusy)for(const b of controls)b.disabled=false},Math.max(0,until-Date.now()))}else if(!loginBusy)for(const b of controls)b.disabled=false}
 function renderLogin(demoFlag=false,setup="",hasSession=false,error=null){
- noteImageDrafts.clear();noteImageWorking.clear();
+ ownerDataError="";noteImageDrafts.clear();noteImageWorking.clear();
  clearTimeout(loginCooldownTimer);
  resetTeamChat();
  resetNotifications();
@@ -3371,6 +3377,7 @@ document.addEventListener("click",async e=>{
  case "cal-prev":month=calendarView==="week"?dateShift(month,-7):calendarView==="day"?dateShift(month,-1):new Date(month.getFullYear(),month.getMonth()-1,1);renderView();break;
  case "cal-next":month=calendarView==="week"?dateShift(month,7):calendarView==="day"?dateShift(month,1):new Date(month.getFullYear(),month.getMonth()+1,1);renderView();break;
  case "cal-today":month=new Date(today()+"T12:00:00");renderView();break;
+ case "owner-data-retry":if(state.user.role==="Owner"){ownerDataError="";renderView();void fetchOwnerData()}break;
  case "settings-tab":settingsTab=el.dataset.tab;if(["team","roles","audit"].includes(settingsTab)){navigate("team")}else if(settingsTab==="integrations"){navigate("integrations")}else {page="settings";navActive();renderView();history.replaceState(null,"","#settings");if(settingsTab==="audit")fetchOwnerData()}break;
  case "account":settingsTab="account";navigate("settings");break;
  case "new-user":newUser();break;
