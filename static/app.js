@@ -51,6 +51,7 @@ Object.assign(icons,{
  navTeam:'<circle cx="9" cy="7" r="3"/><path d="M2 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M16 4a3 3 0 0 1 0 6M22 20v-2a4 4 0 0 0-3-3.9"/>',
  navSettings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2h-2.6v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-1.8-1.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H6.3v-2.6h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 1.8-1.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5v-.2H15v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.2V14h-.2a1.7 1.7 0 0 0-1.5 1Z" transform="translate(-1.35 -.65)"/>'
 });
+Object.assign(icons,{sidebarCollapse:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-11-3 3 3 3"/>',sidebarExpand:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/>'});
 const ic=n=>'<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24">'+(icons[n]||icons.info)+'</svg></span>';
 const ASSET_ROOT=document.currentScript?.src?new URL(".",document.currentScript.src).href:"";
 const BRAND='<div class="brand"><div class="logo-panel"><img class="brand-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"></div></div>';
@@ -2575,15 +2576,29 @@ function navActive(){
  const quick=$("#top-conversation-actions");if(quick)quick.hidden=page!=="conversations";
  positionFloatingDialer();
 }
+let adminSidebarCollapsed=false;
+try{adminSidebarCollapsed=localStorage.getItem("prevail-admin-sidebar-v1")==="collapsed"}catch{}
+function sidebarToggleMarkup(){
+ const label=adminSidebarCollapsed?"Expand sidebar":"Collapse sidebar";
+ return '<button type="button" class="icon-btn sidebar-toggle" data-action="sidebar-toggle" aria-controls="admin-sidebar" aria-expanded="'+String(!adminSidebarCollapsed)+'" title="'+label+'" aria-label="'+label+'">'+ic(adminSidebarCollapsed?"sidebarExpand":"sidebarCollapse")+'</button>';
+}
+function toggleAdminSidebar(){
+ const shell=$(".shell"),trigger=shell?.querySelector(".sidebar-toggle");if(!shell||!trigger)return;
+ adminSidebarCollapsed=!adminSidebarCollapsed;shell.classList.toggle("sidebar-collapsed",adminSidebarCollapsed);
+ try{localStorage.setItem("prevail-admin-sidebar-v1",adminSidebarCollapsed?"collapsed":"expanded")}catch{}
+ const label=adminSidebarCollapsed?"Expand sidebar":"Collapse sidebar";
+ trigger.setAttribute("aria-expanded",String(!adminSidebarCollapsed));trigger.setAttribute("aria-label",label);trigger.title=label;trigger.innerHTML=ic(adminSidebarCollapsed?"sidebarExpand":"sidebarCollapse");
+ window.dispatchEvent(new Event("resize"));
+}
 function render(){
  if(!state)return;
  if(page==="conversations")rememberInboxScroll();
  if(solicitorPortal){renderPortal();return}
  const unreadSections=notificationUnreadSections();
- const isCliff=/^cliff(?:\s|$)/i.test(String(state.user.name||"").trim()),footerName=isCliff?"Cliff Jandee":state.user.name||"Team member",footerRole=isCliff?"Legal Assistant":state.user.role||"Workspace";
+ const isCliff=/^cliff(?:\s|[._-]?jandee(?:medrano)?$|$)/i.test(String(state.user.name||"").trim()),footerName=isCliff?"Cliff Jandee":state.user.name||"Team member",footerRole=isCliff?"Legal Assistant":state.user.role||"Workspace";
  const firmBrand='<div class="workspace-brand"><span class="workspace-brand-icon"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div>';
- const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(adminNavIcons[k]||n.icon)+'<span>'+esc(n.title)+'</span>'+notificationNavDot(k,unreadSections)+'</button>'}).join("")).join("");
- app.innerHTML='<div class="shell"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="avatar" aria-hidden="true">'+esc(initials(footerName))+'</span><div class="user-info"><strong>'+esc(footerName)+'</strong><small>'+esc(footerRole)+'</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button>'+notificationBellMarkup()+'<button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(footerName)+'</strong><small>'+esc(footerRole)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
+ const nav=groups.map(([head,keys])=>(head?'<div class="nav-heading">'+head+'</div>':"")+keys.filter(canNavigate).map(k=>{const n=definitions[k]||other[k];return '<button data-action="nav" data-page="'+k+'" title="'+esc(n.title)+'" aria-label="'+esc(n.title)+'" class="'+(page===k?"active":"")+'" '+(page===k?'aria-current="page"':"")+'>'+ic(adminNavIcons[k]||n.icon)+'<span>'+esc(n.title)+'</span>'+notificationNavDot(k,unreadSections)+'</button>'}).join("")).join("");
+ app.innerHTML='<div class="shell'+(adminSidebarCollapsed?' sidebar-collapsed':'')+'"><div class="mobile-scrim" data-action="mobile-close"></div><aside class="sidebar" id="admin-sidebar">'+firmBrand+'<nav class="nav" aria-label="Main navigation">'+nav+'</nav><div class="sidebar-footer"><span class="avatar" aria-hidden="true">'+esc(initials(footerName))+'</span><div class="user-info"><strong>'+esc(footerName)+'</strong><small>'+esc(footerRole)+'</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></aside><main class="main"><header class="topbar"><div class="topbar-left">'+sidebarToggleMarkup()+'<button class="icon-btn mobile-menu" data-action="mobile-open" title="Open menu">'+ic("menu")+'</button><span id="mobile-page-title" class="mobile-page-title">'+esc((definitions[page]||other[page]||other.dashboard).title)+'</span><button class="search-btn" data-action="search" title="Global search">'+ic("search")+'<span>Search contacts, leads, calls, messages, or notes…</span><kbd>Ctrl K</kbd></button></div><div class="top-actions">'+topConversationActions()+'<button class="icon-btn top-call" data-action="global-dialer-toggle" title="Open floating dialer" aria-label="Open floating dialer" aria-controls="dial-panel" aria-expanded="false"><span class="top-call-readout" aria-hidden="true"><span class="top-call-state"></span><span class="top-call-clock" data-phone-call-clock></span></span>'+ic("phone")+'</button>'+notificationBellMarkup()+'<button class="icon-btn top-help" data-action="help" title="Help" aria-label="Help">'+ic("help")+'</button><button class="top-profile" data-action="account" title="My account"><span class="avatar">'+esc(initials(state.user.name))+'</span><span class="top-profile-name"><strong>'+esc(footerName)+'</strong><small>'+esc(footerRole)+'</small></span>'+ic("down")+'</button></div></header><div class="content">'+(state.demo?'<div class="notice">'+ic("info")+'Demo workspace · fictional records. Do not enter confidential client information here.</div>':"")+'<div id="view"></div></div></main></div>';
  renderView();syncDialer();updateNotificationUI();
 }
 // Animate intentional navigation, not every background repaint or keystroke.
@@ -3301,6 +3316,7 @@ document.addEventListener("click",async e=>{
  case "copy-contact-email":await copyContactEmail(el.closest(".contact-directory-drawer")?activeDirectoryAutosave()?.form.elements.namedItem("email")?.value:el.closest(".contact-detail-row")?.querySelector('input[name="email"]')?.value??el.dataset.email,el);break;
  case "thread-dialer-toggle":{const name=el.dataset.name||"";toggleThreadDialer(name,el.dataset.phone||person(name).phone||"");break}
  case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
+ case "sidebar-toggle":toggleAdminSidebar();break;
  case "mobile-open":$(".shell").classList.add("mobile-open");break;
  case "mobile-close":$(".shell").classList.remove("mobile-open");break;
  case "close":dismissOverlay(true);break;
