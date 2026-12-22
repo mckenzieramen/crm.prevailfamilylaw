@@ -134,6 +134,7 @@ let state=null,page="dashboard",filters={},pages={},leadView="table",calendarVie
 let focusedConversationTask="",selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
+let phoneMicHealth={kind:"unknown",text:"Microphone not checked"},phoneMicPermission=null,phoneMicCheck=0,phoneMicWatch=false;
 let phoneCallerOpen=false,phoneAudioOpen=false,phoneAudioDevices=[],phoneAudioBusy=false,phoneAudioResult="",phoneAudioReport=null,phoneAudioPolling=false;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
@@ -2878,7 +2879,7 @@ function phoneAutoPaused(uid=state?.user?.id){
 function setPhoneAutoPaused(value,uid=state?.user?.id){
  if(!uid)return;try{if(value)localStorage.setItem("prevail-phone-auto-paused:"+uid,"1");else localStorage.removeItem("prevail-phone-auto-paused:"+uid)}catch{}
 }
-function cancelPhoneRestore(){phoneCallerOpen=false;phoneAudioOpen=false;phoneAudioDevices=[];phoneAudioResult="";phoneAudioReport=null;phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false;callerIdTrunkKey=""}
+function cancelPhoneRestore(){phoneMicCheck++;phoneMicHealth={kind:"unknown",text:"Microphone not checked"};phoneCallerOpen=false;phoneAudioOpen=false;phoneAudioDevices=[];phoneAudioResult="";phoneAudioReport=null;phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false;callerIdTrunkKey=""}
 function phoneAutoNotice(){
  return ({
   paused:"Automatic connection is paused. Click Connect to resume.",
@@ -2898,7 +2899,7 @@ function phoneAutoNotice(){
 }
 async function restorePhoneConnection(manual=false){
  const uid=state?.user?.id;
- if(!uid||state.demo||solicitorPortal&&!portalAllowed())return false;
+ if(!uid||state.demo||solicitorPortal&&!portalAllowed())return false;startMicWatch();
  if(!manual&&phoneAutoPaused(uid)){phoneAutoStatus="paused";refreshPhoneUI();return false}
  if(phoneAutoTask)return phoneAutoTask;
  const phase=phoneController?.snapshot()?.phase;
@@ -3120,12 +3121,12 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.92"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.94"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(async ([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
-  return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI,onAudioIssue:message=>toast(message,true)})
+  const controller=mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI,onAudioIssue:message=>{if(/microphone/i.test(message)){phoneMicHealth={kind:"problem",text:message};paintMicBadge()}toast(message,true)}});await controller.selectMicrophone(micPreference().selected);return controller
  });
  const loading=phoneLoading;
- try{const controller=await loading;if(epoch!==phoneAutoEpoch)throw Error("Your CRM session changed. Sign in again.");phoneController=controller;if(!phoneTimer)phoneTimer=setInterval(updatePhoneTimers,1000);return phoneController}finally{if(phoneLoading===loading)phoneLoading=null}
+ try{const controller=await loading;if(epoch!==phoneAutoEpoch)throw Error("Your CRM session changed. Sign in again.");phoneController=controller;startMicWatch();if(!phoneTimer)phoneTimer=setInterval(updatePhoneTimers,1000);return phoneController}finally{if(phoneLoading===loading)phoneLoading=null}
 }
 function phoneSetup(){
  if(!state||busy)return;const snap=phoneSnapshot();if(snap.active){toast("Finish your current call before changing connection settings.",true);return}
@@ -3227,6 +3228,52 @@ function handleDialerOutsideClick(e){
  if(!target?.closest||target.closest('#dial-panel, #overlay, [data-action="global-dialer-toggle"], [data-action="thread-dialer-toggle"], [data-action="dialer"], [data-action="dial-from"], [data-action="dial-call"], [data-action="phone-setup"]'))return;
  closeFloatingDialer();
 }
+// A successful local test or observed outgoing microphone signal is remembered on
+// this browser per account, never in Firebase. No automatic microphone capture.
+function micPreference(uid=state?.user?.id){
+ try{if(!uid)return {selected:"default"};const p=JSON.parse(localStorage.getItem("prevail-mic-v1:"+uid)||"{}");return {selected:typeof p.selected==="string"&&p.selected.length<=512&&p.selected?p.selected:"default",verifiedId:typeof p.verifiedId==="string"?p.verifiedId:"",verifiedLabel:typeof p.verifiedLabel==="string"?p.verifiedLabel:"",verified:!!p.verified}}catch{return {selected:"default"}}
+}
+function saveMicPreference(p,uid=state?.user?.id){if(!uid)return;try{const serialized=JSON.stringify(p);const k="prevail-mic-v1:"+uid;if(localStorage.getItem(k)!==serialized)localStorage.setItem(k,serialized)}catch{}}
+function rememberMicSignal(result){if(!result?.label&&!result?.deviceId)return;const selected=phoneController?.selectedMicrophone?.()||micPreference().selected,p={selected,verified:true,verifiedId:result.deviceId||selected,verifiedLabel:result.label||""};saveMicPreference(p);phoneMicHealth={kind:"ready",text:"Microphone ready · saved on this browser"}}
+function micDeviceLabel(v){return String(v||"").replace(/^(default|communications)\s*[-–:]\s*/i,"").trim().toLowerCase()}
+function evaluateMicrophone(permission,devices,p){
+ if(permission==="denied")return {kind:"problem",text:"Microphone permission blocked"};
+ const visible=devices.filter(d=>d.kind==="audioinput"),named=visible.filter(d=>d.deviceId&&d.label),chosen=p.selected==="default"?visible.find(d=>d.deviceId==="default")||visible.find(d=>d.deviceId&&d.deviceId!=="communications"):visible.find(d=>d.deviceId===p.selected);
+ if(permission==="granted"&&!visible.length)return {kind:"problem",text:"No microphone connected"};
+ if(permission==="granted"&&p.selected!=="default"&&!chosen)return {kind:"problem",text:"Selected microphone disconnected"};
+ if(permission==="prompt")return {kind:"unknown",text:"Microphone permission needed on first use"};
+ if(p.verified&&chosen&&(permission==="granted"||chosen.label)){
+  const same=p.selected!=="default"?chosen.deviceId===p.selected:((p.verifiedLabel&&chosen.label&&micDeviceLabel(p.verifiedLabel)===micDeviceLabel(chosen.label))||(p.verifiedId&&p.verifiedId!=="default"&&chosen.deviceId===p.verifiedId));
+  if(same)return {kind:"ready",text:"Microphone ready · saved on this browser"};
+ }
+ if(permission==="granted"&&visible.length||named.length)return {kind:"unknown",text:"Microphone available · test once to verify"};
+ return {kind:"unknown",text:"Microphone not checked"};
+}
+function micBadge(){
+ const current=phoneSnapshot().call;
+ if(current?.state==="active"){
+  if(current.muted||phoneAudioReport?.track==="muted")return {kind:"problem",text:"Microphone muted"};
+  if(["missing","ended","unavailable"].includes(phoneAudioReport?.track))return {kind:"problem",text:"Microphone disconnected or unavailable"};
+  if(phoneAudioReport?.track==="live"&&phoneAudioReport.level>=.008)return {kind:"ready",text:"Microphone signal detected"};
+ }
+ return phoneMicHealth
+}
+function paintMicBadge(){
+ const status=micBadge();$$(".dial-header-mic").forEach(el=>{el.classList.toggle("mic-problem",status.kind==="problem");el.classList.toggle("mic-ready",status.kind==="ready");el.classList.toggle("mic-unknown",status.kind==="unknown");el.title=status.text;el.setAttribute("aria-label","Microphone & audio · "+status.text)});
+ $$("[data-phone-mic-health]").forEach(el=>{el.textContent=status.text;el.dataset.micState=status.kind});
+}
+async function refreshMicAvailability(){
+ if(!state?.user?.id)return;const uid=state.user.id,token=++phoneMicCheck,p=micPreference(uid);let permission="unsupported";
+ if(!navigator.mediaDevices?.enumerateDevices){phoneMicHealth={kind:"problem",text:"Microphone access unavailable"};paintMicBadge();return}
+ try{if(navigator.permissions?.query){const status=await navigator.permissions.query({name:"microphone"});permission=status.state;if(phoneMicPermission!==status){if(phoneMicPermission)phoneMicPermission.onchange=null;phoneMicPermission=status;status.onchange=()=>{void refreshMicAvailability()}}}}catch{}
+ let devices;try{devices=await navigator.mediaDevices.enumerateDevices()}catch{if(state?.user?.id===uid&&token===phoneMicCheck){phoneMicHealth={kind:"unknown",text:"Could not check microphone"};paintMicBadge()}return}
+ if(state?.user?.id!==uid||token!==phoneMicCheck)return;
+ phoneMicHealth=evaluateMicrophone(permission,devices,p);paintMicBadge()
+}
+function startMicWatch(){
+ if(!phoneMicWatch){phoneMicWatch=true;navigator.mediaDevices?.addEventListener?.("devicechange",()=>{void refreshMicAvailability()});document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void refreshMicAvailability()})}
+ void refreshMicAvailability()
+}
 function phoneAudioText(){
  const report=phoneAudioReport;if(!report)return "Waiting for audio diagnostics…";
  if(report.track==="muted")return "Microphone muted — unmute to speak.";
@@ -3238,28 +3285,28 @@ function phoneAudioText(){
 async function updatePhoneAudioStats(){
  if(phoneAudioPolling||!phoneController||phoneSnapshot().call?.state!=="active"){if(phoneSnapshot().call?.state!=="active")phoneAudioReport=null;return}
  phoneAudioPolling=true;const controller=phoneController,key=browserLiveKey(phoneSnapshot().call);
- try{const report=await controller.inspectAudio();if(controller!==phoneController||key!==browserLiveKey(phoneSnapshot().call)||phoneSnapshot().call?.state!=="active")return;phoneAudioReport=report;$("[data-phone-audio-status]").forEach(el=>el.textContent=phoneAudioText());$("[data-phone-audio-meter]").forEach(el=>{el.value=Math.min(100,Math.round((report?.level||0)*250));el.hidden=report?.level==null})}catch{}finally{phoneAudioPolling=false}
+ try{const report=await controller.inspectAudio();if(controller!==phoneController||key!==browserLiveKey(phoneSnapshot().call)||phoneSnapshot().call?.state!=="active")return;phoneAudioReport=report;if(report?.track==="live"&&report.level>=.008)rememberMicSignal(report);paintMicBadge();$$("[data-phone-audio-status]").forEach(el=>el.textContent=phoneAudioText());$$("[data-phone-audio-meter]").forEach(el=>{el.value=Math.min(100,Math.round((report?.level||0)*250));el.hidden=report?.level==null})}catch{}finally{phoneAudioPolling=false}
 }
 function dialHeaderTools(){
  const caller=recordedCallerId(),matches=caller?.mode==="number"&&normalizeCallerId(caller.number)===expectedBusinessCallerId;
  const callerLabel=matches?"Caller ID: verified business line":caller?.mode==="private"?"Caller ID: private / withheld":caller?"Caller ID: different from expected":"Caller ID: not verified";
- const muted=phoneSnapshot().call?.muted,live=phoneSnapshot().call?.state==="active";
- return '<button type="button" class="icon-btn dial-header-tool '+(phoneCallerOpen?"is-open ":"")+(matches?"caller-ok":"caller-warning")+'" data-action="phone-caller-toggle" aria-expanded="'+String(phoneCallerOpen&&!dialMinimized)+'" aria-label="'+esc(callerLabel)+'" title="'+esc(callerLabel)+'">'+ic("shield")+'<i aria-hidden="true"></i></button><button type="button" class="icon-btn dial-header-tool dial-header-mic '+(phoneAudioOpen?"is-open ":"")+(muted?"mic-muted":live?"mic-live":"")+'" data-action="phone-audio-toggle" aria-expanded="'+String(phoneAudioOpen&&!dialMinimized)+'" aria-label="Microphone and audio settings" title="'+(muted?"Microphone muted":"Microphone & audio")+'">'+ic("mic")+'<i aria-hidden="true"></i></button>'
+ const mic=micBadge();
+ return '<button type="button" class="icon-btn dial-header-tool '+(phoneCallerOpen?"is-open ":"")+(matches?"caller-ok":"caller-warning")+'" data-action="phone-caller-toggle" aria-expanded="'+String(phoneCallerOpen&&!dialMinimized)+'" aria-label="'+esc(callerLabel)+'" title="'+esc(callerLabel)+'">'+ic("shield")+'<i aria-hidden="true"></i></button><button type="button" class="icon-btn dial-header-tool dial-header-mic '+(phoneAudioOpen?"is-open ":"")+("mic-"+mic.kind)+'" data-action="phone-audio-toggle" aria-expanded="'+String(phoneAudioOpen&&!dialMinimized)+'" aria-label="'+esc("Microphone & audio · "+mic.text)+'" title="'+esc(mic.text)+'">'+ic("mic")+'<i aria-hidden="true"></i></button>'
 }
 function phoneAudioMarkup(){
  const snap=phoneSnapshot(),active=snap.call?.state==="active",selected=phoneController?.selectedMicrophone?.()||"default",devices=phoneAudioDevices.length?phoneAudioDevices:[{id:"default",label:"System default microphone"}];
  const options=devices.some(d=>d.id===selected)?devices:[...devices,{id:selected,label:"Selected microphone (not listed)"}];
- return '<section class="dial-audio-box"><div class="dial-audio-toggle dial-audio-panel-heading">'+ic("mic")+'<span><strong>Microphone & audio</strong><small>'+(active?"Check outgoing audio":"Choose and test your microphone")+'</small></span><button type="button" class="icon-btn" data-action="phone-audio-toggle" aria-label="Close microphone settings" title="Close microphone settings">'+ic("close")+'</button></div>'+(active?'<div class="dial-audio-live"><small data-phone-audio-status>'+esc(phoneAudioText())+'</small><meter data-phone-audio-meter min="0" max="100" value="0" hidden aria-label="Microphone signal"></meter></div>':"")+(phoneAudioOpen?'<div class="dial-audio-options"><label for="phone-microphone-select">Microphone input</label><select id="phone-microphone-select" '+(phoneAudioBusy||snap.active&&!active?"disabled":"")+'>'+options.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===selected?"selected":"")+'>'+esc(d.label)+'</option>').join("")+'</select><div class="dial-audio-actions"><button type="button" class="btn small" data-action="'+(active?"phone-audio-repair":"phone-audio-test")+'" '+(phoneAudioBusy||snap.active&&!active?"disabled":"")+'>'+(phoneAudioBusy?"Working…":active?"Reconnect microphone":"Test microphone")+'</button><button type="button" class="btn small" data-action="phone-audio-refresh" '+(phoneAudioBusy?"disabled":"")+'>Refresh devices</button></div>'+(phoneAudioResult?'<small role="status">'+esc(phoneAudioResult)+'</small>':"")+'<small class="muted">'+(active?"Sending packets does not guarantee the other person can hear you.":"Speak during the local test. No audio is recorded or uploaded.")+'</small></div>':"")+'</section>'
+ return '<section class="dial-audio-box"><div class="dial-audio-toggle dial-audio-panel-heading">'+ic("mic")+'<span><strong>Microphone & audio</strong><small>'+(active?"Check outgoing audio":"Choose and test your microphone")+'</small></span><button type="button" class="icon-btn" data-action="phone-audio-toggle" aria-label="Close microphone settings" title="Close microphone settings">'+ic("close")+'</button></div>'+(active?'<div class="dial-audio-live"><small data-phone-audio-status>'+esc(phoneAudioText())+'</small><meter data-phone-audio-meter min="0" max="100" value="0" hidden aria-label="Microphone signal"></meter></div>':"")+(phoneAudioOpen?'<div class="dial-audio-options"><small class="mic-health" data-phone-mic-health data-mic-state="'+micBadge().kind+'">'+esc(micBadge().text)+'</small><label for="phone-microphone-select">Microphone input</label><select id="phone-microphone-select" '+(phoneAudioBusy||snap.active&&!active?"disabled":"")+'>'+options.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===selected?"selected":"")+'>'+esc(d.label)+'</option>').join("")+'</select><div class="dial-audio-actions"><button type="button" class="btn small" data-action="'+(active?"phone-audio-repair":"phone-audio-test")+'" '+(phoneAudioBusy||snap.active&&!active?"disabled":"")+'>'+(phoneAudioBusy?"Working…":active?"Reconnect microphone":"Test microphone")+'</button><button type="button" class="btn small" data-action="phone-audio-refresh" '+(phoneAudioBusy?"disabled":"")+'>Refresh devices</button></div>'+(phoneAudioResult?'<small role="status">'+esc(phoneAudioResult)+'</small>':"")+'<small class="muted">'+(active?"Sending packets does not guarantee the other person can hear you.":"Speak during the local test. No audio is recorded or uploaded.")+'</small></div>':"")+'</section>'
 }
 async function phoneAudioAction(action,value){
  if(phoneAudioBusy)return;phoneAudioBusy=true;const uid=state?.user?.id,active=phoneSnapshot().call?.state==="active";
  if(action==="test")phoneAudioResult="Speak now for 3 seconds…";else if(action==="repair"||action==="select")phoneAudioResult="Updating microphone…";syncDialer();
  try{const controller=await ensurePhone();
-  if(action==="select"){await controller.selectMicrophone(value);phoneAudioResult=active?"Microphone changed. Ask the caller to confirm.":"Microphone selected. Test before calling."}
+  if(action==="select"){await controller.selectMicrophone(value);saveMicPreference({selected:value,verified:false});phoneMicHealth={kind:"unknown",text:"Microphone changed · test once"};phoneAudioResult=active?"Microphone changed. Ask the caller to confirm.":"Microphone selected. Test before calling."}
   if(action==="repair"){await controller.repairMicrophone();phoneAudioResult="Microphone reconnected. Ask the caller to confirm."}
-  if(action==="test"){const result=await controller.testMicrophone();phoneAudioResult=result.detected?"Sound detected — "+result.label:"No clear sound detected. Check Windows microphone input, unmute, or choose another microphone."}
+  if(action==="test"){const result=await controller.testMicrophone();if(result.detected)rememberMicSignal(result);else{saveMicPreference({selected:controller.selectedMicrophone(),verified:false});phoneMicHealth={kind:"unknown",text:"No clear sound detected · test again"}}phoneAudioResult=result.detected?"Sound detected — "+result.label:"No clear sound detected. Check Windows microphone input, unmute, or choose another microphone."}
   phoneAudioDevices=await controller.microphones();
- }catch(e){phoneAudioResult=e.message||"Microphone unavailable.";toast(phoneAudioResult,true)}finally{phoneAudioBusy=false;if(state?.user?.id===uid){syncDialer();void updatePhoneAudioStats()}}
+ }catch(e){phoneAudioResult=e.message||"Microphone unavailable.";if(/permission blocked|unavailable|no live microphone|allow microphone/i.test(phoneAudioResult))phoneMicHealth={kind:"problem",text:phoneAudioResult};toast(phoneAudioResult,true)}finally{phoneAudioBusy=false;if(state?.user?.id===uid){syncDialer();void refreshMicAvailability();void updatePhoneAudioStats()}}
 }
 function syncDialer(){
  updateThreadDialerButtons();

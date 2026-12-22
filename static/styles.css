@@ -2122,3 +2122,6 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .anchored-dialer .dial-header-tool:focus-visible{outline:2px solid #e6bc6b;outline-offset:2px}
 .dial-audio-panel-heading{cursor:default}.dial-audio-panel-heading .icon-btn{height:23px;width:23px;min-height:23px;padding:3px;border:0;background:transparent;color:#6b7884}.dial-audio-panel-heading .icon-btn:hover{background:#edf0f3}
 @media(max-width:360px){.anchored-dialer .floating-dialer-header{gap:3px;padding-inline:5px}.anchored-dialer .floating-dialer-header .dial-header-tool{width:24px;flex-basis:24px}}
+
+/* Persistent microphone readiness, with real disconnection warnings. */
+.anchored-dialer .floating-dialer-header .dial-header-mic.mic-problem{color:#ff818a;border-color:#ef747c85;background:#c43e4422}.anchored-dialer .dial-header-mic.mic-problem i{display:block;background:#fc6674}.anchored-dialer .floating-dialer-header .dial-header-mic.mic-ready{color:#98e6b8;border-color:#77c69e55}.anchored-dialer .dial-header-mic.mic-ready i{display:block;background:#82d8ab}.dial-audio-options .mic-health{font-weight:600;color:#687785}.dial-audio-options .mic-health[data-mic-state="ready"]{color:#287a50}.dial-audio-options .mic-health[data-mic-state="problem"]{color:#b83542}
