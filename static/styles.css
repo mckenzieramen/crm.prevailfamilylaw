@@ -1880,3 +1880,31 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  @keyframes prevailSidebarLabelIn{from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:translateX(0)}}
 }
 @media(prefers-reduced-motion:reduce){.team-skeleton-bubble i{animation:none}.shell.sidebar-animating,.shell.sidebar-animating>.sidebar,.shell.sidebar-animating>.sidebar .nav button,.shell>.sidebar .nav button>span:not(.icon):not(.nav-unread-dot){transition:none!important}.shell.sidebar-animating>.sidebar .workspace-brand>div,.shell.sidebar-animating>.sidebar .sidebar-footer .user-info{animation:none!important}}
+
+/* Daily activity reports retain the original stored message and render a compact journal card. */
+.team-chat .daily-report-row{min-width:0}
+.team-chat .daily-report-card{width:min(100%,410px);max-width:100%;min-width:0;box-sizing:border-box;background:#fff;border:1px solid #e6dfd2;border-radius:13px;box-shadow:0 3px 10px #2821190c;color:#263747;overflow:hidden;text-align:left}
+.team-chat .daily-report-header{display:flex;align-items:center;gap:11px;padding:13px 15px;background:#fbf9f5;border-bottom:1px solid #ece6dc}
+.team-chat .daily-report-icon{display:grid;place-items:center;width:35px;height:35px;flex:0 0 35px;border-radius:9px;background:#efe6d3;color:#9b7840}
+.team-chat .daily-report-icon .icon{width:19px;height:19px}
+.team-chat .daily-report-header h3{margin:0;color:#273746;font-size:14px;font-weight:700;line-height:1.25;letter-spacing:-.15px}
+.team-chat .daily-report-header p{margin:4px 0 0;color:#747b7e;font-size:11px;line-height:1.4}
+.team-chat .daily-report-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:13px 15px 12px;gap:9px;background:#fff}
+.team-chat .daily-report-stat{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:0 8px 0 0;border-right:1px solid #eeebe6}
+.team-chat .daily-report-stat:last-child{border:0;padding-right:0}
+.team-chat .daily-report-stat strong{font-size:25px;font-weight:700;line-height:1.05;color:#253746;font-variant-numeric:tabular-nums}
+.team-chat .daily-report-stat span{font-size:11px;font-weight:650;color:#546370}
+.team-chat .daily-report-stat small{font-size:10px;color:#78848c;line-height:1.3}
+.team-chat .daily-report-section{margin:0 15px;padding:10px 0;border-top:1px solid #eeebe6}
+.team-chat .daily-report-section h4{margin:0 0 8px;color:#546271;font-size:11px;font-weight:700;line-height:1.3}
+.team-chat .daily-report-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:13px;row-gap:6px}
+.team-chat .daily-report-detail{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;color:#687783;font-size:11px;line-height:1.4}
+.team-chat .daily-report-detail strong{color:#253746;font-variant-numeric:tabular-nums;font-weight:650;font-size:12px;flex-shrink:0}
+.team-chat .daily-report-detail.positive strong{color:#328058}
+.team-chat .daily-report-detail.attention strong{color:#a16a2e}
+.team-chat .daily-report-followups{display:grid;gap:7px}
+.team-chat .daily-report-note{display:block;font-size:10px;line-height:1.4;color:#828a90;margin-top:7px}
+.team-chat .daily-report-footer{display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding:9px 15px;background:#faf9f6;border-top:1px solid #eee9e0;font-size:10px;color:#7c858d}
+.team-chat .daily-report-time{display:flex;gap:5px;align-items:center}
+.team-chat .daily-report-time .team-receipt.seen{color:#328058}
+@media(max-width:520px){.team-chat .daily-report-card{width:100%;max-width:100%}.team-chat .daily-report-header{padding:11px 12px}.team-chat .daily-report-stats{padding:11px 12px}.team-chat .daily-report-section{margin:0 12px}.team-chat .daily-report-footer{padding:9px 12px}.team-chat .daily-report-details{column-gap:8px}}
