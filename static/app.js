@@ -173,11 +173,11 @@ async function refresh(){state=await api(state?.managementOnly&&managementPages.
 async function loadWorkspace(){const route=workspacePage(location.hash.slice(1));state=await api(solicitorPortal&&managementPages.has(route)?"management-state":"state");if(state.managementOnly&&!managementPages.has(landingPage()))state=await api("state");lastWorkRefresh=Date.now();syncNotificationState()}
 let ownerLoading=false,ownerDataError="";
 async function fetchOwnerData(){
- if(ownerLoading||state?.user?.role!=="Owner"||settingsTab==="roles")return;
+ if(ownerLoading||state?.user?.role!=="Owner")return;
  ownerLoading=true;ownerDataError="";const uid=state.user.id,requestedTab=settingsTab;
- try{if(settingsTab==="roles")return;const data=await api(settingsTab==="audit"?"owner-audit":"team-directory");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);}
+ try{const data=await api(settingsTab==="audit"?"owner-audit":"team-directory");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);}
  catch(e){if(state?.user?.id===uid){ownerDataError=e.message||"Unable to load team management.";toast(ownerDataError,true)}}
- finally{ownerLoading=false;if(state?.user?.id===uid&&["settings","team"].includes(page)&&["team","audit"].includes(settingsTab)){renderView();if(requestedTab!==settingsTab)void fetchOwnerData()}}
+ finally{ownerLoading=false;if(state?.user?.id===uid&&["settings","team"].includes(page)&&["team","roles","audit"].includes(settingsTab)){renderView();if(requestedTab!==settingsTab)void fetchOwnerData()}}
 }
 function toast(message,error=false){clearTimeout(toastTimer);$("#toast").innerHTML='<div class="toast '+(error?"error":"")+'">'+ic(error?"info":"check")+esc(message)+'</div>';toastTimer=setTimeout(()=>$("#toast").innerHTML="",3500)}
 function errorMessage(message){const el=$(".alert",overlay);if(el){el.textContent=message;el.classList.add("show")}else toast(message,true)}
@@ -1106,6 +1106,24 @@ function ownerTableStatus(rows,columns,label){
  if(Array.isArray(rows))return '<tr><td colspan="'+columns+'">'+empty("No "+label+" yet","Records will appear here.")+'</td></tr>';
  return '<tr aria-busy="true"><td colspan="'+columns+'"><div class="owner-table-skeleton" role="status" aria-label="Loading '+esc(label)+'">'+Array.from({length:3},()=>'<div><i></i><i></i><i></i></div>').join("")+'</div></td></tr>';
 }
+function permissionStatus(allowed){
+ return '<span class="permission-indicator '+(allowed?"permission-on":"permission-off")+'"><span class="permission-track" aria-hidden="true"><i></i></span><span>'+(allowed?"On":"Off")+'</span></span>'
+}
+function memberAccessSwitch(u){
+ const self=u.id===state.user.id;
+ return '<button type="button" class="member-access-switch '+(u.active?"is-on":"is-off")+'" role="switch" aria-checked="'+String(!!u.active)+'" aria-label="'+esc("Workspace access for "+u.name)+'" data-action="toggle-user" data-id="'+esc(u.id)+'" data-active="'+(u.active?0:1)+'" '+(self?'disabled title="Current account cannot be disabled here"':'title="'+(u.active?"Disable access":"Enable access")+'"')+'><span class="permission-track" aria-hidden="true"><i></i></span><span>'+(u.active?"On":"Off")+'</span></button>'
+}
+function rolePermissionsPage(){
+ const policies=[
+ ["Client records",[["View client records",true,true,true],["Create records & tasks",true,true,true],["Edit records & tasks",true,true,true],["Delete CRM records",true,false,false]]],
+ ["Practice administration",[["View own profile",true,true,true],["View team directory",true,false,false],["Manage other team members",true,false,false],["Read firm settings",true,true,true],["Change firm settings",true,false,false]]],
+ ["Audit & security",[["View activity log",true,false,false],["Record attributed audit events",true,true,true],["Edit or delete audit history",false,false,false]]]
+ ];
+ const cards=[["Owner","Practice administration","Full CRM access and team management","shield"],["Solicitor","Legal work","Client records, appointments and assignments","clipboard"],["Staff","Legal assistant","Client records and day-to-day workflow","users"]].map(([role,sub,desc,icon])=>'<article class="permission-role-card"><span class="permission-role-icon">'+ic(icon)+'</span><div><h3>'+esc(role)+'</h3><small>'+esc(sub)+'</small><p>'+esc(desc)+'</p></div></article>').join("");
+ const rows=policies.map(([group,items])=>'<tr class="permission-group"><th colspan="4" scope="colgroup">'+esc(group)+'</th></tr>'+items.map(([label,...access])=>'<tr><th scope="row">'+esc(label)+'</th>'+access.map(on=>'<td>'+permissionStatus(on)+'</td>').join("")+'</tr>').join("")).join("");
+ const users=state.users||[],members=users.map(u=>'<tr><td><div class="permission-member">'+avatar(u.name)+'<div><strong>'+esc(u.name)+'</strong><small>'+esc(u.email)+'</small></div></div></td><td>'+esc(u.role)+'</td><td>'+memberAccessSwitch(u)+(u.id===state.user.id?'<small class="permission-current">Current account</small>':"")+'</td></tr>').join("");
+ return '<div class="permission-layout"><div class="permission-role-grid">'+cards+'</div><section class="card permission-card"><div class="card-header"><div><h2>Role permissions</h2><p>Current configured Firestore access model · role defaults are read-only</p></div><span class="permission-rule-label">'+ic("shield")+' Configured rules</span></div><div class="table-wrap permission-matrix"><table><thead><tr><th scope="col">Permission</th><th scope="col">Owner</th><th scope="col">Solicitor</th><th scope="col">Staff</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="permission-notice">'+ic("info")+'<div><strong>Workspace-wide client access</strong><p>All active members currently have access to all CRM records. Assigned-case-only restrictions are not configured. Private Team Chat is restricted to specifically authorised accounts.</p></div></div></section><section class="card permission-card"><div class="card-header"><div><h2>Team member access</h2><p>Switch access off to deactivate a member, or on to restore their existing role.</p></div></div><div class="table-wrap"><table class="permission-members"><thead><tr><th scope="col">Team member</th><th scope="col">Role</th><th scope="col">Workspace access</th></tr></thead><tbody>'+members+ownerTableStatus(state.users,3,"team members")+'</tbody></table></div></section></div>'
+}
 function settingsPage(){
  const s=state.settings,owner=state.user.role==="Owner";
  let tabs=page==="team"&&owner?[["team","Team Members"],["roles","Roles & Permissions"],["audit","Activity Log"]]:page==="integrations"&&owner?[["integrations","Business tools"]]:solicitorPortal&&!owner?[["account","My account"]]:page==="integrations"?[["integrations","Business tools"]]:[["firm","Firm & booking"],["account","My account"]];
@@ -1121,9 +1139,9 @@ function settingsPage(){
  }else if(settingsTab==="account"){
  body=state.authProvider==="firebase"?card("Account security",state.user.email+" · "+state.user.role,'<div class="section-note">Your password is managed by Firebase Authentication. Request a secure password-reset email to your registered address. Never share your password with the CRM team.</div>'+button("Send password reset","firebase-reset","inbox","primary")):card("Account security",state.user.email+" · "+state.user.role,'<form id="password-form"><div class="form-grid">'+field(F("current","Current password","password",true),"")+field(F("password","New password","password",true),"")+'</div><p class="hint">Use at least 14 characters. Changing your password revokes other sessions.</p>'+submit("Change password")+'</form>');
  }else if(settingsTab==="team"){
- body=card("Team access","Owners can add and deactivate workspace users.",'<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>'+(state.users||[]).map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+esc(u.email)+(state.authProvider==="firebase"&&!u.firebase_uid?' <span class="muted">(Not linked)</span>':"")+'</td><td>'+esc(u.role)+'</td><td>'+pill(u.active?"Active":"Disabled")+'</td><td>'+(u.id!==state.user.id?button(u.active?"Deactivate":"Activate","toggle-user","","small",'data-id="'+esc(u.id)+'" data-active="'+(u.active?0:1)+'"'):"Current user")+'</td></tr>').join("")+ownerTableStatus(state.users,5,"team members")+'</tbody></table></div>',button("Add user","new-user","plus","primary"));
+ body=card("Team access","Owners can add and deactivate workspace users.",'<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Workspace access</th></tr></thead><tbody>'+(state.users||[]).map(u=>'<tr><td>'+esc(u.name)+'</td><td>'+esc(u.email)+(state.authProvider==="firebase"&&!u.firebase_uid?' <span class="muted">(Not linked)</span>':"")+'</td><td>'+esc(u.role)+'</td><td>'+pill(u.active?"Active":"Disabled")+'</td><td>'+(memberAccessSwitch(u)+(u.id===state.user.id?'<small class="permission-current">Current account</small>':""))+'</td></tr>').join("")+ownerTableStatus(state.users,5,"team members")+'</tbody></table></div>',button("Add user","new-user","plus","primary"));
  }else if(settingsTab==="roles"){
- body=card("Workspace permissions","Current Firestore access model",'<div class="table-wrap"><table><thead><tr><th>Permission</th><th>Owner</th><th>Solicitor / Staff</th></tr></thead><tbody><tr><td>Read and edit client CRM records</td><td>Allowed</td><td>Allowed</td></tr><tr><td>Delete CRM records</td><td>Allowed</td><td>Restricted</td></tr><tr><td>Manage team, firm settings and audit history</td><td>Allowed</td><td>Restricted</td></tr></tbody></table></div><div class="section-note">All active members can access all CRM records. Matter-specific access controls are not configured.</div>');
+ body=rolePermissionsPage();
  }else if(settingsTab==="audit"){
  body=card("Audit history","Most recent 100 actions. Client notes are excluded.",'<div class="table-wrap audit-table-scroll" role="region" aria-label="Scrollable activity log" tabindex="0"><table><thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Record</th></tr></thead><tbody>'+(state.audit||[]).map(a=>'<tr><td>'+esc(a.created.slice(0,19).replace("T"," "))+'</td><td>'+esc(a.actor)+'</td><td>'+esc(a.action)+'</td><td>'+esc(a.detail)+'</td></tr>').join("")+ownerTableStatus(state.audit,4,"activity records")+'</tbody></table></div>')
  }return header+body
@@ -3434,7 +3452,7 @@ document.addEventListener("click",async e=>{
  case "account":settingsTab="account";navigate("settings");break;
  case "new-user":newUser();break;
  case "firebase-reset":if(confirm("Send a password reset email to "+state.user.email+"?")){await api("reset-password","POST",{});toast("Password reset email requested")};break;
- case "toggle-user":if(confirm("Change this user's access?")){await api("users/"+id,"PUT",{active:Number(el.dataset.active)});await refresh();render();fetchOwnerData();directoryReady=false;toast("Access updated")}break;
+ case "toggle-user":{const target=(state.users||[]).find(u=>String(u.id)===String(id)),active=Number(el.dataset.active)===1;if(!target||target.id===state.user.id||state.user.role!=="Owner"||el.disabled)break;if(confirm((active?"Enable":"Disable")+" workspace access for "+target.name+"?")){el.disabled=true;try{await api("users/"+id,"PUT",{active:Number(active)});target.active=active;renderView();directoryReady=false;toast(active?"Workspace access enabled":"Workspace access disabled")}finally{if(el.isConnected)el.disabled=false}}break}
  case "search":globalSearch();break;
  case "notifications":notifications();break;
  case "notification-filter":notificationFilter=el.dataset.value==="unread"?"unread":"all";updateNotificationUI();break;

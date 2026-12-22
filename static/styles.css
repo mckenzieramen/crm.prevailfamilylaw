@@ -2061,3 +2061,44 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  .task-layout-reordered .followup-actions{grid-column:2;grid-row:2}
  .task-detail-attribution .task-attribution{grid-template-columns:1fr}
 }
+
+/* Readable permissions matrix and existing enforced team-access switches. */
+.permission-layout{display:grid;gap:14px;min-width:0}
+.permission-role-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.permission-role-card{display:flex;gap:12px;align-items:flex-start;background:#fff;border:1px solid #e0e4e6;border-radius:12px;padding:15px;min-width:0}
+.permission-role-icon{display:grid;place-items:center;flex:0 0 39px;width:39px;height:39px;background:#f2ead9;color:#9a773a;border-radius:10px}
+.permission-role-icon .icon{width:21px;height:21px}
+.permission-role-card h3{font-size:15px;color:#253746;margin:0 0 3px}
+.permission-role-card small{color:#75818d;font-size:11px}
+.permission-role-card p{color:#526170;font-size:12px;line-height:1.45;margin:6px 0 0}
+.permission-card{overflow:hidden}
+.permission-card .card-header{gap:12px}
+.permission-rule-label{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid #e2e8e5;background:#f3f8f5;color:#476e57;border-radius:7px;font-size:11px;font-weight:600;white-space:nowrap}
+.permission-rule-label .icon{width:15px;height:15px}
+.permission-matrix table{width:100%;min-width:570px}
+.permission-matrix th:first-child{text-align:left;width:46%}
+.permission-matrix th:not(:first-child),.permission-matrix td{text-align:center}
+.permission-matrix tbody th{font-weight:500;color:#405363;font-size:12px}
+.permission-matrix .permission-group th{background:#f7f8f9;color:#637484;font-size:11px;font-weight:700;text-align:left;padding:8px 14px}
+.permission-indicator,.member-access-switch{display:inline-flex;align-items:center;gap:7px;justify-content:flex-start;min-width:63px;color:#71808b;font-size:11px;font-weight:600;white-space:nowrap}
+.permission-track{display:inline-flex;position:relative;align-items:center;flex:0 0 32px;width:32px;height:18px;border:1px solid #d1d7dd;border-radius:99px;background:#ebeff2;transition:background .18s,border-color .18s}
+.permission-track i{display:block;position:absolute;top:2px;left:2px;width:12px;height:12px;background:#fff;border-radius:50%;box-shadow:0 1px 3px #0002;transition:transform .18s ease}
+.permission-on,.member-access-switch.is-on{color:#277047}
+.permission-on .permission-track,.member-access-switch.is-on .permission-track{background:#42845c;border-color:#42845c}
+.permission-on .permission-track i,.member-access-switch.is-on .permission-track i{transform:translateX(14px)}
+.member-access-switch{border:1px solid #e2e6e7;padding:7px 9px;border-radius:8px;background:#fff;cursor:pointer}
+.member-access-switch:hover:not(:disabled){border-color:#b5a16d;background:#fbfaf6}
+.member-access-switch:focus-visible{outline:2px solid #a4864f;outline-offset:2px}
+.member-access-switch:disabled{cursor:not-allowed;opacity:.65}
+.permission-notice{display:flex;align-items:flex-start;gap:10px;margin:12px 14px 15px;padding:12px;border-radius:9px;background:#fbf5e8;border:1px solid #e8d9b6;color:#81632d}
+.permission-notice>.icon{width:17px;height:17px;flex:0 0 17px;margin-top:1px}
+.permission-notice strong{font-size:12px}
+.permission-notice p{font-size:11px;line-height:1.5;margin:3px 0 0}
+.permission-members{min-width:500px}
+.permission-member{display:flex;align-items:center;gap:9px;min-width:0}
+.permission-member .avatar{flex:0 0 32px;width:32px;height:32px}
+.permission-member strong,.permission-member small{display:block;overflow-wrap:anywhere}
+.permission-member small,.permission-current{font-size:10px;color:#75818d}
+.permission-current{display:block;margin-top:4px}
+@media(max-width:880px){.permission-role-grid{grid-template-columns:1fr}.permission-role-card{padding:12px}.permission-rule-label{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.permission-track,.permission-track i{transition:none!important}}
