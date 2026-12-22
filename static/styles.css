@@ -1965,3 +1965,10 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 }
 @media(max-width:760px){.executive-portal .owner-sidebar-toggle{display:none!important}.executive-portal .owner-sidebar-profile{display:none}.executive-portal .portal-side-footer{display:contents}.executive-portal .portal-crm-link{width:auto;flex-shrink:0}}
 @media(prefers-reduced-motion:reduce){.executive-portal.owner-sidebar-animating,.executive-portal.owner-sidebar-animating .portal-side-menu,.executive-portal.owner-sidebar-animating .solicitor-nav button,.executive-portal .owner-nav-text{transition:none!important}}
+
+/* Team management data-load placeholders, shared across authorised owner workspaces. */
+.owner-table-skeleton{display:grid;gap:14px;padding:8px 0;min-width:0}
+.owner-table-skeleton>div{display:grid;grid-template-columns:1.3fr 1fr .7fr;gap:12px;padding:7px 0}
+.owner-table-skeleton i{display:block;height:12px;border-radius:5px;background:linear-gradient(100deg,#e9e6df 20%,#f7f5f0 49%,#e9e6df 80%);background-size:230% 100%;animation:prevailChatSkeleton 1.45s ease-in-out infinite}
+.owner-table-skeleton>div:nth-child(even) i{animation-delay:.12s}
+@media(prefers-reduced-motion:reduce){.owner-table-skeleton i{animation:none}}
