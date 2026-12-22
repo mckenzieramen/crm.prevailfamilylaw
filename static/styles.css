@@ -1808,3 +1808,24 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 @media(min-width:1150px) and (min-height:760px){.overview-dashboard .overview-main>.card>.card-body{max-height:260px;overflow:auto;scrollbar-width:thin}.overview-dashboard .overview-bottom>.card>.card-body{max-height:180px;overflow:auto;scrollbar-width:thin}}
 @media(max-width:1050px){.overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-stages{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:750px){.overview-dashboard{gap:10px}.overview-main,.overview-bottom{grid-template-columns:1fr;gap:10px}.overview-dashboard .page-head{flex-wrap:wrap}.overview-metric{padding:10px;min-height:90px}.overview-metric>strong{font-size:26px}.overview-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-queue-row{gap:6px}.overview-dashboard .card-header{padding:11px 12px}.overview-dashboard .card-body{padding:0 12px 11px}}
+
+/* Admin sidebar: consistent outline icons and restrained navy/gold selection. */
+.shell>.sidebar{background:#142231;gap:8px;padding:14px 11px 12px}
+.shell>.sidebar .workspace-brand{height:auto;min-height:58px;padding:4px 7px 14px;border-bottom:1px solid #ffffff16;gap:10px}
+.shell>.sidebar .workspace-brand-icon{border-radius:9px;width:39px;height:39px;box-shadow:none;background:#f6edda}
+.shell>.sidebar .workspace-brand strong{color:#f0dcae;letter-spacing:.7px}
+.shell>.sidebar .workspace-brand small{color:#b8c5d1;margin-top:4px;font-weight:400}
+.shell>.sidebar .nav{padding:6px 0;gap:3px;scrollbar-width:thin;scrollbar-color:#3c4a59 transparent}
+.shell>.sidebar .nav-heading{text-transform:uppercase;font-size:10px;letter-spacing:1px;font-weight:600;color:#a1afbf;margin:10px 10px 4px;flex-shrink:0}
+.shell>.sidebar .nav button{position:relative;min-height:38px;height:38px;gap:11px;padding:0 10px;border:1px solid transparent;border-radius:7px;box-shadow:none;color:#c9d4df;font-weight:550;text-align:left}
+.shell>.sidebar .nav button>.icon{width:18px;height:18px;flex:0 0 18px;color:#acbdcc}
+.shell>.sidebar .nav button>.icon svg{stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.shell>.sidebar .nav button:hover:not(.active){background:#ffffff0b;color:#fff;border-color:#ffffff09}
+.shell>.sidebar .nav button.active{background:#d7b36e20;color:#f3d590;border-color:#e0bd7829;box-shadow:none;font-weight:650}
+.shell>.sidebar .nav button.active>.icon{color:#f3d590}
+.shell>.sidebar .nav button.active:before{display:block;content:"";position:absolute;left:-1px;top:7px;bottom:7px;width:3px;height:auto;border-radius:0 3px 3px 0;background:#e6c27b}
+.shell>.sidebar .nav button:focus-visible{outline:2px solid #e6c27b;outline-offset:-2px}
+.shell>.sidebar .nav .nav-unread-dot{margin-left:auto;flex-shrink:0}
+.shell>.sidebar .sidebar-footer{border:0;border-top:1px solid #ffffff16;border-radius:0;padding:12px 4px 2px;box-shadow:none;background:transparent}
+@media(max-height:760px){.shell>.sidebar .nav button{height:34px;min-height:34px}.shell>.sidebar .nav-heading{margin-top:8px}.shell>.sidebar .workspace-brand{min-height:52px;padding-bottom:9px}}
+@media(max-width:850px){.shell>.sidebar .workspace-brand-icon{width:34px;height:34px}.shell>.sidebar .nav button{gap:9px;padding:0 8px}}
