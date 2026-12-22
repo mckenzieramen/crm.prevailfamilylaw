@@ -6,6 +6,21 @@ service cloud.firestore {
     function profileExists() { return signedIn() && exists(profilePath()); }
     function member() { return profileExists() && get(profilePath()).data.Active == true && (!('Email' in get(profilePath()).data) || get(profilePath()).data.Email == request.auth.token.email); }
     function owner() { return member() && get(profilePath()).data.Admin == true; }
+    function rolePolicyPath() { return /databases/$(database)/documents/crmSettings/rolePermissions; }
+    function assignedRole() { return get(profilePath()).data.get('Role','Staff') == 'Solicitor' ? 'Solicitor' : 'Staff'; }
+    function rolePermission(k) {
+      return owner() || (member() && (!exists(rolePolicyPath()) || get(rolePolicyPath()).data[assignedRole()][k] == true));
+    }
+    function validRolePermission(p) {
+      return p is map && p.keys().hasAll(['readRecords','createRecords','editRecords']) &&
+        p.keys().hasOnly(['readRecords','createRecords','editRecords']) &&
+        p.readRecords is bool && p.createRecords is bool && p.editRecords is bool;
+    }
+    function validRolePolicy() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['Solicitor','Staff','updated']) && d.keys().hasOnly(['Solicitor','Staff','updated']) &&
+        validRolePermission(d.Solicitor) && validRolePermission(d.Staff) && d.updated == request.time;
+    }
     function allowedKind(k) {
       return k in ['leads','contacts','calls','conversations','intakes','appointments','tasks','payments','matters'];
     }
@@ -34,9 +49,9 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /crmRecords/{id} {
-      allow read: if member();
-      allow create: if member() && id.matches('^[A-Za-z0-9_-]{1,128}$') && validRecord() && request.resource.data.created == request.time;
-      allow update: if member() && id.matches('^[A-Za-z0-9_-]{1,128}$') && validRecord() && request.resource.data.kind == resource.data.kind && request.resource.data.created == resource.data.created;
+      allow read: if rolePermission('readRecords');
+      allow create: if rolePermission('readRecords') && rolePermission('createRecords') && id.matches('^[A-Za-z0-9_-]{1,128}$') && validRecord() && request.resource.data.created == request.time;
+      allow update: if rolePermission('readRecords') && rolePermission('editRecords') && id.matches('^[A-Za-z0-9_-]{1,128}$') && validRecord() && request.resource.data.kind == resource.data.kind && request.resource.data.created == resource.data.created;
       allow delete: if owner();
     }
     // Private conversation for the two explicitly authorised CRM accounts.
@@ -68,12 +83,17 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /calendarDays/{date} {
-      allow read: if member();
-      allow create, update: if member() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      allow read: if rolePermission('readRecords');
+      allow create, update: if rolePermission('readRecords') && (rolePermission('createRecords') || rolePermission('editRecords')) && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         request.resource.data.keys().hasOnly(['slots','updated']) &&
         request.resource.data.slots is map && request.resource.data.slots.size() <= 100 &&
         request.resource.data.updated == request.time;
       allow delete: if false;
+    }
+    match /crmSettings/rolePermissions {
+      allow get: if member();
+      allow create, update: if owner() && validRolePolicy();
+      allow list, delete: if false;
     }
     match /crmSettings/firm {
       allow read: if member();

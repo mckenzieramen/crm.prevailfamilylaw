@@ -38,17 +38,26 @@ function parseRecord(s){
  return {...data.data,kind:data.kind,id:s.id,created:data.created||"",updated:data.updated||""}
 }
 const resultFromRecords=(list)=>{let result=Object.fromEntries(Object.keys(SCHEMA).map(k=>[k,[]]));for(const s of list){const r=parseRecord(s);if(r)result[r.kind].push(r)}for(const arr of Object.values(result))arr.sort((a,b)=>b.created.localeCompare(a.created));return result};
+const rolePolicyDefaults=()=>({Solicitor:{readRecords:true,createRecords:true,editRecords:true},Staff:{readRecords:true,createRecords:true,editRecords:true}});
+function normalRolePolicy(data){const result=rolePolicyDefaults();for(const role of ["Solicitor","Staff"])for(const key of Object.keys(result[role]))if(typeof data?.[role]?.[key]==="boolean")result[role][key]=data[role][key];return result}
+async function readRolePolicy(u){owner(u);try{const doc=await getDoc("crmSettings","rolePermissions","role permissions");const result={rolePolicy:normalRolePolicy(doc?.data),rolePolicyAvailable:true};if(dataCache)Object.assign(dataCache,result);return result}catch(e){if(e.code==="PERMISSION_DENIED")return {rolePolicy:rolePolicyDefaults(),rolePolicyAvailable:false};throw e}}
+async function updateRolePolicy(u,p){owner(u);const role=p?.role,key=p?.key;if(!["Solicitor","Staff"].includes(role)||!Object.hasOwn(rolePolicyDefaults()[role],key)||typeof p.value!=="boolean")fail("Invalid role permission.");let saved;
+ await retryConcurrent(async()=>{const doc=await getDoc("crmSettings","rolePermissions","role permissions");saved=normalRolePolicy(doc?.data);saved[role][key]=p.value;
+ return [put("crmSettings","rolePermissions",saved,{prior:doc,timestamps:["updated"]}),audit(u,"Updated role permission",role+" · "+key+" · "+(p.value?"ON":"OFF"))]});
+ const result={rolePolicy:saved,rolePolicyAvailable:true};if(dataCache)Object.assign(dataCache,result);return result
+}
+async function readWorkspaceRecords(u){try{return {records:await listDocs("crmRecords",{stage:"CRM records"}),restricted:false}}catch(e){if(e.code!=="PERMISSION_DENIED"||u.role==="Owner")throw e;const doc=await getDoc("crmSettings","rolePermissions","role permissions");const role=u.role==="Solicitor"?"Solicitor":"Staff";if(doc?.data?.[role]?.readRecords===false)return {records:[],restricted:true};throw e}}
 async function state(managementOnly=false){
  // Run membership, records and settings reads concurrently, all protected by
  // the same Firebase Security Rules. No SDK polling or extra account lookup.
  const u=await current(true);
  // Verify membership before spending any record-read quota.
- const [all,firm]=await Promise.all([managementOnly?Promise.resolve([]):listDocs("crmRecords",{stage:"CRM records"}),getDoc("crmSettings","firm","firm settings")]);
+ const [workspace,firm]=await Promise.all([managementOnly?Promise.resolve({records:[],restricted:false}):readWorkspaceRecords(u),getDoc("crmSettings","firm","firm settings")]);const all=workspace.records;
  const settings={...CFG,...firm?.data},result=resultFromRecords(all);
- Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false,managementOnly});
+ Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false,managementOnly,recordReadRestricted:workspace.restricted});
  // Render the main dashboard without waiting on optional owner-only lists.
  // Fetch these separately in the team / audit screen through owner-state.
- if(u.role==="Owner"){result.users=dataCache?.users||[{id:u.id,firebase_uid:u.id,name:u.name,email:u.email,role:u.role,active:true}];result.audit=dataCache?.audit}
+ if(u.role==="Owner"){result.users=dataCache?.users||[{id:u.id,firebase_uid:u.id,name:u.name,email:u.email,role:u.role,active:true}];result.audit=dataCache?.audit;result.rolePolicy=dataCache?.rolePolicy;result.rolePolicyAvailable=dataCache?.rolePolicyAvailable}
  dataCache=result;return result
 }
 function teamProfiles(team){return team.map(s=>({id:s.id,firebase_uid:s.id,name:s.data.Name||s.data.Email||s.id,email:s.data.Email||"",role:roleFor(s.data),active:s.data.Active===true}))}
@@ -642,6 +651,7 @@ export async function request(path,method="GET",p=null){
   if(path==="owner-state")return await ownerState();
   if(path==="owner-audit"){const u=await current();owner(u);const history=await listDocs("crmAudit",{maximum:100,orderBy:"created desc",stage:"audit"});const audit=history.map(s=>({...s.data,id:s.id}));if(dataCache)dataCache.audit=audit;return {audit}}
   if(path==="team-directory")return await teamDirectory();
+  if(path==="role-permissions"){const u=await current(true);return method==="GET"?await readRolePolicy(u):method==="PUT"?await updateRolePolicy(u,p):fail("Unknown permission action.");}
   const u=await current();
   if(path==="ai-lead"&&method==="POST")return await createAILead(p,u);
   if(path==="ai-call-summary"&&method==="POST")return await aiCallSummary(p,u);

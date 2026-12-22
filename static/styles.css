@@ -2102,3 +2102,5 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .permission-current{display:block;margin-top:4px}
 @media(max-width:880px){.permission-role-grid{grid-template-columns:1fr}.permission-role-card{padding:12px}.permission-rule-label{white-space:normal}}
 @media(prefers-reduced-motion:reduce){.permission-track,.permission-track i{transition:none!important}}
+
+.permission-matrix .member-access-switch{justify-content:flex-start;border-color:#dce2e0}.permission-matrix .member-access-switch:disabled{opacity:.62}.permission-matrix .permission-indicator{opacity:.8}.permission-matrix .member-access-switch:not(:disabled):hover{border-color:#a58a49;background:#fdfaf2}.permission-notice button{margin-top:9px}

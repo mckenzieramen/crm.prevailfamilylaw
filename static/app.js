@@ -164,7 +164,7 @@ function workspaceCooldownUntil(){let until=0;try{until=Number(sessionStorage.ge
 function workspaceWaitMessage(){return "Connection paused. Reconnecting automatically in "+Math.max(1,Math.ceil((workspaceCooldownUntil()-Date.now())/1000))+" seconds."}
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.89");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.91");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -172,10 +172,11 @@ const managementPages=new Set(["team","settings","integrations"]);let management
 async function refresh(){state=await api(state?.managementOnly&&managementPages.has(page)?"management-state":"state");lastWorkRefresh=Date.now();syncNotificationState()}
 async function loadWorkspace(){const route=workspacePage(location.hash.slice(1));state=await api(solicitorPortal&&managementPages.has(route)?"management-state":"state");if(state.managementOnly&&!managementPages.has(landingPage()))state=await api("state");lastWorkRefresh=Date.now();syncNotificationState()}
 let ownerLoading=false,ownerDataError="";
+let rolePolicyDraft=null,rolePolicyDraftUid="",rolePermissionSaving=false;
 async function fetchOwnerData(){
  if(ownerLoading||state?.user?.role!=="Owner")return;
  ownerLoading=true;ownerDataError="";const uid=state.user.id,requestedTab=settingsTab;
- try{const data=await api(settingsTab==="audit"?"owner-audit":"team-directory");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);}
+ try{const data=await api(requestedTab==="audit"?"owner-audit":"team-directory");if(state?.user?.id===uid&&state.user.role==="Owner")Object.assign(state,data);if(requestedTab==="roles"){const permissions=await api("role-permissions");if(state?.user?.id===uid&&state.user.role==="Owner"){Object.assign(state,permissions);if(permissions.rolePolicyAvailable){rolePolicyDraft=null;rolePolicyDraftUid=""}}}}
  catch(e){if(state?.user?.id===uid){ownerDataError=e.message||"Unable to load team management.";toast(ownerDataError,true)}}
  finally{ownerLoading=false;if(state?.user?.id===uid&&["settings","team"].includes(page)&&["team","roles","audit"].includes(settingsTab)){renderView();if(requestedTab!==settingsTab)void fetchOwnerData()}}
 }
@@ -1107,22 +1108,27 @@ function ownerTableStatus(rows,columns,label){
  return '<tr aria-busy="true"><td colspan="'+columns+'"><div class="owner-table-skeleton" role="status" aria-label="Loading '+esc(label)+'">'+Array.from({length:3},()=>'<div><i></i><i></i><i></i></div>').join("")+'</div></td></tr>';
 }
 function permissionStatus(allowed){
- return '<span class="permission-indicator '+(allowed?"permission-on":"permission-off")+'"><span class="permission-track" aria-hidden="true"><i></i></span><span>'+(allowed?"On":"Off")+'</span></span>'
+ return '<span title="Protected system permission" class="permission-indicator '+(allowed?"permission-on":"permission-off")+'"><span class="permission-track" aria-hidden="true"><i></i></span><span>'+(allowed?"On":"Off")+'</span></span>'
 }
 function memberAccessSwitch(u){
  const self=u.id===state.user.id;
  return '<button type="button" class="member-access-switch '+(u.active?"is-on":"is-off")+'" role="switch" aria-checked="'+String(!!u.active)+'" aria-label="'+esc("Workspace access for "+u.name)+'" data-action="toggle-user" data-id="'+esc(u.id)+'" data-active="'+(u.active?0:1)+'" '+(self?'disabled title="Current account cannot be disabled here"':'title="'+(u.active?"Disable access":"Enable access")+'"')+'><span class="permission-track" aria-hidden="true"><i></i></span><span>'+(u.active?"On":"Off")+'</span></button>'
 }
+function rolePermissionSwitch(role,key){
+ const policy=state.rolePolicy||{Solicitor:{readRecords:true,createRecords:true,editRecords:true},Staff:{readRecords:true,createRecords:true,editRecords:true}};
+ const draft=rolePolicyDraftUid===state.user.id?rolePolicyDraft:null,values=(draft||policy)[role],value=!!values[key],blocked=key!=="readRecords"&&!values.readRecords;
+ return '<button type="button" role="switch" aria-checked="'+String(value&&!blocked)+'" aria-label="'+esc(role+" "+key)+'" class="member-access-switch '+(value&&!blocked?"is-on":"is-off")+'" data-action="role-permission-toggle" data-role="'+role+'" data-key="'+key+'" data-value="'+String(!value)+'" '+(rolePermissionSaving||blocked||!state.rolePolicy?'disabled':'')+' title="'+esc(blocked?"Enable View client records first":state.rolePolicyAvailable?"Change and save permission":"Preview only until Firebase rules are published")+'"><span class="permission-track" aria-hidden="true"><i></i></span><span>'+(value&&!blocked?"On":"Off")+'</span></button>'
+}
 function rolePermissionsPage(){
  const policies=[
- ["Client records",[["View client records",true,true,true],["Create records & tasks",true,true,true],["Edit records & tasks",true,true,true],["Delete CRM records",true,false,false]]],
+ ["Client records",[["View client records",true,"readRecords","readRecords"],["Create records & tasks",true,"createRecords","createRecords"],["Edit records & tasks",true,"editRecords","editRecords"],["Delete CRM records",true,false,false]]],
  ["Practice administration",[["View own profile",true,true,true],["View team directory",true,false,false],["Manage other team members",true,false,false],["Read firm settings",true,true,true],["Change firm settings",true,false,false]]],
  ["Audit & security",[["View activity log",true,false,false],["Record attributed audit events",true,true,true],["Edit or delete audit history",false,false,false]]]
  ];
  const cards=[["Owner","Practice administration","Full CRM access and team management","shield"],["Solicitor","Legal work","Client records, appointments and assignments","clipboard"],["Staff","Legal assistant","Client records and day-to-day workflow","users"]].map(([role,sub,desc,icon])=>'<article class="permission-role-card"><span class="permission-role-icon">'+ic(icon)+'</span><div><h3>'+esc(role)+'</h3><small>'+esc(sub)+'</small><p>'+esc(desc)+'</p></div></article>').join("");
- const rows=policies.map(([group,items])=>'<tr class="permission-group"><th colspan="4" scope="colgroup">'+esc(group)+'</th></tr>'+items.map(([label,...access])=>'<tr><th scope="row">'+esc(label)+'</th>'+access.map(on=>'<td>'+permissionStatus(on)+'</td>').join("")+'</tr>').join("")).join("");
+ const rows=policies.map(([group,items])=>'<tr class="permission-group"><th colspan="4" scope="colgroup">'+esc(group)+'</th></tr>'+items.map(([label,...access])=>'<tr><th scope="row">'+esc(label)+'</th>'+access.map((on,index)=>'<td>'+(typeof on==="string"?rolePermissionSwitch(index===1?"Solicitor":"Staff",on):permissionStatus(on))+'</td>').join("")+'</tr>').join("")).join("");
  const users=state.users||[],members=users.map(u=>'<tr><td><div class="permission-member">'+avatar(u.name)+'<div><strong>'+esc(u.name)+'</strong><small>'+esc(u.email)+'</small></div></div></td><td>'+esc(u.role)+'</td><td>'+memberAccessSwitch(u)+(u.id===state.user.id?'<small class="permission-current">Current account</small>':"")+'</td></tr>').join("");
- return '<div class="permission-layout"><div class="permission-role-grid">'+cards+'</div><section class="card permission-card"><div class="card-header"><div><h2>Role permissions</h2><p>Current configured Firestore access model · role defaults are read-only</p></div><span class="permission-rule-label">'+ic("shield")+' Configured rules</span></div><div class="table-wrap permission-matrix"><table><thead><tr><th scope="col">Permission</th><th scope="col">Owner</th><th scope="col">Solicitor</th><th scope="col">Staff</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="permission-notice">'+ic("info")+'<div><strong>Workspace-wide client access</strong><p>All active members currently have access to all CRM records. Assigned-case-only restrictions are not configured. Private Team Chat is restricted to specifically authorised accounts.</p></div></div></section><section class="card permission-card"><div class="card-header"><div><h2>Team member access</h2><p>Switch access off to deactivate a member, or on to restore their existing role.</p></div></div><div class="table-wrap"><table class="permission-members"><thead><tr><th scope="col">Team member</th><th scope="col">Role</th><th scope="col">Workspace access</th></tr></thead><tbody>'+members+ownerTableStatus(state.users,3,"team members")+'</tbody></table></div></section></div>'
+ return '<div class="permission-layout"><div class="permission-role-grid">'+cards+'</div><section class="card permission-card"><div class="card-header"><div><h2>Role permissions</h2><p>Owner-managed access · shared across Admin and Owner Portal</p></div><span class="permission-rule-label">'+ic("shield")+(state.rolePolicyAvailable?" Live permission controls":state.rolePolicyAvailable===undefined?" Loading permissions":" Firebase rules required")+"</span></div>"+(state.rolePolicyAvailable===undefined?'<div class="permission-notice">Loading role permissions…</div>':!state.rolePolicyAvailable?'<div class="permission-notice"><div><strong>Preview mode — not enforced</strong><p>Publish the updated Firestore rules to enable saved role permissions. Changes here are previews only.</p><button type="button" class="btn small" data-action="owner-data-retry">Check connection</button></div></div>':"")+'<div class="table-wrap permission-matrix"><table><thead><tr><th scope="col">Permission</th><th scope="col">Owner</th><th scope="col">Solicitor</th><th scope="col">Staff</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="permission-notice">'+ic("info")+'<div><strong>Workspace-wide client access</strong><p>Enabled roles can access all CRM records. Turning View off also blocks Create and Edit. Owner privileges, account administration, deletion, and immutable audit controls are protected. Private Team Chat remains restricted to authorised accounts.</p></div></div></section><section class="card permission-card"><div class="card-header"><div><h2>Team member access</h2><p>Switch access off to deactivate a member, or on to restore their existing role.</p></div></div><div class="table-wrap"><table class="permission-members"><thead><tr><th scope="col">Team member</th><th scope="col">Role</th><th scope="col">Workspace access</th></tr></thead><tbody>'+members+ownerTableStatus(state.users,3,"team members")+'</tbody></table></div></section></div>'
 }
 function settingsPage(){
  const s=state.settings,owner=state.user.role==="Owner";
@@ -2615,8 +2621,9 @@ function renderPortal(){
  app.innerHTML='<div class="solicitor-shell executive-portal'+(ownerSidebarCollapsed?' owner-sidebar-collapsed':'')+'"><div class="owner-mobile-scrim" data-action="mobile-close" aria-hidden="true"></div>'+portalSidebarMarkup(state.user.role,page)+'<header class="solicitor-topbar"><div class="owner-topbar-left">'+ownerSidebarToggleMarkup()+mobileNavigationButton("owner-sidebar","owner-mobile-menu")+'<div class="portal-heading">Owner Portal<small>Practice management</small></div></div><div class="solicitor-account"><span class="avatar">'+esc(initials(identity.name))+'</span><div><strong>'+esc(identity.name)+'</strong><small>'+esc(identity.title)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><main class="solicitor-main content"><div id="view"></div></main></div>';
  renderView();syncDialer();
 }
-function workspacePage(p){if(p==="tasks")return "my-work";return ["leads","pipeline"].includes(p)?"contacts":p==="calls"?"call-history":p}
-function workspaceHash(p){if(p==="my-work")return "tasks";return !solicitorPortal&&p==="contacts"?"leads":p}
+function teamTabFromHash(hash=location.hash.slice(1)){return hash==="team/roles"?"roles":hash==="team/audit"?"audit":hash==="team/members"||hash==="team"?"team":""}
+function workspacePage(p){if(teamTabFromHash(p))return "team";if(p==="tasks")return "my-work";return ["leads","pipeline"].includes(p)?"contacts":p==="calls"?"call-history":p}
+function workspaceHash(p){if(p==="team")return settingsTab==="roles"?"team/roles":settingsTab==="audit"?"team/audit":"team";if(p==="my-work")return "tasks";return !solicitorPortal&&p==="contacts"?"leads":p}
 function landingPage(){
  const h=workspacePage(location.hash.slice(1));
  if(solicitorPortal)return canNavigate(h)?h:state.user.role==="Owner"?"dashboard":"solicitor-overview";
@@ -2645,7 +2652,7 @@ async function maybeSendDailyReport(){
 }
 function startWorkspace(){
  if(!solicitorPortal&&portalAllowed()&&(state.user.role==="Solicitor"||location.hash==="#solicitor-desk")){location.replace("/owner/");return}
- page=landingPage();if(location.hash&&workspaceHash(page)!==location.hash.slice(1))history.replaceState(null,"","#"+workspaceHash(page));if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="team")settingsTab="team";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData();void restorePhoneConnection();void maybeSendDailyReport()
+ page=landingPage();if(page==="team")settingsTab=teamTabFromHash()||"team";if(location.hash&&workspaceHash(page)!==location.hash.slice(1))history.replaceState(null,"","#"+workspaceHash(page));if(solicitorPortal&&page==="settings")settingsTab="account";if(page==="integrations")settingsTab="integrations";render();if(page==="team")fetchOwnerData();void restorePhoneConnection();void maybeSendDailyReport()
 }
 function mobileNavigationButton(sidebar,cls){return '<button type="button" class="icon-btn '+cls+'" data-action="mobile-open" aria-controls="'+sidebar+'" aria-expanded="false" aria-label="Open navigation" title="Open navigation">'+ic("menu")+'</button>'}
 function setMobileNavigation(open,restoreFocus=false){const shell=solicitorPortal?$(".executive-portal"):$(".shell");if(!shell)return;const trigger=shell.querySelector('[data-action="mobile-open"]'),nav=shell.querySelector(solicitorPortal?"#owner-sidebar":"#admin-sidebar");const wasOpen=shell.classList.contains("mobile-open");shell.classList.toggle("mobile-open",open);trigger?.setAttribute("aria-expanded",String(open));if(open)requestAnimationFrame(()=>(nav?.querySelector('[aria-current="page"]')||nav?.querySelector('[data-page]'))?.focus({preventScroll:true}));else if(wasOpen&&restoreFocus&&trigger?.offsetParent!==null)trigger?.focus({preventScroll:true})}
@@ -2703,7 +2710,7 @@ function renderView(){
  if(solicitorPortal&&!portalAllowed()){renderPortalDenied();return}
  if(page==="team"&&!(state.user.role==="Owner"))page="settings";
  if(page==="pipeline")leadView="board";else if(page==="leads")leadView="table";
- view.innerHTML=page==="automation-chat"?automationChatPage():page==="dashboard"?dashboard():page==="solicitor-overview"?solicitorOverviewPage():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
+ view.innerHTML=state.recordReadRestricted&&!["settings","team","integrations","automation-chat"].includes(page)?pageHeader("CRM access restricted","Your Owner has disabled client record access for your role.",button("Refresh access","refresh-work","refresh"))+card("Client records unavailable","Contact your Owner if you need access.",empty("Access restricted","No client records are loaded.")):page==="automation-chat"?automationChatPage():page==="dashboard"?dashboard():page==="solicitor-overview"?solicitorOverviewPage():page==="solicitor-desk"?solicitorDeskPage():page==="solicitor-leads"?portalLeadsPage():page==="solicitor-tasks"?portalTasksPage():page==="my-work"?myWorkPage():page==="leads"||page==="pipeline"?leadPage(page==="pipeline"):page==="appointments"?appointmentsPage():page==="marketing"?marketing():page==="reports"?reports():["settings","team","integrations"].includes(page)?settingsPage():page==="conversations"?conversationsPage():page==="calls"?phonePage():page==="call-history"?callHistoryPage():genericPage(page);
  view.className="view-"+page;
  if(workScroll)for(const el of view.querySelectorAll(".my-work-scroll"))el.scrollTop=workScroll.get(el.dataset.scrollKey)||0;
  if(["settings","team","integrations"].includes(page))bindSettings();
@@ -2730,7 +2737,7 @@ function navigate(p,linked=null,fromHistory=false){
  window.scrollTo(0,0);if(location.hash.slice(1)!==workspaceHash(p)){if(fromHistory)history.replaceState(null,"","#"+workspaceHash(p));else history.pushState(null,"","#"+workspaceHash(p))}if(p==="contacts")void pollNotifications(true);
  if(p==="team")fetchOwnerData()
 }
-function restoreNavigationRoute(){if(!state)return;const target=landingPage();if(target===page)return;navigate(target,null,true);if(page!==target&&!managementLoading)history.replaceState(null,"","#"+workspaceHash(page))}
+function restoreNavigationRoute(){if(!state)return;const target=landingPage(),tab=target==="team"?teamTabFromHash():null;if(tab&&tab!==settingsTab){settingsTab=tab;navigate(target,null,true);return}if(target===page)return;navigate(target,null,true);if(page!==target&&!managementLoading)history.replaceState(null,"","#"+workspaceHash(page))}
 window.addEventListener("popstate",restoreNavigationRoute);
 window.addEventListener("hashchange",restoreNavigationRoute);
 function bindSettings(){
@@ -2832,7 +2839,7 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(workspaceCooldownUntil()>Date.now()||teamChatLoading||state?.managementOnly||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
+ if(workspaceCooldownUntil()>Date.now()||teamChatLoading||state?.managementOnly||state?.recordReadRestricted||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
  const uid=state.user.id,epoch=notificationEpoch,initialState=state;notificationFetching=true;notificationLastPoll=Date.now();
  try{
   const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;
@@ -2851,7 +2858,7 @@ async function pollNotifications(force=false){
   if(["contacts","leads","pipeline","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview","dashboard"].includes(page))renderView();
   if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.kind==="tasks"))refreshConversationTasks();if(changed.some(r=>r.name===selectedThread||r.contact===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&!inlineProfileDrafts.size){const sc=$("#thread-scroll"),top=sc?.scrollTop,near=!sc||sc.scrollHeight-sc.clientHeight-top<100;paintSavedConversation(selectedThread);if(!near&&sc)sc.scrollTop=top;refreshInlineProfile()}}
  }
- catch{if(epoch===notificationEpoch)notificationError=true}
+ catch(e){if(epoch===notificationEpoch){notificationError=true;if(e.code==="PERMISSION_DENIED"&&state?.user?.id===uid&&state.user.role!=="Owner"){try{const next=await api("state");if(state?.user?.id===uid&&next.recordReadRestricted){state=next;closeOverlay();syncNotificationState();render()}}catch{}}}}
  finally{if(epoch===notificationEpoch){notificationFetching=false;updateNotificationUI()}}
 }
 function notifications(){if(notificationOpen){closeNotifications(true);return}notificationOpen=true;notificationFilter="all";updateNotificationUI();void pollNotifications(true)}
@@ -3452,6 +3459,7 @@ document.addEventListener("click",async e=>{
  case "account":settingsTab="account";navigate("settings");break;
  case "new-user":newUser();break;
  case "firebase-reset":if(confirm("Send a password reset email to "+state.user.email+"?")){await api("reset-password","POST",{});toast("Password reset email requested")};break;
+ case "role-permission-toggle":{const role=el.dataset.role,key=el.dataset.key,value=el.dataset.value==="true";if(state.user.role!=="Owner"||rolePermissionSaving||el.disabled||!["Solicitor","Staff"].includes(role)||!["readRecords","createRecords","editRecords"].includes(key))break;if(!state.rolePolicyAvailable){if(rolePolicyDraftUid!==state.user.id||!rolePolicyDraft){rolePolicyDraft=JSON.parse(JSON.stringify(state.rolePolicy));rolePolicyDraftUid=state.user.id}rolePolicyDraft[role][key]=value;renderView();toast("Preview only. Publish Firebase rules to save.");break}if(!confirm((value?"Enable":"Disable")+" "+key+" for every "+role+" account?"))break;rolePermissionSaving=true;const uid=state.user.id;renderView();try{const data=await api("role-permissions","PUT",{role,key,value});if(state?.user?.id===uid){Object.assign(state,data);toast("Role permissions saved")}}finally{rolePermissionSaving=false;if(state?.user?.id===uid&&page==="team")renderView()}break}
  case "toggle-user":{const target=(state.users||[]).find(u=>String(u.id)===String(id)),active=Number(el.dataset.active)===1;if(!target||target.id===state.user.id||state.user.role!=="Owner"||el.disabled)break;if(confirm((active?"Enable":"Disable")+" workspace access for "+target.name+"?")){el.disabled=true;try{await api("users/"+id,"PUT",{active:Number(active)});target.active=active;renderView();directoryReady=false;toast(active?"Workspace access enabled":"Workspace access disabled")}finally{if(el.isConnected)el.disabled=false}}break}
  case "search":globalSearch();break;
  case "notifications":notifications();break;
