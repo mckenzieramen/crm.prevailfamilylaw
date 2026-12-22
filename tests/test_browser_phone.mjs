@@ -83,3 +83,25 @@ assert.equal(diagnostic.snapshot().call.sipStatus,486);assert.equal(diagnostic.s
 await diagnostic.dial("+61400000000");const invite2=FakeSIP.latest.invite.requestDelegate;await diagnostic.hangup();invite2.onReject({message:{statusCode:487}});assert.equal(diagnostic.snapshot().call.reason,"Ended from CRM (SIP 487)");
 await diagnostic.disconnect();
 console.log("PASS: SIP response, late final response, local hangup and separate attempt/ring duration");
+
+
+const micTrack={kind:"audio",label:"USB headset",enabled:true,readyState:"live",muted:false,stop(){this.stopped=true}};
+const replacement={kind:"audio",label:"USB chosen",enabled:true,readyState:"live",stop(){this.stopped=true}};
+let lastConstraints,packets=0;
+const media={async enumerateDevices(){return [{kind:"audioinput",deviceId:"usb",label:"USB headset"}]},async getUserMedia(c){lastConstraints=c;return {getAudioTracks:()=>[replacement],getTracks:()=>[replacement]}}};
+class MicSIP extends FakeSIP{
+ constructor(url,opts){super(url,opts);const sender={track:micTrack,async replaceTrack(track){this.track=track},async getStats(){return new Map([["source",{type:"media-source",kind:"audio",audioLevel:.1}],["rtp",{type:"outbound-rtp",kind:"audio",packetsSent:++packets}]])}};this.session={sessionDescriptionHandler:{peerConnection:{getSenders:()=>[sender],iceConnectionState:"connected"}}};this.sender=sender}
+ async call(target,options,invite){this.dialOptions=options;return super.call(target,options,invite)}
+}
+const mic=createBrowserPhone({SimpleUser:MicSIP,audio,mediaDevices:media,ringback:cue,timeoutMs:100});
+await mic.connect({username:"example",password:"fake"});
+assert((await mic.microphones()).some(x=>x.id==="usb"));
+await mic.selectMicrophone("usb");await mic.dial("+61400000000");
+assert.equal(FakeSIP.latest.dialOptions.sessionDescriptionHandlerOptions.constraints.audio.deviceId.exact,"usb");
+FakeSIP.latest.delegate.onCallAnswered();
+assert.equal((await mic.inspectAudio()).track,"live");
+assert.equal((await mic.inspectAudio()).flow,"sending");
+mic.toggleMute();await mic.repairMicrophone();
+assert.equal(lastConstraints.audio.deviceId.exact,"usb");assert.equal(replacement.enabled,false);assert.equal(micTrack.stopped,true);
+await mic.hangup();assert.equal(replacement.stopped,true);
+await mic.disconnect();console.log("PASS: explicit microphone selection, live audio stats, replacement preserving mute, cleanup");

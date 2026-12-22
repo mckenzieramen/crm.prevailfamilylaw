@@ -134,6 +134,7 @@ let state=null,page="dashboard",filters={},pages={},leadView="table",calendarVie
 let focusedConversationTask="",selectedThread="",threadQuery="",threadChannel="All",threadComposeMode="Note",threadSort="Newest",dialContact="",dialValue="",threadMobileOpen=false,reportDays=30;
 let dialPanelOpen=false,dialMinimized=false,dialLaunched=false,dialClosingTimer=null;
 let phoneController=null,phoneLoading=null,phoneTimer=null;
+let phoneAudioOpen=false,phoneAudioDevices=[],phoneAudioBusy=false,phoneAudioResult="",phoneAudioReport=null,phoneAudioPolling=false;
 let pendingBrowserCalls=[],activeBrowserDraft=null,capturedBrowserCalls=new Set(),browserOutcomeSaving=false;
 let phoneAutoTask=null,phoneAutoEpoch=0,phoneAutoStatus="unknown",phoneDeviceModule=null,phoneDeviceSaved=false;
 const phoneDeviceVault=()=>phoneDeviceModule||(phoneDeviceModule=import(ASSET_ROOT+"phone-device.js?v=5.6.14"));
@@ -2877,7 +2878,7 @@ function phoneAutoPaused(uid=state?.user?.id){
 function setPhoneAutoPaused(value,uid=state?.user?.id){
  if(!uid)return;try{if(value)localStorage.setItem("prevail-phone-auto-paused:"+uid,"1");else localStorage.removeItem("prevail-phone-auto-paused:"+uid)}catch{}
 }
-function cancelPhoneRestore(){phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false;callerIdTrunkKey=""}
+function cancelPhoneRestore(){phoneAudioOpen=false;phoneAudioDevices=[];phoneAudioResult="";phoneAudioReport=null;phoneAutoEpoch++;phoneAutoTask=null;phoneAutoStatus="unknown";phoneDeviceSaved=false;callerIdTrunkKey=""}
 function phoneAutoNotice(){
  return ({
   paused:"Automatic connection is paused. Click Connect to resume.",
@@ -2948,6 +2949,7 @@ function phoneToolbarState(snap){
  return {active:true,label,clock:timed?callClock(c.duration):"",timed,kind:c.state==="active"?"active":c.state==="incoming"?"incoming":"pending"}
 }
 function updatePhoneTimers(){
+ void updatePhoneAudioStats();
  const snap=phoneSnapshot(),display=phoneToolbarState(snap),clock=callClock(snap.call?.duration);
  if(activeBrowserDraft&&snap.active&&activeBrowserDraft.key===browserLiveKey(snap.call))activeBrowserDraft.call={...snap.call};
  $$("#browser-call-timer").forEach(el=>{el.textContent=clock});
@@ -3118,7 +3120,7 @@ async function ensurePhone(){
  if(phoneController)return phoneController;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error("Browser calling requires HTTPS, microphone support and a modern browser.");
  const epoch=phoneAutoEpoch;
- if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.58"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
+ if(!phoneLoading)phoneLoading=Promise.all([import(ASSET_ROOT+"browser-phone.js?v=5.6.92"),import(ASSET_ROOT+"vendor/sip-0.21.2.js")]).then(([mod,sip])=>{
   let audio=document.getElementById("remote-call-audio");if(!(audio instanceof HTMLAudioElement)){audio?.remove();audio=document.createElement("audio");audio.id="remote-call-audio";}audio.autoplay=true;audio.playsInline=true;audio.hidden=true;document.body.appendChild(audio);
   return mod.createBrowserPhone({SimpleUser:sip.SimpleUser,audio,onChange:refreshPhoneUI,onAudioIssue:message=>toast(message,true)})
  });
@@ -3225,6 +3227,34 @@ function handleDialerOutsideClick(e){
  if(!target?.closest||target.closest('#dial-panel, #overlay, [data-action="global-dialer-toggle"], [data-action="thread-dialer-toggle"], [data-action="dialer"], [data-action="dial-from"], [data-action="dial-call"], [data-action="phone-setup"]'))return;
  closeFloatingDialer();
 }
+function phoneAudioText(){
+ const report=phoneAudioReport;if(!report)return "Waiting for audio diagnostics…";
+ if(report.track==="muted")return "Microphone muted — unmute to speak.";
+ if(report.track==="missing"||report.track==="ended"||report.track==="unavailable")return "Microphone unavailable — select a device or reconnect mic.";
+ if(["failed","disconnected"].includes(report.ice))return "Media connection interrupted — check network.";
+ const level=report.level===null?"Voice level unavailable":report.level>=.008?"Microphone signal detected":"Low or no microphone input";
+ return level+" · "+(report.flow==="sending"?"Audio packets sent":report.flow==="idle"?"No new audio packets":"Checking audio transport");
+}
+async function updatePhoneAudioStats(){
+ if(phoneAudioPolling||!phoneController||phoneSnapshot().call?.state!=="active"){if(phoneSnapshot().call?.state!=="active")phoneAudioReport=null;return}
+ phoneAudioPolling=true;const controller=phoneController,key=browserLiveKey(phoneSnapshot().call);
+ try{const report=await controller.inspectAudio();if(controller!==phoneController||key!==browserLiveKey(phoneSnapshot().call)||phoneSnapshot().call?.state!=="active")return;phoneAudioReport=report;$("[data-phone-audio-status]").forEach(el=>el.textContent=phoneAudioText());$("[data-phone-audio-meter]").forEach(el=>{el.value=Math.min(100,Math.round((report?.level||0)*250));el.hidden=report?.level==null})}catch{}finally{phoneAudioPolling=false}
+}
+function phoneAudioMarkup(){
+ const snap=phoneSnapshot(),active=snap.call?.state==="active",selected=phoneController?.selectedMicrophone?.()||"default",devices=phoneAudioDevices.length?phoneAudioDevices:[{id:"default",label:"System default microphone"}];
+ const options=devices.some(d=>d.id===selected)?devices:[...devices,{id:selected,label:"Selected microphone (not listed)"}];
+ return '<section class="dial-audio-box"><button type="button" data-action="phone-audio-toggle" class="dial-audio-toggle" aria-expanded="'+String(phoneAudioOpen)+'">'+ic("settings")+'<span><strong>Microphone & audio</strong><small>'+(active?"Check outgoing audio":"Choose and test your microphone")+'</small></span>'+ic("chevron")+'</button>'+(active?'<div class="dial-audio-live"><small data-phone-audio-status>'+esc(phoneAudioText())+'</small><meter data-phone-audio-meter min="0" max="100" value="0" hidden aria-label="Microphone signal"></meter></div>':"")+(phoneAudioOpen?'<div class="dial-audio-options"><label for="phone-microphone-select">Microphone input</label><select id="phone-microphone-select" '+(phoneAudioBusy||snap.active&&!active?"disabled":"")+'>'+options.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===selected?"selected":"")+'>'+esc(d.label)+'</option>').join("")+'</select><div class="dial-audio-actions"><button type="button" class="btn small" data-action="'+(active?"phone-audio-repair":"phone-audio-test")+'" '+(phoneAudioBusy||snap.active&&!active?"disabled":"")+'>'+(phoneAudioBusy?"Working…":active?"Reconnect microphone":"Test microphone")+'</button><button type="button" class="btn small" data-action="phone-audio-refresh" '+(phoneAudioBusy?"disabled":"")+'>Refresh devices</button></div>'+(phoneAudioResult?'<small role="status">'+esc(phoneAudioResult)+'</small>':"")+'<small class="muted">'+(active?"Sending packets does not guarantee the other person can hear you.":"Speak during the local test. No audio is recorded or uploaded.")+'</small></div>':"")+'</section>'
+}
+async function phoneAudioAction(action,value){
+ if(phoneAudioBusy)return;phoneAudioBusy=true;const uid=state?.user?.id,active=phoneSnapshot().call?.state==="active";
+ if(action==="test")phoneAudioResult="Speak now for 3 seconds…";else if(action==="repair"||action==="select")phoneAudioResult="Updating microphone…";syncDialer();
+ try{const controller=await ensurePhone();
+  if(action==="select"){await controller.selectMicrophone(value);phoneAudioResult=active?"Microphone changed. Ask the caller to confirm.":"Microphone selected. Test before calling."}
+  if(action==="repair"){await controller.repairMicrophone();phoneAudioResult="Microphone reconnected. Ask the caller to confirm."}
+  if(action==="test"){const result=await controller.testMicrophone();phoneAudioResult=result.detected?"Sound detected — "+result.label:"No clear sound detected. Check Windows microphone input, unmute, or choose another microphone."}
+  phoneAudioDevices=await controller.microphones();
+ }catch(e){phoneAudioResult=e.message||"Microphone unavailable.";toast(phoneAudioResult,true)}finally{phoneAudioBusy=false;if(state?.user?.id===uid){syncDialer();void updatePhoneAudioStats()}}
+}
 function syncDialer(){
  updateThreadDialerButtons();
  if(!dialPanel)return;
@@ -3238,7 +3268,7 @@ function syncDialer(){
  clearTimeout(dialClosingTimer);dialClosingTimer=null;
  const snap=phoneSnapshot(),live=snap.active?syncActiveBrowserDraft(snap):null,pending=!snap.active?pendingBrowserCalls[0]:null,label=phonePhaseLabel(snap.phase),statusAction=snap.phase==="registered"||snap.phase==="reconnecting"?"Disconnect Crazytel":"Connect Crazytel";
  const connectionStatus='<button type="button" class="dial-header-status '+esc(snap.phase)+'" data-action="phone-setup" title="'+esc(statusAction)+'" aria-label="'+esc(label+". "+statusAction)+'" '+(snap.active||snap.phase==="connecting"?"disabled":"")+'><span class="dial-header-dot" aria-hidden="true"></span><span role="status">'+esc(label)+'</span></button>';
- dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+dialAustralianClock()+callerIdMarkup()+(pending?browserOutcomeCard(pending):snap.active?phoneStatusBlock()+activeCallKeypad(snap):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
+ dialPanel.innerHTML='<section class="floating-dialer anchored-dialer '+(dialMinimized?"minimized":"")+(entering?" dial-entering":"")+'" role="region" aria-label="CRM quick dial"><header class="floating-dialer-header"><span class="floating-dialer-icon">'+ic("phone")+'</span><div><strong>Quick dial</strong>'+connectionStatus+'</div><button type="button" class="icon-btn" data-action="dial-minimize" aria-label="'+(dialMinimized?"Expand dialer":"Minimize dialer")+'" title="'+(dialMinimized?"Expand":"Minimize")+'">'+(dialMinimized?ic("chevron"):'<span class="dial-minus">−</span>')+'</button><button type="button" class="icon-btn" data-action="dial-close" title="Close dialer" aria-label="Close dialer">'+ic("close")+'</button></header>'+(dialMinimized?"":'<div class="floating-dialer-body">'+dialAustralianClock()+callerIdMarkup()+phoneAudioMarkup()+(pending?browserOutcomeCard(pending):snap.active?phoneStatusBlock()+activeCallKeypad(snap):phoneStatusBlock()+(dialLaunched?'<div class="dial-handoff-note" role="status">'+ic("info")+' Dial request opened. Log the outcome after your call.</div>':"")+dialControls(dialContact,dialValue,true))+'</div>')+'</section>';
  positionFloatingDialer();
  if(caret&&!snap.active&&!dialMinimized){const input=$(".dial-contact-input",dialPanel);if(input){input.focus({preventScroll:true});input.setSelectionRange(...caret)}}
  if(outcomeFocus&&!dialMinimized){const input=$("[id=\""+outcomeFocus.id+"\"]",dialPanel);if(input){input.focus({preventScroll:true});if(typeof input.setSelectionRange==="function"&&outcomeFocus.start!=null)input.setSelectionRange(outcomeFocus.start,outcomeFocus.end)}}
@@ -3479,7 +3509,11 @@ document.addEventListener("click",async e=>{
  case "phone-setup":phoneSetup();break;
  case "caller-id-check":showCallerIdCheck();break;
  case "phone-forget":await forgetPhoneDevice();break;
- case "phone-answer":await phoneController?.answer();break;
+ case "phone-audio-toggle":phoneAudioOpen=!phoneAudioOpen;syncDialer();if(phoneAudioOpen)await phoneAudioAction("refresh");break;
+ case "phone-audio-refresh":await phoneAudioAction("refresh");break;
+ case "phone-audio-test":await phoneAudioAction("test");break;
+ case "phone-audio-repair":await phoneAudioAction("repair");break;
+ case "phone-answer":if(phoneAudioBusy){toast("Finish the microphone test first.",true);break}await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;
  case "phone-mute":phoneController?.toggleMute();break;
  case "phone-dtmf":if(phoneController&&phoneSnapshot().call?.state==="active"){try{await phoneController.sendDTMF(el.dataset.key)}catch(err){toast(err.message||"Unable to send phone menu digit.",true)}}break;
@@ -3487,7 +3521,7 @@ document.addEventListener("click",async e=>{
  case "browser-clear":closeFloatingDialer();break;
  case "phone-outcome-later":e.preventDefault();deferBrowserOutcome(el);break;
  case "browser-log":captureBrowserOutcome(phoneSnapshot());dialPanelOpen=true;dialMinimized=false;syncDialer();break;
- case "dial-call":{if(phoneSnapshot().active)break;if(pendingBrowserCalls.length){dialPanelOpen=true;dialMinimized=false;syncDialer();toast("Save the previous call outcome first.");break}if(phoneSnapshot().phase==="reconnecting"){toast("Crazytel is reconnecting automatically. Please wait.");break}if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
+ case "dial-call":if(phoneAudioBusy){toast("Finish the microphone test first.",true);break}{if(phoneSnapshot().active)break;if(pendingBrowserCalls.length){dialPanelOpen=true;dialMinimized=false;syncDialer();toast("Save the previous call outcome first.");break}if(phoneSnapshot().phase==="reconnecting"){toast("Crazytel is reconnecting automatically. Please wait.");break}if(phoneSnapshot().phase!=="registered"){phoneSetup();break}
   let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");
   const name=dialName(el);dialValue=n;dialContact=name;dialLaunched=false;dialPanelOpen=true;dialMinimized=false;syncDialInputs();await phoneController.dial(n,name);break}
  case "dial-external":{if(phoneSnapshot().active)break;let n=dialNumber(el);if(!/^\+?[0-9]{6,20}$/.test(n))throw new Error("Enter a valid phone number (6–20 digits; optional leading +).");dialValue=n;dialContact=dialName(el);syncDialInputs();if(!confirm("Open your installed business calling app for "+n+"? Check private caller ID there."))return;dialLaunched=true;if(dialPanelOpen)syncDialer();window.location.href="tel:"+n;break}
@@ -3509,7 +3543,7 @@ document.addEventListener("click",async e=>{
 document.addEventListener("invalid",e=>{if(e.target.matches?.("select[data-stage-native]")){const trigger=e.target.closest(".stage-picker")?.querySelector("button[data-stage-picker]");if(trigger){e.preventDefault();trigger.focus({preventScroll:true});trigger.setAttribute("aria-invalid","true");toast("Choose a stage.",true)}}},true);
 document.addEventListener("submit",e=>{if(e.target.id==="browser-outcome-form"){e.preventDefault();void saveBrowserOutcome(e.target)}else if(e.target.hasAttribute?.("data-inline-profile")){e.preventDefault();void saveInlineProfile(e.target)}else if(e.target.id==="inline-intake-form"){e.preventDefault();void saveInlineIntake(e.target)}});
 document.addEventListener("input",e=>{if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="thread-query"){threadQuery=e.target.value;refreshThreadInbox(true);return}if(e.target.classList.contains("dial-number-input")){dialValue=e.target.value;dialLaunched=false;syncDialInputs(e.target);return}if(e.target.classList.contains("dial-contact-input")){const old=dialContact;dialContact=e.target.value;if(old!==dialContact&&dialContactMatches(old).some(c=>c.name===old&&c.phone===dialValue))dialValue="";dialLaunched=false;syncDialInputs(e.target);showDialContactResults(e.target);return}let k=e.target.dataset.filter;if(k){filters[k]={...currentFilter(k),query:e.target.value};pages[k]=0;renderResults(k)}});
-document.addEventListener("change",async e=>{if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactStage){await changeContactStage(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target,true)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(busy||!discardIntakeWorkspace()){e.target.value=threadChannel;return}clearInboxSelection();threadChannel=e.target.value;renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;syncStagePicker(el);try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;syncStagePicker(el);toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value,...(k==="contacts"&&e.target.value?{quick:"All"}:{})};pages[k]=0;if(k==="contacts")renderView();else renderResults(k)}});
+document.addEventListener("change",async e=>{if(e.target.id==="phone-microphone-select"){await phoneAudioAction("select",e.target.value);return}if(e.target.dataset?.threadAssignee){await changeThreadAssignment(e.target);return}if(e.target.dataset?.contactStage){await changeContactStage(e.target);return}if(e.target.dataset?.contactWorkflow){await changeContactWorkflow(e.target);return}if(e.target.closest?.('[data-autosave="true"]'))return;if(updateBrowserOutcomeDraft(e.target)||updateInlineProfileDraft(e.target,true)||updateIntakeDraft(e.target))return;const dirty=e.target.closest("#dialog-form,#desk-form");if(dirty)dirty.dataset.dirty="true";if(!state)return;if(e.target.id==="report-range"){reportDays=Number(e.target.value)||30;renderView();return}if(e.target.id==="thread-filter"){if(busy||!discardIntakeWorkspace()){e.target.value=threadChannel;return}clearInboxSelection();threadChannel=e.target.value;renderView();resetInboxScroll();return}if(e.target.id==="thread-sort"){threadSort=e.target.value;refreshThreadInbox(true);return}if(e.target.dataset.threadStatus){const el=e.target,k=el.dataset.threadStatus,r=record(k,el.dataset.recordId);if(!r)return;el.disabled=true;syncStagePicker(el);try{await api("records/"+k+"/"+r.id,"PUT",{...r,[el.dataset.statusKey]:el.value});await refresh();render();toast("Status updated")}catch(err){el.value=r[el.dataset.statusKey];el.disabled=false;syncStagePicker(el);toast(err.message,true)}return}let k=e.target.dataset.filterStatus;if(k){filters[k]={...currentFilter(k),status:e.target.value,...(k==="contacts"&&e.target.value?{quick:"All"}:{})};pages[k]=0;if(k==="contacts")renderView();else renderResults(k)}});
 document.addEventListener("focusin",e=>{if(e.target.classList?.contains("dial-contact-input"))showDialContactResults(e.target);else if(!e.target.closest(".dial-contact-field"))$$(".dial-contact-field").forEach(closeDialContactResults)});
 document.addEventListener("pointerdown",e=>{if(e.target.closest(".dial-contact-option"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(directoryColumnKeydown(e)||threadAssignmentKeydown(e)||contactWorkflowKeydown(e)||annotationCommandKeydown(e)||dialContactKeydown(e))return;if(e.key==="Escape"&&notificationOpen){closeNotifications(true);e.preventDefault();return}if(e.key==="Escape"){if(overlay.innerHTML)dismissOverlay(true);else setMobileNavigation(false,true)}if(e.key==="Tab"&&overlay.innerHTML&&!directoryDock()&&!$(".directory-dock.is-closing",overlay)){const nodes=$$('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',overlay).filter(x=>x.offsetParent!==null);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}if(state&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(activeDirectoryAutosave()){const ctx=activeDirectoryAutosave();void prepareDirectoryLeave(ctx).then(ok=>{if(ok&&activeDirectoryAutosave()===ctx){closeOverlay();globalSearch()}})}else if(directoryDock()){if(discardDirectoryDock()){closeOverlay();globalSearch()}}else if(!overlay.innerHTML)globalSearch()}if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("day")){e.preventDefault();e.target.click()}});

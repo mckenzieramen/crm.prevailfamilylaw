@@ -8,6 +8,7 @@ export function normalizeNumber(value){
  if(!/^\+?[0-9]{6,20}$/.test(raw))throw Error("Enter a valid phone number (6–20 digits, optional leading +).");
  return raw;
 }
+export function microphoneConstraints(deviceId="default"){return {audio:{...(deviceId&&deviceId!=="default"?{deviceId:{exact:deviceId}}:{}),echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}}
 export function connectionOptions({username,password,turnUsername="",turnPassword=""},audio,delegate){
  const name=String(username||"").trim().replace(/^sip:/i,"").replace(new RegExp("@"+SIP_HOST.replaceAll(".","\\.")+"$","i"),"");
  if(!/^[A-Za-z0-9_.-]{1,80}$/.test(name)||!password)throw Error("Enter the Hybrid trunk username and its WebRTC password.");
@@ -15,7 +16,7 @@ export function connectionOptions({username,password,turnUsername="",turnPasswor
  const iceServers=[{urls:"stun:"+TURN_HOST+":3478"}];
  if(turnUsername&&turnPassword)iceServers.push({urls:["turn:"+TURN_HOST+":3478?transport=udp","turns:"+TURN_HOST+":5349?transport=tcp"],username:turnUsername,credential:turnPassword});
  return {aor:"sip:"+name+"@"+SIP_HOST,delegate,reconnectionAttempts:0,sendDTMFUsingSessionDescriptionHandler:true,
-  media:{constraints:{audio:{deviceId:{ideal:"default"},echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false},remote:{audio}},
+  media:{constraints:microphoneConstraints(),remote:{audio}},
   userAgentOptions:{authorizationUsername:name,authorizationPassword:password,logBuiltinEnabled:false,logLevel:"error",transportOptions:{server:SIP_WSS,traceSip:false},sessionDescriptionHandlerFactoryOptions:{peerConnectionConfiguration:{iceServers}}}};
 }
 export function registrationError(response){
@@ -81,8 +82,17 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
  let user=null,epoch=0,regTimer=null,pendingReject=null,call=null,phase="disconnected",message="",closing=false;
  let hasRegistered=false,retryTimer=null,retryIndex=0,retryInFlight=false,retryNotBefore=0;
  let dtmfTail=Promise.resolve();
- let audioTimer=null,audioSwitchBusy=false,audioSwitchAgain=false,audioListening=false,ringbackEligible=false,ringbackPlaying=false,ringbackListening=false;
+ let microphoneId="default",audioTimer=null,audioSwitchBusy=false,audioSwitchAgain=false,audioListening=false,ringbackEligible=false,ringbackPlaying=false,ringbackListening=false;
  const replacementTracks=new Set();
+ let statsPrevious=null;
+ const peer=()=>user?.session?.sessionDescriptionHandler?.peerConnection;
+ const audioSender=pc=>pc?.getSenders?.().find(s=>s.track?.kind==="audio")||pc?.getTransceivers?.().find(t=>t.receiver?.track?.kind==="audio")?.sender;
+ async function microphones(){const devices=await mediaDevices?.enumerateDevices?.()||[];return [{id:"default",label:"System default microphone"},...devices.filter(d=>d.kind==="audioinput"&&d.deviceId&&d.deviceId!=="default"&&d.deviceId!=="communications").map((d,i)=>({id:d.deviceId,label:d.label||"Microphone "+(i+1)}))]}
+ function selectedMicrophone(){return microphoneId}
+ async function selectMicrophone(id){if(typeof id!=="string"||!id||id.length>512)throw Error("Select a valid microphone.");if(busy()&&call.state!=="active")throw Error("Wait until the call connects.");if(busy())await switchDefaultMic(id,true);microphoneId=id;statsPrevious=null;return id}
+ async function testMicrophone(){if(busy())throw Error("Use the live audio check during a call.");if(!mediaDevices?.getUserMedia)throw Error("Microphone access is unavailable.");const Context=globalThis.AudioContext||globalThis.webkitAudioContext;if(!Context)throw Error("Microphone level testing is unsupported.");let ctx,stream,source,analyser;try{ctx=new Context();await ctx.resume();stream=await mediaDevices.getUserMedia(microphoneConstraints(microphoneId));const track=stream.getAudioTracks()[0];if(!track||track.readyState==="ended")throw Error("No live microphone.");source=ctx.createMediaStreamSource(stream);analyser=ctx.createAnalyser();analyser.fftSize=2048;source.connect(analyser);const samples=new Float32Array(analyser.fftSize);let peak=0;for(let i=0;i<24;i++){analyser.getFloatTimeDomainData(samples);const rms=Math.sqrt(samples.reduce((v,n)=>v+n*n,0)/samples.length);peak=Math.max(peak,rms);await new Promise(resolve=>setTimeout(resolve,100))}return {label:track.label||"Microphone",detected:peak>=0.008,level:peak}}catch(e){if(e.name==="NotAllowedError")throw Error("Microphone permission blocked. Allow it in Chrome site settings or Windows.");if(e.name==="NotFoundError"||e.name==="OverconstrainedError")throw Error("Selected microphone unavailable. Choose another device.");throw e}finally{try{source?.disconnect();analyser?.disconnect()}catch{}for(const t of stream?.getTracks?.()||[])t.stop();try{await ctx?.close()}catch{}}}
+ async function inspectAudio(){const currentCall=call,pc=peer(),sender=audioSender(pc);if(!busy()||call.state!=="active")return null;const track=sender?.track;let out={label:track?.label||"",track:!track?"missing":track.readyState==="ended"?"ended":!track.enabled?"muted":track.muted?"unavailable":"live",level:null,packets:null,flow:"unknown",ice:pc?.iceConnectionState||"unknown"};try{const reports=await (sender?.getStats?.()||pc?.getStats?.());if(currentCall!==call||!busy())return null;let packets=0,hasPackets=false;reports?.forEach(s=>{if(s.kind!=="audio"&&s.mediaType!=="audio")return;if(s.type==="media-source"&&typeof s.audioLevel==="number")out.level=Math.max(out.level??0,s.audioLevel);if(s.type==="outbound-rtp"&&typeof s.packetsSent==="number"){packets+=s.packetsSent;hasPackets=true}});if(hasPackets){out.packets=packets;if(statsPrevious?.call===currentCall&&statsPrevious.sender===sender&&statsPrevious.packets<=packets)out.flow=packets>statsPrevious.packets?"sending":"idle";statsPrevious={call:currentCall,sender,packets}}}catch{}return out}
+
  const busy=()=>!!call&&!call.endedAt;
  const snapshot=()=>({phase,message,call:call?{...call,duration:call.answeredAt!=null?Math.max(0,Math.floor(((call.endedAt??now())-call.answeredAt)/1000)):0,attemptDuration:Math.max(0,Math.floor(((call.endedAt??now())-call.startedAt)/1000)),ringDuration:call.rangAt!=null?Math.max(0,Math.floor(((call.answeredAt??call.endedAt??now())-call.rangAt)/1000)):null}:null,active:busy()});
  function syncRingback(){
@@ -106,26 +116,27 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   useDefaultOutput();
   if(!busy()||call.state!=="active"||!mediaDevices?.getUserMedia)return;
   if(audioSwitchBusy){audioSwitchAgain=true;return}
-  clearTimeout(audioTimer);audioTimer=setTimeout(()=>{audioTimer=null;void switchDefaultMic()},250)
+  clearTimeout(audioTimer);audioTimer=setTimeout(()=>{audioTimer=null;void switchDefaultMic(microphoneId).catch(()=>{})},250)
  }
- async function switchDefaultMic(){
-  if(audioSwitchBusy||!busy()||call.state!=="active"||!mediaDevices?.getUserMedia)return;
-  const currentCall=call,client=user,pc=client?.session?.sessionDescriptionHandler?.peerConnection;
-  const sender=pc?.getSenders?.().find(s=>s.track?.kind==="audio");if(!sender?.replaceTrack)return;
+ async function switchDefaultMic(deviceId=microphoneId,manual=false){
+  if(audioSwitchBusy||!busy()||call.state!=="active"||!mediaDevices?.getUserMedia){if(manual)throw Error("Microphone is busy or unavailable. Retry when connected.");return}
+  const currentCall=call,client=user,pc=peer();
+  const sender=audioSender(pc);if(!sender?.replaceTrack){if(manual)throw Error("No negotiated audio sender. Hang up and retry.");return}
   audioSwitchBusy=true;let stream=null,next=null,installed=false;
   try{
-   stream=await mediaDevices.getUserMedia({audio:{deviceId:{ideal:"default"},echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+   stream=await mediaDevices.getUserMedia(microphoneConstraints(deviceId));
    next=stream.getAudioTracks()[0];if(!next)throw Error("No microphone");
-   if(call!==currentCall||user!==client||!busy()||call.state!=="active")return;
+   if(call!==currentCall||user!==client||!busy()||call.state!=="active"){if(manual)throw Error("Call ended before microphone changed.");return}
    const previous=sender.track;next.enabled=!currentCall.muted;
    await sender.replaceTrack(next);
-   if(call!==currentCall||user!==client||!busy()||call.state!=="active")return;
+   if(call!==currentCall||user!==client||!busy()||call.state!=="active"){if(manual)throw Error("Call ended before microphone changed.");return}
    next.enabled=!currentCall.muted;installed=true;replacementTracks.add(next);
    const local=client.localMediaStream;
-   if(local&&previous){try{local.removeTrack(previous);local.addTrack(next)}catch{}}
-   if(previous&&previous!==next){replacementTracks.delete(previous);previous.stop()}
-  }catch{
-   if(call===currentCall&&busy()&&call.state==="active")onAudioIssue("Could not switch microphone automatically. Check your system audio settings.");
+   if(local){try{if(previous)local.removeTrack(previous);local.addTrack(next)}catch{}}
+   if(previous&&previous!==next){replacementTracks.delete(previous);previous.stop()}statsPrevious=null;
+  }catch(e){
+   if(manual)throw Error(e.name==="NotAllowedError"?"Allow microphone access in Chrome and Windows.":e.name==="NotFoundError"||e.name==="OverconstrainedError"?"Selected microphone is unavailable. Choose another.":e.message||"Could not replace microphone.");
+   if(call===currentCall&&busy()&&call.state==="active")onAudioIssue("Could not switch microphone automatically. Choose another microphone in Audio settings.");
   }finally{
    for(const t of stream?.getTracks?.()||[]){if(!installed||t!==next)t.stop()}
    audioSwitchBusy=false;
@@ -227,7 +238,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
     onServerDisconnect(){if(!current()||closing)return;if(busy())endCall("Connection lost");if(hasRegistered)recovering();else failure("Connection lost. Check internet and reconnect.")},
     onCallCreated(){if(current()&&busy())emit()},
     onCallReceived(){if(!current())return;call={direction:"Inbound",number:"",contact:"",state:"incoming",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};emit()},
-    onCallAnswered(){if(!current()||!busy())return;call.answeredAt=now();call.state="active";call.muted=false;startAudioRouting();emit();try{audio.play()?.catch(()=>{})}catch{}},
+    onCallAnswered(){if(!current()||!busy())return;call.answeredAt=now();call.state="active";call.muted=false;startAudioRouting();const sender=audioSender(peer());if(sender?.track&&sender.track.readyState!=="ended"){sender.track.enabled=true}else if(sender)scheduleAudioSwitch();emit();try{audio.play()?.catch(()=>{})}catch{}},
     onCallHangup(){if(current())endCall(call?.reason||(call?.localHangup?"Ended from CRM":call?.answeredAt!=null?"Call ended":"Ended before answer (no SIP code reported)"))}
    };
    user=new SimpleUser(SIP_WSS,connectionOptions(credentials,audio,delegate));
@@ -245,7 +256,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   const n=normalizeNumber(number);if(phase!=="registered"||!user)throw Error("Connect Crazytel first.");if(busy())throw Error("A call is already in progress.");
   call={direction:"Outbound",number:n,contact:String(contact||""),state:"dialing",startedAt:now(),answeredAt:null,endedAt:null,muted:false,reason:""};ringbackEligible=false;ringback.cancelEnd?.();void ringback.prime();observeRingbackAudio();emit();
   const outboundCall=call,client=user;
-  try{await client.call("sip:"+n+"@"+SIP_HOST,{}, {requestDelegate:{
+  try{await client.call("sip:"+n+"@"+SIP_HOST,{sessionDescriptionHandlerOptions:{constraints:microphoneConstraints(microphoneId)}}, {requestDelegate:{
    onProgress(response){if(call!==outboundCall||user!==client||!busy()||call.answeredAt||call.state==="ending")return;const status=Number(response?.message?.statusCode);
     if(status===180){call.state="ringing";call.rangAt??=now();ringbackEligible=true}
     else if(status===183&&response?.message?.body){ringbackEligible=false;call.state="dialing"}
@@ -255,7 +266,7 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   }});}
   catch(e){if(call===outboundCall&&user===client)endCall("Unable to start call");throw Error(e.name==="NotAllowedError"?"Allow microphone access and retry.":"Unable to start the call. Check microphone and Crazytel connection.")}
  }
- async function answer(){if(!busy()||call.state!=="incoming")return;ringback.cancelEnd?.();void ringback.prime();call.state="dialing";emit();try{await user.answer()}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
+ async function answer(){if(!busy()||call.state!=="incoming")return;ringback.cancelEnd?.();void ringback.prime();call.state="dialing";emit();try{await user.answer({sessionDescriptionHandlerOptions:{constraints:microphoneConstraints(microphoneId)}})}catch{endCall("Unable to answer");throw Error("Unable to answer. Check microphone permission.")}}
  async function hangup(){if(!busy())return;void ringback.prime();const ending=call,incoming=call.state==="incoming";call.localHangup=true;call.reason=incoming?"Declined from CRM":"Ended from CRM";call.state="ending";emit();try{if(incoming)await user.decline();else await user.hangup();if(call===ending)endCall(call.reason||"Ended from CRM")}catch{if(call===ending)endCall("Call ended locally");throw Error("Call could not be ended normally. Disconnect and reconnect if needed.")}}
  function toggleMute(){if(!busy()||call.state!=="active"||!user)return;call.muted=!call.muted;if(call.muted)user.mute();else user.unmute();emit()}
  // Use negotiated RTP telephone-event tones for IVR, not the dial input.
@@ -272,6 +283,6 @@ export function createBrowserPhone({SimpleUser,audio,onChange=()=>{},now=()=>Dat
   dtmfTail=send.catch(()=>{}).then(()=>new Promise(resolve=>setTimeout(resolve,200)));
   return send;
  }
- function clearCall(){if(!busy()){call=null;emit()}}
- return {snapshot,connect,disconnect,networkChanged,dial,answer,hangup,toggleMute,sendDTMF,clearCall};
+ function clearCall(){if(!busy()){call=null;statsPrevious=null;emit()}}
+ return {snapshot,connect,disconnect,networkChanged,dial,answer,hangup,toggleMute,sendDTMF,clearCall,microphones,selectedMicrophone,selectMicrophone,testMicrophone,inspectAudio,repairMicrophone:()=>selectMicrophone(microphoneId)};
 }
