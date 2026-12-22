@@ -1972,3 +1972,14 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .owner-table-skeleton i{display:block;height:12px;border-radius:5px;background:linear-gradient(100deg,#e9e6df 20%,#f7f5f0 49%,#e9e6df 80%);background-size:230% 100%;animation:prevailChatSkeleton 1.45s ease-in-out infinite}
 .owner-table-skeleton>div:nth-child(even) i{animation-delay:.12s}
 @media(prefers-reduced-motion:reduce){.owner-table-skeleton i{animation:none}}
+
+/* Keep activity history in a scrollable workspace with an always-visible header. */
+.view-team .audit-table-scroll,.view-settings .audit-table-scroll{max-height:max(220px,calc(100dvh - 275px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#aeb8bf #f0f2f3;scrollbar-gutter:stable}
+.audit-table-scroll:focus-visible{outline:2px solid #b69a61;outline-offset:-2px}
+.audit-table-scroll table{min-width:580px;width:100%;border-collapse:separate;border-spacing:0}
+.audit-table-scroll thead th{position:sticky;top:0;z-index:2;background:#f5f6f7;box-shadow:0 1px 0 #e3e7e9}
+.audit-table-scroll td:last-child{overflow-wrap:anywhere}
+.audit-table-scroll::-webkit-scrollbar{width:8px;height:8px}
+.audit-table-scroll::-webkit-scrollbar-thumb{background:#b2bac1;border-radius:8px;border:2px solid #f0f2f3}
+.audit-table-scroll::-webkit-scrollbar-track{background:#f0f2f3}
+@media(max-width:760px){.view-team .audit-table-scroll,.view-settings .audit-table-scroll{max-height:max(220px,calc(100dvh - 310px))}}
