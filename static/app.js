@@ -1052,21 +1052,89 @@ function leadPage(board=page==="pipeline"){
  (board?'<div class="pipeline-summary">'+stages.map(([label,key,count])=>'<div><strong>'+count+'</strong><small>'+esc(label)+'</small></div>').join("")+'</div>':quickTabs("leads",[["All leads","All",rows.length],...stages]))+
  '<div class="card" style="margin-bottom:14px">'+toolbar("leads")+'</div><div id="results">'+(board?pipeline():'<div class="card table-card">'+table("leads")+'</div>')+'</div>'
 }
+
+const calendarTypes={
+ consultation:{label:"Consultation",icon:"calendar"},
+ lead:{label:"Lead follow-up",icon:"users"},
+ client:{label:"Client follow-up",icon:"message"},
+ callback:{label:"Callback",icon:"phone"},
+ task:{label:"Other task",icon:"tasks"},
+ completed:{label:"Completed",icon:"check"}
+};
+let calendarTypeFilter="all",calendarShowCompleted=false;
+function calendarTaskType(item){
+ if(item.completed)return "completed";
+ if(item.kind==="appointments")return "consultation";
+ const title=String(item.label||"").toLowerCase();
+ if(/client\s+follow[ -]?up/.test(title))return "client";
+ if(item.kind==="calls"||/callback|call back|return call/.test(title))return "callback";
+ if(item.kind==="leads"||/lead|enquir|inquir/.test(title))return "lead";
+ if(/follow[ -]?up/.test(title))return "client";
+ return "task";
+}
+// Reuse the Tasks workspace queue, including its linked lead/callback deduplication.
+function calendarItems(){
+ const rows=followupEntries("all").filter(r=>r.date).map(r=>({...r,assigneeName:taskDisplayPerson(r.assignee?.assigned,r.assignee?.assigned_uid)||"Unassigned"}));
+ if(calendarShowCompleted)for(const r of d("tasks").filter(t=>doneTask(t)&&t.date)){
+  rows.push({kind:"tasks",id:r.id,date:r.date,name:r.contact||"",label:r.title||"Task",status:r.status,completed:true,assigneeName:taskDisplayPerson(r.assigned,r.assigned_uid)||"Unassigned"});
+ }
+ for(const r of d("appointments").filter(a=>a.date)){
+  rows.push({kind:"appointments",id:r.id,date:r.date,time:r.time||"",duration:Number(r.duration)||30,name:r.contact||"",label:r.service||"Consultation",status:r.status,assigneeName:taskDisplayPerson(r.assigned,r.assigned_uid)||""});
+ }
+ return rows.map(r=>({...r,type:calendarTaskType(r)})).filter(r=>calendarTypeFilter==="all"||r.type===calendarTypeFilter).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"")||a.label.localeCompare(b.label)||String(a.name||"").localeCompare(String(b.name||"")));
+}
+function calendarEvent(r,cls=""){
+ const type=calendarTypes[r.type],title=r.name&&r.name!==r.label?r.name:r.label;
+ const subtitle=[r.name&&r.name!==r.label?r.label:"",r.assigneeName].filter(Boolean).join(" · ");
+ const description=[r.time?fmtTime(r.time):"",title,subtitle,r.status].filter(Boolean).join(" · ");
+ return '<button type="button" class="crm-calendar-event calendar-type-'+r.type+' '+cls+(r.status==="Cancelled"?" cancelled":"")+'" data-action="cal-open" data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'" title="'+esc(description)+'" aria-label="'+esc("Open "+description)+'"><span class="cal-card-heading">'+ic(type.icon)+'<strong>'+esc((r.time?fmtTime(r.time)+" · ":"")+title)+'</strong></span>'+(r.name&&r.name!==r.label?'<small class="calendar-task-label">'+esc(r.label)+'</small>':"")+(r.assigneeName?'<small class="calendar-assignee">'+ic("users")+esc(r.assigneeName)+'</small>':"")+'</button>';
+}
+function calendarDayEvents(rows,iso){return rows.filter(r=>r.date===iso)}
+function calendarLegend(){
+ return '<div class="calendar-controls"><div class="calendar-legend" role="group" aria-label="Filter calendar by event type">'+[["all","All events"],...Object.entries(calendarTypes).filter(([k])=>k!=="completed"||calendarShowCompleted).map(([k,v])=>[k,v.label])].map(([k,label])=>'<button type="button" class="calendar-filter '+(calendarTypeFilter===k?"active":"")+(k==="all"?"":" calendar-type-"+k)+'" data-action="cal-filter" data-value="'+k+'" aria-pressed="'+(calendarTypeFilter===k)+'">'+(k==="all"?"":'<i></i>')+esc(label)+'</button>').join("")+'</div><button type="button" class="calendar-completed-toggle" data-action="cal-completed" aria-pressed="'+calendarShowCompleted+'">'+ic(calendarShowCompleted?"check":"tasks")+(calendarShowCompleted?"Hide completed":"Show completed")+'</button></div>';
+}
+function calendarHeader(label,period){
+ return '<div class="card-header"><div class="btn-group"><button class="icon-btn" data-action="cal-prev" title="Previous '+period+'">'+ic("left")+'</button><h2>'+esc(label)+'</h2><button class="icon-btn" data-action="cal-next" title="Next '+period+'">'+ic("chevron")+'</button>'+button("Today","cal-today","","small")+'</div><span class="muted calendar-zone">Australia/Sydney</span></div>';
+}
 function calendar(){
- let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,start=new Date(y,m,1-offset),grid="";
- for(let i=0;i<42;i++){let date=new Date(start);date.setDate(start.getDate()+i);let iso=date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");let events=d("appointments").filter(a=>a.date===iso).sort((a,b)=>a.time.localeCompare(b.time));grid+='<div class="day '+(date.getMonth()!==m?"other ":"")+(iso===today()?"today":"")+'" data-action="new" data-kind="appointments" data-date="'+iso+'" tabindex="0" role="button" aria-label="Add consultation on '+iso+'"><span class="day-number">'+date.getDate()+'</span>'+events.map(a=>'<button class="cal-event '+(a.status==="Cancelled"?"cancelled":"")+'" data-action="detail" data-kind="appointments" data-id="'+esc(a.id)+'" title="'+esc(a.contact+" · "+fmtTime(a.time))+'">'+esc(a.time+" "+a.contact)+'</button>').join("")+'</div>'}
- return '<div class="card"><div class="card-header"><div class="btn-group"><button class="icon-btn" data-action="cal-prev" title="Previous month">'+ic("left")+'</button><h2>'+month.toLocaleDateString("en-AU",{month:"long",year:"numeric"})+'</h2><button class="icon-btn" data-action="cal-next" title="Next month">'+ic("chevron")+'</button>'+button("Today","cal-today","","small")+'</div><span class="muted" style="font-size:11px">Australia/Sydney</span></div><div class="card-body"><div class="date-grid">'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>'<div class="day-head">'+x+'</div>').join("")+grid+'</div></div></div>'
+ const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,start=new Date(y,m,1-offset),rows=calendarItems();let grid="";
+ for(let i=0;i<42;i++){const date=dateShift(start,i),iso=isoDate(date),events=calendarDayEvents(rows,iso);grid+='<div class="day '+(date.getMonth()!==m?"other ":"")+(iso===today()?"today":"")+'"><div class="calendar-day-heading"><button type="button" class="day-number" data-action="cal-day" data-date="'+iso+'" title="View day '+iso+'">'+date.getDate()+'</button><button type="button" class="calendar-add-day" data-action="new" data-kind="appointments" data-date="'+iso+'" aria-label="Add consultation on '+iso+'">'+ic("plus")+'</button></div><div class="calendar-month-events">'+events.slice(0,3).map(r=>calendarEvent(r)).join("")+(events.length>3?'<button type="button" class="calendar-more" data-action="cal-day" data-date="'+iso+'">+'+(events.length-3)+' more</button>':"")+'</div></div>'}
+ return '<div class="card calendar-workspace">'+calendarHeader(month.toLocaleDateString("en-AU",{month:"long",year:"numeric"}),"month")+'<div class="calendar-overflow calendar-month-overflow"><div class="date-grid">'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>'<div class="day-head">'+x+'</div>').join("")+grid+'</div></div></div>';
 }
 function isoDate(date){return date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0")}
 function dateShift(date,days){let x=new Date(date);x.setDate(x.getDate()+days);return x}
-function calendarWeek(single=false){
- let start=single?new Date(month):dateShift(month,-((month.getDay()+6)%7));
- const days=Array.from({length:single?1:7},(_,i)=>dateShift(start,i)),end=days[days.length-1],hours=Array.from({length:20},(_,i)=>8+i/2);
- const label=single?start.toLocaleDateString("en-AU",{weekday:"long",day:"numeric",month:"long",year:"numeric"}):start.toLocaleDateString("en-AU",{day:"numeric",month:"short"})+" – "+end.toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"});
- const timeLabel=h=>String(Math.floor(h)).padStart(2,"0")+":"+(h%1?"30":"00"),mins=v=>{let a=String(v||"").split(":").map(Number);return a[0]*60+(a[1]||0)};
- return '<div class="card calendar-workspace"><div class="card-header"><div class="btn-group"><button class="icon-btn" data-action="cal-prev" title="Previous period">'+ic("left")+'</button><h2>'+esc(label)+'</h2><button class="icon-btn" data-action="cal-next" title="Next period">'+ic("chevron")+'</button>'+button("Today","cal-today","","small")+'</div><span class="muted">Australia/Sydney</span></div><div class="calendar-overflow"><div class="week-calendar" style="--days:'+days.length+'"><div class="week-time-head">Time</div>'+days.map(date=>'<div class="week-date '+(isoDate(date)===today()?"current":"")+'"><span>'+esc(date.toLocaleDateString("en-AU",{weekday:"short"}))+'</span><strong>'+date.getDate()+'</strong></div>').join("")+'<div class="week-all-day">All-day</div>'+days.map(date=>'<div class="week-tasks">'+d("tasks").filter(t=>t.date===isoDate(date)).map(t=>'<button data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'" class="week-task">'+esc(t.title)+'</button>').join("")+'</div>').join("")+'<div class="week-hours">'+hours.map(h=>'<div>'+timeLabel(h)+'</div>').join("")+'</div>'+days.map(date=>{const iso=isoDate(date),events=d("appointments").filter(a=>a.date===iso&&mins(a.time)<1080&&mins(a.time)+Number(a.duration)>480).sort((a,b)=>a.time.localeCompare(b.time));return '<div class="week-day '+(iso===today()?"current":"")+'">'+hours.map(h=>'<button class="week-slot" data-action="new" data-kind="appointments" data-date="'+iso+'" data-time="'+timeLabel(h)+'" aria-label="New consultation '+iso+' '+timeLabel(h)+'"></button>').join("")+events.map(a=>{let offset=Math.max(0,mins(a.time)-480),duration=Math.min(600-offset,Number(a.duration)||30);if(mins(a.time)<480)duration+=mins(a.time)-480;return '<button class="week-event '+(a.status==="Cancelled"?"cancelled":"")+'" style="top:'+offset/600*100+'%;height:'+Math.max(3,duration/600*100)+'%" data-action="detail" data-kind="appointments" data-id="'+esc(a.id)+'"><strong>'+esc(a.time+" "+a.contact)+'</strong><small>'+esc(a.service)+'</small></button>'}).join("")+'</div>'}).join("")+'</div></div></div>'
+function calendarTimedLanes(events,mins){
+ const sorted=[...events].sort((a,b)=>mins(a.time)-mins(b.time)||b.duration-a.duration),out=[];let group=[],end=-1,lanes=[];
+ const finish=()=>{for(const e of group)out.push({...e,lanes:lanes.length});group=[];lanes=[];end=-1};
+ for(const r of sorted){const start=mins(r.time),stop=start+r.duration;if(group.length&&start>=end)finish();let lane=lanes.findIndex(t=>t<=start);if(lane<0)lane=lanes.length;lanes[lane]=stop;end=Math.max(end,stop);group.push({r,lane})}if(group.length)finish();return out;
 }
-function appointmentsPage(){return pageHeader("Calendar","Consultations, scheduled appointments and all-day tasks.",button("New consultation","new","plus","primary",'data-kind="appointments"'))+'<div class="subtabs quick-tabs">'+[["calendar","Month"],["week","Week"],["day","Day"],["list","Agenda"]].map(([v,label])=>'<button class="'+(calendarView===v?"active":"")+'" data-action="cal-view" data-view="'+v+'">'+label+'</button>').join("")+'</div>'+(calendarView==="calendar"?calendar():calendarView==="week"||calendarView==="day"?calendarWeek(calendarView==="day"):'<div class="card table-card">'+toolbar("appointments")+'<div id="results">'+table("appointments")+'</div></div>')}
+function calendarWeek(single=false){
+ const start=single?new Date(month):dateShift(month,-((month.getDay()+6)%7)),days=Array.from({length:single?1:7},(_,i)=>dateShift(start,i)),end=days[days.length-1];
+ const label=single?start.toLocaleDateString("en-AU",{weekday:"long",day:"numeric",month:"long",year:"numeric"}):start.toLocaleDateString("en-AU",{day:"numeric",month:"short"})+" – "+end.toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"});
+ const rows=calendarItems(),timeLabel=h=>String(Math.floor(h)).padStart(2,"0")+":"+(h%1?"30":"00"),mins=v=>{const a=String(v||"").split(":").map(Number);return v&&a.length>=2?a[0]*60+(a[1]||0):NaN};
+ const timed=rows.filter(r=>r.kind==="appointments"&&r.date>=isoDate(start)&&r.date<=isoDate(end)&&Number.isFinite(mins(r.time)));
+ const startMin=Math.max(0,Math.min(480,...timed.map(r=>Math.floor(mins(r.time)/30)*30))),endMin=Math.min(1440,Math.max(1080,...timed.map(r=>Math.ceil((mins(r.time)+r.duration)/30)*30))),span=endMin-startMin;
+ const hours=Array.from({length:span/30},(_,i)=>(startMin+i*30)/60);
+ return '<div class="card calendar-workspace">'+calendarHeader(label,"period")+'<div class="calendar-overflow"><div class="week-calendar" style="--days:'+days.length+';--slots:'+hours.length+'"><div class="week-time-head">Time</div>'+days.map(date=>'<button type="button" class="week-date '+(isoDate(date)===today()?"current":"")+'" data-action="cal-day" data-date="'+isoDate(date)+'"><span>'+esc(date.toLocaleDateString("en-AU",{weekday:"short"}))+'</span><strong>'+date.getDate()+'</strong></button>').join("")+'<div class="week-all-day">All-day</div>'+days.map(date=>{const events=calendarDayEvents(rows,isoDate(date)).filter(r=>r.kind!=="appointments"||!Number.isFinite(mins(r.time)));return '<div class="week-tasks">'+(events.length?'<div class="calendar-all-day-list">'+events.map(r=>calendarEvent(r)).join("")+'</div>'+(events.length>3&&!single?'<button type="button" class="calendar-more" data-action="cal-day" data-date="'+isoDate(date)+'">View all '+events.length+' items</button>':""):"")+'</div>'}).join("")+'<div class="week-hours">'+hours.map(h=>'<div>'+timeLabel(h)+'</div>').join("")+'</div>'+days.map(date=>{const iso=isoDate(date),events=timed.filter(r=>r.date===iso);return '<div class="week-day '+(iso===today()?"current":"")+'">'+hours.map(h=>'<button class="week-slot" data-action="new" data-kind="appointments" data-date="'+iso+'" data-time="'+timeLabel(h)+'" aria-label="New consultation '+iso+' '+timeLabel(h)+'"></button>').join("")+calendarTimedLanes(events,mins).map(({r,lane,lanes})=>{const offset=mins(r.time)-startMin,duration=Math.min(span-offset,r.duration);return '<div class="calendar-timed-event" style="top:'+offset/span*100+'%;height:'+Math.max(0,duration/span*100)+'%;left:calc('+lane/lanes*100+'% + 2px);width:calc('+100/lanes+'% - 4px);right:auto">'+calendarEvent(r,"calendar-timed-card")+'</div>'}).join("")+'</div>'}).join("")+'</div></div></div>';
+}
+function calendarAgenda(){
+ const prefix=isoDate(month).slice(0,7),rows=calendarItems().filter(r=>r.date.startsWith(prefix)),groups=groupedByContact(rows,r=>r.date);
+ return '<div class="card calendar-workspace">'+calendarHeader(month.toLocaleDateString("en-AU",{month:"long",year:"numeric"}),"month")+'<div class="calendar-agenda">'+(rows.length?[...groups].map(([date,events])=>'<section class="calendar-agenda-day"><h3>'+esc(new Date(date+"T12:00:00").toLocaleDateString("en-AU",{weekday:"long",day:"numeric",month:"short"}))+'</h3><div>'+events.map(r=>calendarEvent(r)).join("")+'</div></section>').join(""):empty("No scheduled events","Choose another month or event type."))+'</div></div>';
+}
+function openCalendarItem(kind,id){
+ const r=record(kind,id);if(!r)return;
+ if(kind==="appointments"){detail(kind,id);return}
+ const name=kind==="leads"||kind==="contacts"?r.name:r.contact;
+ // Conversations are name-keyed; never route an ambiguous contact to the wrong client.
+ const ambiguous=name&&directoryRows().filter(p=>p.name===name).length>1;
+ if(name&&!ambiguous&&canNavigate("conversations")){
+  if(kind==="tasks"){openTaskConversation(id);return}
+  navigate("conversations",{name});return;
+ }
+ if(kind==="tasks"&&canNavigate("my-work"))navigate("my-work");
+ detail(kind,id);
+}
+function appointmentsPage(){return pageHeader("Calendar","Consultations, follow-ups and scheduled tasks.",button("Refresh","refresh-work","refresh")+button("New consultation","new","plus","primary",'data-kind="appointments"'))+'<div class="subtabs quick-tabs">'+[["calendar","Month"],["week","Week"],["day","Day"],["list","Agenda"]].map(([v,label])=>'<button class="'+(calendarView===v?"active":"")+'" data-action="cal-view" data-view="'+v+'">'+label+'</button>').join("")+'</div>'+calendarLegend()+(calendarView==="calendar"?calendar():calendarView==="week"||calendarView==="day"?calendarWeek(calendarView==="day"):calendarAgenda())}
 function genericPage(kind){
  const def=definitions[kind];let extras="";
  if(kind==="calls")extras=button("Open dialer","dialer","phone","dark");
@@ -2841,7 +2909,7 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(workspaceCooldownUntil()>Date.now()||teamChatLoading||state?.managementOnly||state?.recordReadRestricted||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
+ if(workspaceCooldownUntil()>Date.now()||teamChatLoading||state?.managementOnly||state?.recordReadRestricted||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","appointments","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
  const uid=state.user.id,epoch=notificationEpoch,initialState=state;notificationFetching=true;notificationLastPoll=Date.now();
  try{
   const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;
@@ -2857,7 +2925,7 @@ async function pollNotifications(force=false){
    for(const r of changed){const list=state[r.kind],i=list.findIndex(x=>x.id===r.id);if(i<0)list.push(r);else list[i]=r}for(const kind of new Set(changed.map(r=>r.kind)))state[kind].sort((x,y)=>String(y.created||"").localeCompare(String(x.created||"")))
   }
   syncNotificationState();
-  if(["contacts","leads","pipeline","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview","dashboard"].includes(page))renderView();
+  if(["contacts","leads","pipeline","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview","dashboard","appointments"].includes(page))renderView();
   if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.kind==="tasks"))refreshConversationTasks();if(changed.some(r=>r.name===selectedThread||r.contact===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&!inlineProfileDrafts.size){const sc=$("#thread-scroll"),top=sc?.scrollTop,near=!sc||sc.scrollHeight-sc.clientHeight-top<100;paintSavedConversation(selectedThread);if(!near&&sc)sc.scrollTop=top;refreshInlineProfile()}}
  }
  catch(e){if(epoch===notificationEpoch){notificationError=true;if(e.code==="PERMISSION_DENIED"&&state?.user?.id===uid&&state.user.role!=="Owner"){try{const next=await api("state");if(state?.user?.id===uid&&next.recordReadRestricted){state=next;closeOverlay();syncNotificationState();render()}}catch{}}}}
@@ -3534,6 +3602,10 @@ document.addEventListener("click",async e=>{
  case "pager":pages[kind]=(pages[kind]||0)+Number(el.dataset.step);renderResults(kind);break;
  case "lead-view":leadView=el.dataset.view;renderView();break;
  case "cal-view":calendarView=el.dataset.view;renderView();break;
+ case "cal-filter":if(el.dataset.value==="all"||Object.hasOwn(calendarTypes,el.dataset.value)){calendarTypeFilter=el.dataset.value;renderView()}break;
+ case "cal-completed":calendarShowCompleted=!calendarShowCompleted;if(!calendarShowCompleted&&calendarTypeFilter==="completed")calendarTypeFilter="all";renderView();break;
+ case "cal-day":month=new Date(el.dataset.date+"T12:00:00");calendarView="day";renderView();break;
+ case "cal-open":openCalendarItem(kind,id);break;
  case "cal-prev":month=calendarView==="week"?dateShift(month,-7):calendarView==="day"?dateShift(month,-1):new Date(month.getFullYear(),month.getMonth()-1,1);renderView();break;
  case "cal-next":month=calendarView==="week"?dateShift(month,7):calendarView==="day"?dateShift(month,1):new Date(month.getFullYear(),month.getMonth()+1,1);renderView();break;
  case "cal-today":month=new Date(today()+"T12:00:00");renderView();break;
@@ -3613,8 +3685,8 @@ document.addEventListener("dragend",()=>{$$(".stage").forEach(s=>s.classList.rem
 document.addEventListener("drop",async e=>{let stage=e.target.closest(".stage");if(!stage||!dragId)return;e.preventDefault();let id=dragId;dragId=null;$$(".stage").forEach(s=>s.classList.remove("dragover"));let r=record("leads",id);if(!r||r.status===stage.dataset.stage)return;try{await api("records/leads/"+id,"PUT",{...r,status:stage.dataset.stage});await refresh();render();toast("Lead moved to "+stage.dataset.stage)}catch(e){toast(e.message,true)}});
 (async function init(){try{await loadWorkspace();startWorkspace()}catch(e){try{let cfg=await api("public-config");renderLogin(cfg.demo,cfg.ready===false?cfg.setup:"",cfg.hasSession,e.status===401&&!cfg.hasSession?null:e)}catch(e){app.innerHTML='<div class="boot"><img class="boot-logo" src="'+esc(ASSET_ROOT+"assets/prevail-logo.webp")+'" alt="Prevail Family Law"><div>Unable to connect to the CRM server.</div><div>Check your Firebase configuration, network connection and published Firestore rules.</div></div>'}}})();
 
-window.addEventListener("focus",()=>{if(["dashboard","my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["dashboard","my-work","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
+window.addEventListener("focus",()=>{if(["dashboard","my-work","appointments","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&["dashboard","my-work","appointments","solicitor-overview","solicitor-desk","solicitor-leads","solicitor-tasks"].includes(page))refreshWork()});
 
 window.addEventListener("online",()=>{phoneController?.networkChanged();if(state&&!phoneAutoPaused()&&phoneAutoStatus==="unavailable")void restorePhoneConnection()});
 window.addEventListener("offline",()=>phoneController?.networkChanged());
@@ -3629,7 +3701,7 @@ window.addEventListener("scroll",positionFloatingDialer,{passive:true});
 window.setInterval?.(refreshDirectoryActivityLabels,30000);
 window.setInterval?.(()=>void maybeSendDailyReport(),60000);
 window.addEventListener("focus",()=>void maybeSendDailyReport());
-window.setInterval?.(()=>{if(state&&["dashboard","my-work","solicitor-overview","solicitor-leads","solicitor-tasks"].includes(page)&&document.visibilityState==="visible"&&!notificationOpen)void refreshWork()},300000);
+window.setInterval?.(()=>{if(state&&["dashboard","my-work","appointments","solicitor-overview","solicitor-leads","solicitor-tasks"].includes(page)&&document.visibilityState==="visible"&&!notificationOpen)void refreshWork()},300000);
 window.setInterval?.(()=>void pollNotifications(),45000);
 window.setInterval?.(()=>{if(document.visibilityState==="visible"&&page==="automation-chat")void refreshTeamMessages()},5000);
 window.addEventListener("focus",()=>void pollNotifications());

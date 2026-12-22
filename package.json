@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node tests/test_firebase_model.mjs && node tests/test_rest_api.mjs && node tests/test_solicitor_updates.mjs && node tests/test_workflow_features.mjs && node tests/test_relay.mjs && node tests/test_ai_lead_import.mjs && node tests/test_views.cjs && node tests/test_browser_phone.mjs && node tests/test_phone_restore.mjs && node tests/test_dial_contact_search.mjs && node tests/test_phone_device.mjs",
+    "test": "node tests/test_calendar.cjs && node tests/test_firebase_model.mjs && node tests/test_rest_api.mjs && node tests/test_solicitor_updates.mjs && node tests/test_workflow_features.mjs && node tests/test_relay.mjs && node tests/test_ai_lead_import.mjs && node tests/test_views.cjs && node tests/test_browser_phone.mjs && node tests/test_phone_restore.mjs && node tests/test_dial_contact_search.mjs && node tests/test_phone_device.mjs",
     "bundle:phone": "esbuild scripts/sip-entry.mjs --bundle --minify --format=esm --target=es2022 --legal-comments=inline --outfile=static/vendor/sip-0.21.2.js"
   },
   "engines": {
