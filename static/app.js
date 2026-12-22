@@ -164,11 +164,11 @@ function workspaceCooldownUntil(){let until=0;try{until=Number(sessionStorage.ge
 function workspaceWaitMessage(){return "Connection paused. Reconnecting automatically in "+Math.max(1,Math.ceil((workspaceCooldownUntil()-Date.now())/1000))+" seconds."}
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.84");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.86");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
-async function refresh(){state=await api("state");syncNotificationState();}
+async function refresh(){state=await api("state");lastWorkRefresh=Date.now();syncNotificationState();}
 let ownerLoading=false,ownerDataError="";
 async function fetchOwnerData(){
  if(ownerLoading||state?.user?.role!=="Owner")return;
@@ -2514,7 +2514,7 @@ function bindDesk(){
  loadDirectory()
 }
 async function refreshWork(manual=false){
- if(!state||workRefreshing||busy||overlay.innerHTML||(!manual&&workspaceCooldownUntil()>Date.now())||(!manual&&($("#desk-form")?.dataset.dirty==="true"||Date.now()-lastWorkRefresh<30000)))return;
+ if(!state||workRefreshing||busy||overlay.innerHTML||(!manual&&workspaceCooldownUntil()>Date.now())||(!manual&&($("#desk-form")?.dataset.dirty==="true"||Date.now()-lastWorkRefresh<300000)))return;
  if(manual&&!discardDesk())return;workRefreshing=true;lastWorkRefresh=Date.now();
  const requestedPage=page,uid=state.user.id,form=$("#desk-form");
  if(manual&&form)form.dataset.dirty="false";
@@ -2713,7 +2713,7 @@ function loginAlert(error){
  const tick=()=>{
   if(!el.isConnected)return;
   const remaining=Math.ceil((Math.max(until,authenticated?workspaceCooldownUntil():0)-Date.now())/1000);
-  if(remaining>0){for(const b of controls)b.disabled=true;el.textContent=authenticated?"Workspace connection paused. Reconnecting automatically in "+remaining+" seconds.":"Too many requests. Try again in "+remaining+" seconds.";if(authenticated&&retry)retry.textContent="Reconnecting in "+remaining+"s";loginCooldownTimer=setTimeout(tick,1000);return}
+  if(remaining>0){for(const b of controls)b.disabled=true;el.textContent=authenticated?"Firebase is temporarily limiting database requests. Retrying automatically in "+remaining+" seconds.":"Too many requests. Try again in "+remaining+" seconds.";if(authenticated&&retry)retry.textContent="Reconnecting in "+remaining+"s";loginCooldownTimer=setTimeout(tick,1000);return}
   if(loginBusy||authenticated&&document.hidden){loginCooldownTimer=setTimeout(tick,1000);return}
   for(const b of controls)b.disabled=false;
   if(authenticated&&retry){retry.textContent="Reload authenticated workspace";retry.click()}else el.textContent="You can try signing in again.";
@@ -2725,7 +2725,7 @@ function renderLogin(demoFlag=false,setup="",hasSession=false,error=null){
  resetTeamChat();
  resetNotifications();
  inboxScrollPosition=0;legacyTimelineRequestedFor="";
- closeContactWorkflowMenu();closeThreadAssignmentMenu();closeAnnotationCommands();closeOverlay();resetDialer();app.innerHTML='<div class="login '+(solicitorPortal?"solicitor-login":"")+'"><div class="login-hero">'+BRAND+'<div><h1>'+(solicitorPortal?'Owner<br><em>portal.</em>':'Client care,<br><em>with clarity.</em>')+'</h1><p>'+(solicitorPortal?'Submit enquiries, delegate follow-ups and monitor progress in your dedicated owner workspace.':'One workspace to manage enquiries, consultations, client relationships and your firm’s daily work.')+'</p></div><footer>Prevail Family Law · '+(solicitorPortal?"Owner portal":"Client management workspace")+'</footer></div><div class="login-main"><div class="login-card"><div class="eyebrow">'+(solicitorPortal?"Owner portal":"Client management workspace")+'</div><h2>Welcome back.</h2><p>'+(solicitorPortal?"Sign in with your authorised account.":"Sign in to your Prevail Family Law workspace.")+'</p><div class="alert" id="login-error" role="alert"></div>'+'<form id="login-form" '+(hasSession?'hidden style="display:none"':'')+'><div class="field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" autocomplete="username" required placeholder="name@yourfirm.com.au"></div><div class="field"><label for="login-password">Password</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" data-action="show-password" title="Show or hide password">'+ic("eye")+'</button></div></div><button class="btn primary" type="submit">Sign in '+ic("chevron")+'</button></form><div id="retry-workspace" style="margin-top:10px;'+(hasSession?"":"display:none")+'"><button class="btn" data-action="retry-workspace">Reload authenticated workspace</button><button class="link-btn" type="button" data-action="switch-login-account">Use a different account</button></div>'+(demoFlag?'<div class="demo-info"><strong>Demo credentials</strong><br>owner@prevail.demo<br>PrevailDemo!2026<br><button class="link-btn" data-action="fill-demo">Fill demo login</button></div>':"")+'</div></div></div>';
+ closeContactWorkflowMenu();closeThreadAssignmentMenu();closeAnnotationCommands();closeOverlay();resetDialer();app.innerHTML='<div class="login '+(solicitorPortal?"solicitor-login":"")+'"><div class="login-hero">'+BRAND+'<div><h1>'+(solicitorPortal?'Owner<br><em>portal.</em>':'Client care,<br><em>with clarity.</em>')+'</h1><p>'+(solicitorPortal?'Submit enquiries, delegate follow-ups and monitor progress in your dedicated owner workspace.':'One workspace to manage enquiries, consultations, client relationships and your firm’s daily work.')+'</p></div><footer>Prevail Family Law · '+(solicitorPortal?"Owner portal":"Client management workspace")+'</footer></div><div class="login-main"><div class="login-card"><div class="eyebrow">'+(solicitorPortal?"Owner portal":"Client management workspace")+'</div><h2>'+(hasSession?"Reconnecting workspace.":"Welcome back.")+'</h2><p>'+(hasSession?"Your saved sign-in session will be checked again when the database is available.":solicitorPortal?"Sign in with your authorised account.":"Sign in to your Prevail Family Law workspace.")+'</p><div class="alert" id="login-error" role="alert"></div>'+'<form id="login-form" '+(hasSession?'hidden style="display:none"':'')+'><div class="field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" autocomplete="username" required placeholder="name@yourfirm.com.au"></div><div class="field"><label for="login-password">Password</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" data-action="show-password" title="Show or hide password">'+ic("eye")+'</button></div></div><button class="btn primary" type="submit">Sign in '+ic("chevron")+'</button></form><div id="retry-workspace" style="margin-top:10px;'+(hasSession?"":"display:none")+'"><button class="btn" data-action="retry-workspace">Reload authenticated workspace</button><button class="link-btn" type="button" data-action="switch-login-account">Use a different account</button></div>'+(demoFlag?'<div class="demo-info"><strong>Demo credentials</strong><br>owner@prevail.demo<br>PrevailDemo!2026<br><button class="link-btn" data-action="fill-demo">Fill demo login</button></div>':"")+'</div></div></div>';
  const form=$("#login-form"),b=$("button[type=submit]",form);
  if(setup||error)loginAlert(error||setup);
  form.addEventListener("submit",async e=>{e.preventDefault();if(loginBusy||b.disabled||hasSession)return;loginBusy=true;loginAlert("");b.disabled=true;b.textContent="Verifying Firebase account…";let authenticated=false;
@@ -2797,15 +2797,24 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(workspaceCooldownUntil()>Date.now()||teamChatLoading||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<25000))return;
- const uid=state.user.id,epoch=notificationEpoch;notificationFetching=true;notificationLastPoll=Date.now();
- try{const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;for(const r of result.records||[]){if(r.kind==="contacts")notificationContacts.set(String(r.id),r);else if(r.kind==="leads")notificationLeads.set(String(r.id),r);else if(r.kind==="conversations"&&isIncomingNotification(r))notificationConversations.set(String(r.id),r)}notificationError=false;
- const changed=[...notificationContacts.values(),...notificationLeads.values(),...(result.records||[]).filter(r=>r.kind==="tasks")].filter(r=>{const prior=record(r.kind,r.id);return !prior||r.updated&&r.updated!==prior.updated});
- if(changed.length&&!busy&&!overlay.innerHTML&&!directoryColumnDrag&&!teamAIWorking){
-  const next=await api("state");if(state?.user.id!==uid||epoch!==notificationEpoch||busy||overlay.innerHTML)return;state=next;syncNotificationState();
-  if(page==="contacts"||page==="leads"||page==="pipeline"||page==="tasks"||page==="my-work"||page==="solicitor-tasks"||page==="solicitor-leads"||page==="solicitor-overview")renderView();
-  if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.kind==="tasks"))refreshConversationTasks();if(changed.some(r=>r.name===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&inlineProfileDrafts.size===0){paintSavedConversation(selectedThread);refreshInlineProfile()}}
- }
+ if(workspaceCooldownUntil()>Date.now()||teamChatLoading||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<45000))return;
+ const uid=state.user.id,epoch=notificationEpoch,initialState=state;notificationFetching=true;notificationLastPoll=Date.now();
+ try{
+  const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;
+  notificationError=false;
+  const changes=Array.isArray(result.changes)?result.changes:[];
+  if(state!==initialState||busy||overlay.innerHTML||directoryColumnDrag||teamAIWorking||$("#desk-form")?.dataset.dirty==="true"||inlineProfileDrafts.size)return;
+  const changed=changes.filter(r=>{if(!r?.id||!r.updated||!Array.isArray(state[r.kind]))return false;const prior=record(r.kind,r.id);return !prior||r.updated!==prior.updated&&Date.parse(r.updated)>=Date.parse(prior.updated||"1970-01-01")});
+  if(!changed.length)return;
+  // If an entire update window is new, re-read once to catch larger bulk imports.
+  if(result.windowFull&&changes.length===changed.length){
+   const next=await api("state");if(state!==initialState||state?.user?.id!==uid||epoch!==notificationEpoch||busy||overlay.innerHTML)return;state=next;lastWorkRefresh=Date.now();
+  }else{
+   for(const r of changed){const list=state[r.kind],i=list.findIndex(x=>x.id===r.id);if(i<0)list.push(r);else list[i]=r}for(const kind of new Set(changed.map(r=>r.kind)))state[kind].sort((x,y)=>String(y.created||"").localeCompare(String(x.created||"")))
+  }
+  syncNotificationState();
+  if(["contacts","leads","pipeline","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview","dashboard"].includes(page))renderView();
+  if(page==="conversations"){refreshThreadInbox();if(changed.some(r=>r.kind==="tasks"))refreshConversationTasks();if(changed.some(r=>r.name===selectedThread||r.contact===selectedThread)&&!document.activeElement?.closest(".thread-aside")&&!inlineProfileDrafts.size){const sc=$("#thread-scroll"),top=sc?.scrollTop,near=!sc||sc.scrollHeight-sc.clientHeight-top<100;paintSavedConversation(selectedThread);if(!near&&sc)sc.scrollTop=top;refreshInlineProfile()}}
  }
  catch{if(epoch===notificationEpoch)notificationError=true}
  finally{if(epoch===notificationEpoch){notificationFetching=false;updateNotificationUI()}}
@@ -2860,7 +2869,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.71");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.86");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
@@ -3488,8 +3497,8 @@ window.addEventListener("scroll",positionFloatingDialer,{passive:true});
 window.setInterval?.(refreshDirectoryActivityLabels,30000);
 window.setInterval?.(()=>void maybeSendDailyReport(),60000);
 window.addEventListener("focus",()=>void maybeSendDailyReport());
-window.setInterval?.(()=>{if(state&&["dashboard","my-work"].includes(page)&&document.visibilityState==="visible"&&!notificationOpen)void refreshWork()},60000);
-window.setInterval?.(()=>void pollNotifications(),25000);
+window.setInterval?.(()=>{if(state&&["dashboard","my-work","solicitor-overview","solicitor-leads","solicitor-tasks"].includes(page)&&document.visibilityState==="visible"&&!notificationOpen)void refreshWork()},300000);
+window.setInterval?.(()=>void pollNotifications(),45000);
 window.setInterval?.(()=>{if(document.visibilityState==="visible"&&page==="automation-chat")void refreshTeamMessages()},5000);
 window.addEventListener("focus",()=>void pollNotifications());
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void pollNotifications()});

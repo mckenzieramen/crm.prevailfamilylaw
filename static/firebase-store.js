@@ -41,12 +41,10 @@ const resultFromRecords=(list)=>{let result=Object.fromEntries(Object.keys(SCHEM
 async function state(){
  // Run membership, records and settings reads concurrently, all protected by
  // the same Firebase Security Rules. No SDK polling or extra account lookup.
- const account=await authUser();
- const [member,all,firm]=await Promise.allSettled([current(true),listDocs("crmRecords",{stage:"CRM records"}),getDoc("crmSettings","firm","firm settings")]);
- if(member.status==="rejected")throw member.reason;
- if(all.status==="rejected")throw all.reason;
- if(firm.status==="rejected")throw firm.reason;
- const u=member.value,settings={...CFG,...firm.value?.data},result=resultFromRecords(all.value);
+ const u=await current(true);
+ // Verify membership before spending any record-read quota.
+ const [all,firm]=await Promise.all([listDocs("crmRecords",{stage:"CRM records"}),getDoc("crmSettings","firm","firm settings")]);
+ const settings={...CFG,...firm?.data},result=resultFromRecords(all);
  Object.assign(result,{user:u,authProvider:"firebase",settings,csrf:"",smtp:false,webhook:false,demo:false});
  // Render the main dashboard without waiting on optional owner-only lists.
  // Fetch these separately in the team / audit screen through owner-state.
@@ -447,8 +445,8 @@ let teamMessageCache=null;
 async function teamMessages(u){
  teamChatAccess(u);
  const prior=teamMessageCache?.uid===u.id?teamMessageCache.rows:null;
- let rows=await listDocs("teamMessages",{maximum:prior?12:100,orderBy:"created desc",stage:"private team chat"});
- if(prior&&rows.length===12){const ids=new Set(rows.map(r=>r.id));if(!prior.some(r=>ids.has(r.id)))rows=await listDocs("teamMessages",{maximum:100,orderBy:"created desc",stage:"private team chat"});else rows=[...rows,...prior.filter(r=>!ids.has(r.id))].slice(0,100)}
+ let rows=await listDocs("teamMessages",{maximum:prior?4:100,orderBy:"created desc",stage:"private team chat"});
+ if(prior&&rows.length===4){const ids=new Set(rows.map(r=>r.id));if(!prior.some(r=>ids.has(r.id)))rows=await listDocs("teamMessages",{maximum:100,orderBy:"created desc",stage:"private team chat"});else rows=[...rows,...prior.filter(r=>!ids.has(r.id))].slice(0,100)}
  // Cache is in memory only and scoped to the authenticated identity.
  teamMessageCache={uid:u.id,rows};
  return {messages:rows.map(r=>({id:r.id,senderUid:r.data.senderUid,senderEmail:r.data.senderEmail,text:r.data.text,created:r.data.created})).reverse()}
@@ -632,7 +630,13 @@ export async function request(path,method="GET",p=null){
   if(path==="team-presence"&&method==="POST")return await teamPresence(p,u);
   if(path==="team-messages"&&method==="GET")return await teamMessages(u);
   if(path==="team-messages"&&method==="POST")return await sendTeamMessage(p,u);
-  if(path==="notification-feed"&&method==="GET"){const list=await listDocs("crmRecords",{maximum:30,orderBy:"created desc",stage:"recent notifications"});return {records:list.map(parseRecord).filter(r=>r&&(["contacts","leads","tasks"].includes(r.kind)||r.kind==="conversations"&&r.direction==="Inbound"&&!(r.channel==="Other"&&r.subject==="Annotation / Note"))).map(({id,kind,name,contact,channel,direction,subject,created,updated,type,stage,status,email,phone})=>kind==="conversations"?{id,kind,contact,channel,direction,subject,created}:kind==="tasks"?{id,kind,contact,created,updated,status}:{id,kind,name,created,updated,type,stage,status,email,phone})}}
+  if(path==="notification-feed"&&method==="GET"){
+   // Share the recent full snapshots already read for notifications with the UI.
+   // This avoids repeating the entire collection read for routine remote edits.
+   const list=await listDocs("crmRecords",{maximum:10,orderBy:"updated desc",stage:"recent updates"});
+   const changes=list.map(parseRecord).filter(Boolean);
+   return {changes,records:changes,windowFull:list.length===10}
+  }
   if(path==="followup-action"&&method==="POST")return await followupAction(p,u);
   if(path==="handoff"&&method==="POST")return await handoff(p,u);
   if(path==="settings"&&method==="PUT"){
