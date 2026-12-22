@@ -2533,35 +2533,48 @@ function renderPortalDenied(){
  closeOverlay();resetDialer();
  app.innerHTML='<div class="portal-denied"><div class="portal-denied-card">'+BRAND+'<h1>Owner portal access required</h1><p>This portal is available to active Solicitor and Owner accounts. Your current account does not have that role.</p><a class="btn primary" href="/">Open full CRM</a>'+button("Sign out","logout","logout")+'</div></div>'
 }
+function portalDisplayIdentity(){
+ const user=state.user,name=String(user.name||"").trim(),email=String(user.email||"").toLowerCase(),cliff=email===teamChatEmails[0]||/^cliff(?:\s|[._-]?jandee(?:medrano)?$|$)/i.test(name),melissa=email===teamChatEmails[1];
+ return {name:cliff?"Cliff Jandee":melissa?"Melissa Gok":name||"Team member",title:cliff?"Legal Assistant":melissa?"Principal Solicitor":user.role||"Workspace"};
+}
+let ownerSidebarCollapsed=false,ownerSidebarTimer=null;
+try{ownerSidebarCollapsed=localStorage.getItem("prevail-owner-sidebar-v1")==="collapsed"}catch{}
+function ownerSidebarToggleMarkup(){
+ const label=ownerSidebarCollapsed?"Expand sidebar":"Collapse sidebar";
+ return '<button type="button" class="icon-btn owner-sidebar-toggle" data-action="owner-sidebar-toggle" aria-controls="owner-sidebar" aria-expanded="'+String(!ownerSidebarCollapsed)+'" title="'+label+'" aria-label="'+label+'">'+ic(ownerSidebarCollapsed?"sidebarExpand":"sidebarCollapse")+'</button>';
+}
+function toggleOwnerSidebar(){
+ const shell=$(".executive-portal"),trigger=shell?.querySelector(".owner-sidebar-toggle");if(!shell||!trigger)return;
+ ownerSidebarCollapsed=!ownerSidebarCollapsed;shell.classList.add("owner-sidebar-animating");shell.classList.toggle("owner-sidebar-collapsed",ownerSidebarCollapsed);
+ try{localStorage.setItem("prevail-owner-sidebar-v1",ownerSidebarCollapsed?"collapsed":"expanded")}catch{}
+ const label=ownerSidebarCollapsed?"Expand sidebar":"Collapse sidebar";
+ trigger.setAttribute("aria-expanded",String(!ownerSidebarCollapsed));trigger.setAttribute("aria-label",label);trigger.title=label;trigger.innerHTML=ic(ownerSidebarCollapsed?"sidebarExpand":"sidebarCollapse");
+ window.dispatchEvent(new Event("resize"));clearTimeout(ownerSidebarTimer);ownerSidebarTimer=setTimeout(()=>{shell.classList.remove("owner-sidebar-animating");window.dispatchEvent(new Event("resize"))},300);
+}
 function portalSidebarMarkup(role,activePage){
- const labels={"automation-chat":"Chat with Admin","solicitor-tasks":"Delegated tasks","settings":"Account settings"};
- const navIcons={"automation-chat":"message","my-work":"briefcase","solicitor-tasks":"clipboard","call-history":"phone"};
- const sections=[
-  ["Client work",["automation-chat","contacts","conversations","appointments","call-history"]],
-  ["Work management",["my-work","solicitor-tasks"]],
-  ["Administration",["reports","team","integrations","settings"]]
- ];
- const available=new Set(role==="Owner"?sections.flatMap(([,keys])=>keys):solicitorPages.filter(k=>!["solicitor-overview","solicitor-leads"].includes(k)));
+ const labels={"automation-chat":"Chat with Admin","solicitor-tasks":"Delegated tasks","solicitor-leads":"Submitted leads","settings":"Account settings"},identity=portalDisplayIdentity();
+ const sections=role==="Owner"?[["Workspace",["dashboard","my-work","contacts","conversations","automation-chat","appointments","call-history","solicitor-tasks"]],["Management",["reports","team","integrations","settings"]]]:[["Workspace",["solicitor-overview","solicitor-leads","automation-chat","solicitor-tasks"]],["Management",["settings"]]];
  const nav=sections.map(([label,keys])=>{
-  const items=keys.filter(k=>available.has(k));
+  const items=keys.filter(canNavigate);
   if(!items.length)return "";
   return '<section class="portal-nav-group" aria-label="'+esc(label)+'"><div class="portal-nav-label">'+esc(label)+'</div>'+items.map(k=>{
-   const item=other[k]||definitions[k];
-   return '<button type="button" data-action="nav" data-page="'+k+'" class="'+(activePage===k?"active":"")+'" '+(activePage===k?'aria-current="page"':"")+'>'+ic(navIcons[k]||item.icon)+'<span>'+esc(labels[k]||item.title)+'</span></button>'
+   const item=other[k]||definitions[k],name=labels[k]||item.title,icon=adminNavIcons[k]||({"solicitor-overview":"dashboard","solicitor-leads":"users","solicitor-tasks":"navChecklist"}[k])||item.icon;
+   return '<button type="button" data-action="nav" data-page="'+k+'" title="'+esc(name)+'" aria-label="'+esc(name)+'" class="'+(activePage===k?"active":"")+'" '+(activePage===k?'aria-current="page"':"")+'>'+ic(icon)+'<span class="owner-nav-text">'+esc(name)+'</span></button>'
   }).join("")+'</section>'
  }).join("");
- return '<nav class="solicitor-nav nav" aria-label="Owner portal"><div class="portal-side-brand"><span class="portal-side-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div><strong>PREVAIL</strong><small>FAMILY LAW</small></div></div><div class="portal-side-menu">'+nav+'</div>'+(role==="Owner"?'<div class="portal-side-footer"><a class="portal-crm-link" href="/">'+ic("dashboard")+'<span>CRM workspace</span>'+ic("external")+'</a></div>':"")+'</nav>'
+ return '<nav class="solicitor-nav nav" id="owner-sidebar" aria-label="Owner portal"><div class="portal-side-brand"><span class="portal-side-mark"><img src="'+esc(ASSET_ROOT+"assets/prevail-favicon.png?v=5.6.14")+'" alt=""></span><div><strong>PREVAIL CRM</strong><small>Prevail Family Law</small></div></div><div class="portal-side-menu">'+nav+'</div><div class="portal-side-footer">'+(role==="Owner"?'<a class="portal-crm-link" href="/" title="CRM workspace" aria-label="CRM workspace">'+ic("dashboard")+'<span>CRM workspace</span>'+ic("external")+'</a>':"")+'<div class="owner-sidebar-profile"><span class="avatar" aria-hidden="true">'+esc(initials(identity.name))+'</span><div class="owner-profile-text"><strong>'+esc(identity.name)+'</strong><small>'+esc(identity.title)+'</small></div><button class="icon-btn" data-action="logout" title="Sign out" aria-label="Sign out">'+ic("logout")+'</button></div></div></nav>'
 }
 function renderPortal(){
  if(!portalAllowed()){renderPortalDenied();return}
- app.innerHTML='<div class="solicitor-shell executive-portal">'+portalSidebarMarkup(state.user.role,page)+'<header class="solicitor-topbar"><div class="portal-heading">Owner Portal<small>Practice management</small></div><div class="solicitor-account"><span class="avatar">'+esc(initials(state.user.name))+'</span><div><strong>'+esc(state.user.name)+'</strong><small>'+esc(state.user.role)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><main class="solicitor-main content"><div id="view"></div></main></div>';
+ const identity=portalDisplayIdentity();
+ app.innerHTML='<div class="solicitor-shell executive-portal'+(ownerSidebarCollapsed?' owner-sidebar-collapsed':'')+'">'+portalSidebarMarkup(state.user.role,page)+'<header class="solicitor-topbar"><div class="owner-topbar-left">'+ownerSidebarToggleMarkup()+'<div class="portal-heading">Owner Portal<small>Practice management</small></div></div><div class="solicitor-account"><span class="avatar">'+esc(initials(identity.name))+'</span><div><strong>'+esc(identity.name)+'</strong><small>'+esc(identity.title)+'</small></div>'+button("Sign out","logout","logout","portal-logout")+'</div></header><main class="solicitor-main content"><div id="view"></div></main></div>';
  renderView();syncDialer();
 }
-function workspacePage(p){if(p==="tasks")return "my-work";return solicitorPortal?p:["leads","pipeline"].includes(p)?"contacts":p==="calls"?"call-history":p}
+function workspacePage(p){if(p==="tasks")return "my-work";return ["leads","pipeline"].includes(p)?"contacts":p==="calls"?"call-history":p}
 function workspaceHash(p){if(p==="my-work")return "tasks";return !solicitorPortal&&p==="contacts"?"leads":p}
 function landingPage(){
  const h=workspacePage(location.hash.slice(1));
- if(solicitorPortal)return canNavigate(h)?h:"automation-chat";
+ if(solicitorPortal)return canNavigate(h)?h:state.user.role==="Owner"?"dashboard":"solicitor-overview";
  return canNavigate(h)?h:state.user.role==="Staff"?"my-work":"dashboard"
 }
 let dailyReportBusy=false,dailyReportKey="",dailyReportRetryAt=0;
@@ -3336,6 +3349,7 @@ document.addEventListener("click",async e=>{
  case "thread-dialer-toggle":{const name=el.dataset.name||"";toggleThreadDialer(name,el.dataset.phone||person(name).phone||"");break}
  case "dial-from":{const name=el.dataset.name||"";dialer(name,el.dataset.phone||person(name).phone||"");break}
  case "sidebar-toggle":toggleAdminSidebar();break;
+ case "owner-sidebar-toggle":toggleOwnerSidebar();break;
  case "mobile-open":$(".shell").classList.add("mobile-open");break;
  case "mobile-close":$(".shell").classList.remove("mobile-open");break;
  case "close":dismissOverlay(true);break;
