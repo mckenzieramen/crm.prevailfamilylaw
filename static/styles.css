@@ -2107,3 +2107,18 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 
 /* Local microphone test and live outbound audio diagnostics */
 .dial-audio-box{border:1px solid #dbe2e7;background:#fff;border-radius:9px;margin:0 0 8px;overflow:hidden}.dial-audio-toggle{display:flex;align-items:center;gap:8px;background:transparent;border:0;width:100%;padding:8px 9px;color:#253746;text-align:left;cursor:pointer}.dial-audio-toggle>span{flex:1;min-width:0}.dial-audio-toggle strong,.dial-audio-toggle small{display:block;font-size:11px}.dial-audio-toggle small{color:#77828c;font-size:10px;margin-top:2px}.dial-audio-toggle .icon{width:15px;height:15px;flex:0 0 15px}.dial-audio-live,.dial-audio-options{padding:0 9px 8px;display:grid;gap:7px}.dial-audio-live small,.dial-audio-options small{font-size:10px;line-height:1.4}.dial-audio-options{border-top:1px solid #e7ebee;padding-top:8px}.dial-audio-options label{font-size:11px;font-weight:600}.dial-audio-options select{width:100%;font-size:11px;padding:7px;border-radius:7px;border:1px solid #dbe2e7;background:white;max-width:100%}.dial-audio-actions{display:flex;flex-wrap:wrap;gap:5px}.dial-audio-live meter{width:100%;height:9px}.dial-audio-live meter[hidden]{display:none}
+
+/* Quick Dial: two compact header tools, expandable settings only on demand. */
+.anchored-dialer .floating-dialer-header{gap:5px;padding-inline:8px}
+.anchored-dialer .floating-dialer-header .dial-header-tool{position:relative;width:27px;height:27px;min-height:27px;flex:0 0 27px;border:1px solid #ffffff1b;border-radius:6px;background:#ffffff08;color:#d7e1e9}
+.anchored-dialer .floating-dialer-header .dial-header-tool .icon{width:15px;height:15px}
+.anchored-dialer .floating-dialer-header .dial-header-tool:hover,.anchored-dialer .floating-dialer-header .dial-header-tool.is-open{background:#ffffff20;border-color:#ffffff45;color:#fff}
+.anchored-dialer .dial-header-tool.caller-warning{color:#e8c579}
+.anchored-dialer .dial-header-tool.caller-ok{color:#a0dfb8}
+.anchored-dialer .dial-header-tool i{display:none;position:absolute;width:6px;height:6px;right:3px;top:3px;border-radius:50%;background:#e7bc6a}
+.anchored-dialer .dial-header-tool.caller-warning i,.anchored-dialer .dial-header-tool.mic-muted i,.anchored-dialer .dial-header-tool.mic-live i{display:block}
+.anchored-dialer .dial-header-tool.mic-muted{color:#ffb3b3}.anchored-dialer .dial-header-tool.mic-muted i{background:#ee7777}
+.anchored-dialer .dial-header-tool.mic-live i{background:#82d8ab}
+.anchored-dialer .dial-header-tool:focus-visible{outline:2px solid #e6bc6b;outline-offset:2px}
+.dial-audio-panel-heading{cursor:default}.dial-audio-panel-heading .icon-btn{height:23px;width:23px;min-height:23px;padding:3px;border:0;background:transparent;color:#6b7884}.dial-audio-panel-heading .icon-btn:hover{background:#edf0f3}
+@media(max-width:360px){.anchored-dialer .floating-dialer-header{gap:3px;padding-inline:5px}.anchored-dialer .floating-dialer-header .dial-header-tool{width:24px;flex-basis:24px}}
