@@ -2027,3 +2027,37 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  .shell.mobile-open>.sidebar{visibility:visible}
 }
 @media(prefers-reduced-motion:reduce){.executive-portal .solicitor-nav,.executive-portal .owner-mobile-scrim,.shell>.sidebar{transition:none!important}}
+
+/* Task ownership and reordered task workspace. */
+.task-attribution{display:flex;flex-wrap:wrap;gap:3px 12px;min-width:0;font-size:10px;color:#74808b;line-height:1.45}
+.task-attribution span{display:inline-flex;align-items:baseline;gap:4px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.task-attribution b{font-weight:600;color:#34465a;overflow-wrap:anywhere}
+.followup-person .task-attribution{display:grid;gap:2px;margin-top:3px}
+.completed-task-main .task-attribution{margin-top:3px}
+.task-detail-attribution .task-attribution{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.task-detail-attribution .task-attribution span{display:flex;flex-direction:column;padding:9px;border:1px solid #e6e8e9;border-radius:8px;font-size:11px;background:#faf9f6}
+.task-detail-attribution .task-attribution b{font-size:12px}
+.my-work-panels.task-layout-reordered{grid-template-areas:"leads" "queue" "history";grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto}
+.task-layout-reordered>.followup-manager{grid-area:queue}
+.task-layout-reordered>.my-work-leads{grid-area:leads}
+.task-layout-reordered>#task-history{grid-area:history}
+.task-layout-reordered .followup-row{min-height:72px;align-items:start}
+.task-layout-reordered .followup-actions,.task-layout-reordered .followup-date{align-self:center}
+.task-layout-reordered .followup-tabs{display:flex;overflow-x:auto;scrollbar-width:thin}
+.task-layout-reordered .followup-tab{flex:1 0 auto;min-width:70px;white-space:nowrap}
+@media(min-width:1250px){
+ .my-work-panels.task-layout-reordered{grid-template-areas:"queue leads" "history history";grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,.85fr)}
+ .task-layout-reordered .followup-column-head,.task-layout-reordered .followup-row{grid-template-columns:minmax(110px,1.2fr) minmax(85px,1fr) minmax(78px,.65fr) 160px;gap:9px;padding-inline:10px}
+}
+@media(min-width:1050px) and (max-width:1249px){
+ .content:has(>.view-my-work:has(.task-layout-reordered)),.executive-portal .solicitor-main.content:has(>.view-my-work:has(.task-layout-reordered)){height:auto;min-height:calc(100dvh - 64px);overflow:visible}
+ .task-layout-reordered .my-work-scroll{max-height:320px;flex:initial}
+}
+@media(max-width:930px){
+ .task-layout-reordered .followup-row{grid-template-columns:minmax(0,1fr) auto;gap:9px}
+ .task-layout-reordered .followup-person{grid-column:1;grid-row:1}
+ .task-layout-reordered .followup-date{grid-column:2;grid-row:1;align-items:flex-end}
+ .task-layout-reordered .followup-work{grid-column:1;grid-row:2}
+ .task-layout-reordered .followup-actions{grid-column:2;grid-row:2}
+ .task-detail-attribution .task-attribution{grid-template-columns:1fr}
+}

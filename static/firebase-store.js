@@ -1,7 +1,7 @@
 /* Firebase-only CRM store. Uses official HTTPS REST APIs — no D1, server
  * Functions, WebChannel/streaming or Firebase Auth SDK account lookup. */
-import {SCHEMA,CFG} from "./schema.js?v=5.6.71";
-import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.71";
+import {SCHEMA,CFG} from "./schema.js?v=5.6.89";
+import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.89";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
 import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.87";
 import {normalizePhone,identityMatch,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js?v=5.6.88";
@@ -68,6 +68,8 @@ async function ownerState(){
 const assignmentKind=kind=>kind==="leads"||kind==="tasks"||kind==="contacts";
 function assignmentFields(kind,p,u,previous=null,trusted=null){
  if(!assignmentKind(kind))return p;
+ // The creation actor is stamped from the authenticated membership and is not changed on reassignment.
+ if(kind==="tasks")p={...p,created_by:previous?previous.created_by||"":String(u.name||u.email||"").slice(0,254),created_by_uid:previous?previous.created_by_uid||"":u.id};
  if(trusted)return {...p,...trusted,assigned_by:trusted.assigned?u.name:"",assigned_by_uid:trusted.assigned?u.id:""};
  const unchanged=previous&&p.assigned===previous.assigned;
  if(unchanged)return {...p,assigned_uid:previous.assigned_uid||"",assigned_by:previous.assigned_by||"",assigned_by_uid:previous.assigned_by_uid||""};
@@ -445,7 +447,7 @@ async function followupAction(input,u){
   // Each standalone completed follow-up becomes a real completed task, so
   // the unified progress total and history remain accurate after refresh.
   if(done||kind==="contacts"||kind==="leads"&&action==="clear-date"){
-   const task=clean("tasks",{title:kind==="calls"?(pairedLead?"Client follow-up":"Callback"):currentRecord.next_followup?"Lead follow-up":"New lead review",contact:name,date:done?(currentRecord.next_followup||pairedLead?.data.data.next_followup||""):schedule,status:done?"Completed":"To do",priority:"Normal",assigned:ownerRecord.assigned||u.name,assigned_uid:ownerRecord.assigned_uid||(ownerRecord.assigned?"":u.id),assigned_by:ownerRecord.assigned_by||u.name,assigned_by_uid:ownerRecord.assigned_by_uid||u.id,notes:action==="dismiss"?"No further follow-up needed.":done?"Follow-up marked done.":schedule?"Follow-up scheduled.":"Open follow-up without a due date.",followup_kind:kind,followup_id:id});
+   const task=clean("tasks",{title:kind==="calls"?(pairedLead?"Client follow-up":"Callback"):currentRecord.next_followup?"Lead follow-up":"New lead review",contact:name,date:done?(currentRecord.next_followup||pairedLead?.data.data.next_followup||""):schedule,status:done?"Completed":"To do",priority:"Normal",assigned:ownerRecord.assigned||u.name,assigned_uid:ownerRecord.assigned_uid||(ownerRecord.assigned?"":u.id),assigned_by:ownerRecord.assigned_by||u.name,assigned_by_uid:ownerRecord.assigned_by_uid||u.id,created_by:String(u.name||u.email||"").slice(0,254),created_by_uid:u.id,notes:action==="dismiss"?"No further follow-up needed.":done?"Follow-up marked done.":schedule?"Follow-up scheduled.":"Open follow-up without a due date.",followup_kind:kind,followup_id:id});
    validateRecord("tasks",task,await config());writes.push(put("crmRecords",historyId,{kind:"tasks",data:task},{prior:null,timestamps:["created","updated"]}));
   }
   const msg=kind==="calls"?await leadUpdateWrite(kind,{...currentRecord,...patch},u,updateId,currentRecord):null;

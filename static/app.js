@@ -164,7 +164,7 @@ function workspaceCooldownUntil(){let until=0;try{until=Number(sessionStorage.ge
 function workspaceWaitMessage(){return "Connection paused. Reconnecting automatically in "+Math.max(1,Math.ceil((workspaceCooldownUntil()-Date.now())/1000))+" seconds."}
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.88");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.89");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -357,7 +357,8 @@ function detail(kind,id){
  }
  if(kind==="intakes"&&state.settings.intake_url)body+='<div class="profile-actions"><a class="btn" href="'+esc(state.settings.intake_url)+'" target="_blank" rel="noopener noreferrer">'+ic("external")+'Open intake form</a></div>';
  if(kind==="tasks"&&r.contact&&canNavigate("conversations"))body+='<div class="profile-actions">'+taskContactLink(r,true)+'</div>';
- if((kind==="leads"||kind==="tasks")&&r.assigned_by)body+='<div class="assigned-origin">'+ic("users")+'<span>Assigned by <strong>'+esc(r.assigned_by)+'</strong></span></div>';
+ if(kind==="tasks")body+='<div class="profile-actions task-detail-attribution"><h3>Task ownership</h3>'+taskAttribution(r)+'</div>';
+ if(kind==="leads"&&r.assigned_by)body+='<div class="assigned-origin">'+ic("users")+'<span>Assigned by <strong>'+esc(r.assigned_by)+'</strong></span></div>';
  const finishedTask=kind==="tasks"&&doneTask(r),locked=kind==="conversations"&&r.status==="Sent"||finishedTask;
  openOverlay(name,def.singular,body,(state.user.role==="Owner"&&!finishedTask?button("Delete","delete","trash","danger",'data-kind="'+kind+'" data-id="'+esc(id)+'"'):"")+button("Close","close")+(locked?"":button("Edit record","edit","edit","primary",'data-kind="'+kind+'" data-id="'+esc(id)+'"')));
 }
@@ -2159,13 +2160,15 @@ function assignedToMe(r){
  const val=String(r.assigned||"").trim().toLowerCase();
  return !!val&&[state.user.name,state.user.email,state.user.email?.split("@")[0]].some(x=>String(x||"").toLowerCase()===val)
 }
+function taskDisplayPerson(value,uid=""){const team=(state?.users||[]).find(x=>uid&&x.id===uid)||[state?.user].filter(Boolean).find(x=>uid&&x.id===uid);const name=String(team?.name||value||"").trim(),email=String(team?.email||value||"").toLowerCase();if(email==="cliffjandee@prevailfamilylaw.com.au"||/^cliff(?:\s|[._-]?jandee(?:medrano)?$|$)/i.test(name))return "Cliff Jandee";if(email==="melissa@prevailfamilylaw.com.au"||/^melissa\s+gok$/i.test(name))return "Melissa Gok";return name}
+function taskAttribution(r,assignment=r){const event=r?.kind==="tasks"&&r?.id?(state?.audit||[]).find(e=>["Created","Created lead & assigned follow-up","Delegated task"].includes(e.action)&&String(e.detail||"").split(" · ").includes("tasks #"+r.id)):null;const created=taskDisplayPerson(r?.created_by,r?.created_by_uid)||(event?taskDisplayPerson(event.actor,event.actorUid):"")||(r?.kind==="calls"?taskDisplayPerson(r.author_name,r.author_uid):"");const by=taskDisplayPerson(assignment?.assigned_by,assignment?.assigned_by_uid),to=taskDisplayPerson(assignment?.assigned,assignment?.assigned_uid);return '<span class="task-attribution" aria-label="Task ownership"><span>Created by <b>'+esc(created||"Not recorded")+'</b></span><span>Assigned by <b>'+esc(by||"Not recorded")+'</b></span><span>Assigned to <b>'+esc(to||"Unassigned")+'</b></span></span>'}
 function delegatedByMe(r){return r.assigned_by_uid?r.assigned_by_uid===state.user.id:!!r.assigned_by&&r.assigned_by===state.user.name}
 function myOpenTasks(){return d("tasks").filter(t=>assignedToMe(t)&&!doneTask(t))}
 function sortTasks(items){return [...items].sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||Number(b.priority==="Urgent")-Number(a.priority==="Urgent")||chron(b).localeCompare(chron(a)))}
 function dueLabel(t){return !t.date?"No due date":!doneTask(t)&&t.date===today()?"Due today":!doneTask(t)&&t.date&&t.date<today()?"Overdue":fmtDate(t.date)}
 function handoffTaskRows(items,{mine=false}={}){
  if(!items.length)return empty(mine?"No tasks here":"No delegated tasks yet",mine?"Assigned tasks will appear here.":"Assigned tasks will appear here.");
- return '<div class="work-task-list">'+items.map(t=>'<article class="work-task-row"><div class="work-task-main"><button type="button" class="work-task-title" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="work-task-meta">'+(t.contact?taskContactLink(t):"")+'<span class="'+(!doneTask(t)&&t.date&&t.date<today()?"work-overdue":"")+'">'+ic("calendar")+esc(dueLabel(t))+'</span>'+pill(t.priority)+pill(t.status)+'</div>'+(t.notes?'<p class="work-note">'+esc(t.notes)+'</p>':"")+'<div class="work-assignment"><span class="avatar">'+esc(initials(mine?t.assigned_by||"Team":t.assigned||"Unassigned"))+'</span><span>'+esc(mine?"Assigned by "+(t.assigned_by||"Team"):"Assigned to "+(t.assigned||"Unassigned"))+'</span></div></div><div class="work-task-actions">'+(mine&&!doneTask(t)?(t.status==="To do"?button("Start","work-task-state","clock","small",'data-id="'+esc(t.id)+'" data-status="In progress"'):"")+button("Complete","work-task-state","check","primary small",'data-id="'+esc(t.id)+'" data-status="Completed"'):button("View","detail","","small",'data-kind="tasks" data-id="'+esc(t.id)+'"'))+'</div></article>').join("")+'</div>'
+ return '<div class="work-task-list">'+items.map(t=>'<article class="work-task-row"><div class="work-task-main"><button type="button" class="work-task-title" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'">'+esc(t.title)+'</button><div class="work-task-meta">'+(t.contact?taskContactLink(t):"")+'<span class="'+(!doneTask(t)&&t.date&&t.date<today()?"work-overdue":"")+'">'+ic("calendar")+esc(dueLabel(t))+'</span>'+pill(t.priority)+pill(t.status)+'</div>'+(t.notes?'<p class="work-note">'+esc(t.notes)+'</p>':"")+''+taskAttribution(t)+'</div><div class="work-task-actions">'+(mine&&!doneTask(t)?(t.status==="To do"?button("Start","work-task-state","clock","small",'data-id="'+esc(t.id)+'" data-status="In progress"'):"")+button("Complete","work-task-state","check","primary small",'data-id="'+esc(t.id)+'" data-status="Completed"'):button("View","detail","","small",'data-kind="tasks" data-id="'+esc(t.id)+'"'))+'</div></article>').join("")+'</div>'
 }
 // Use the same stage categories as the contact directory, scoped to my assigned leads.
 let myWorkLeadTab="New Lead";
@@ -2228,7 +2231,7 @@ function followupRow(r){
  const bucket=followupBucket(r),attrs='data-kind="'+esc(r.kind)+'" data-id="'+esc(r.id)+'"',menuId="task-options-"+r.kind+"-"+r.id;
  const label=bucket==="overdue"?"Overdue":bucket==="today"?"Due today":bucket==="unscheduled"?"No due date":"Upcoming";
  const menu='<div id="'+esc(menuId)+'" class="followup-options" popover="auto" role="group" aria-label="Task options">'+(r.kind==="tasks"&&r.status==="To do"?button("Start task","work-task-state","clock","followup-option",'data-id="'+esc(r.id)+'" data-status="In progress"'):"")+button(r.date?"Change due date":"Set due date","followup-reschedule","calendar","followup-option",attrs)+(r.date?button("Remove due date","followup-clear-date","close","followup-option",attrs):"")+(r.kind!=="tasks"?button("No follow-up needed","followup-dismiss","check","followup-option",attrs):"")+button("View details","detail","eye","followup-option",attrs)+'</div>';
- return '<article class="followup-row"><div class="followup-person">'+avatar(r.name)+'<div><strong>'+esc(r.name)+'</strong><small>'+esc(r.assigned)+'</small></div></div><div class="followup-work"><button type="button" class="followup-detail-link" data-action="detail" '+attrs+' title="View record">'+esc(r.label)+'</button><small>'+esc(r.status||"Open")+(r.relatedLeadId?' · includes lead reminder':'')+'</small></div><div class="followup-date"><span class="followup-due '+bucket+'">'+label+'</span>'+(r.date?'<small>'+esc(fmtDate(r.date))+'</small>':"")+'</div><div class="followup-actions">'+(r.phone?button("","dial-from","phone","icon-only followup-call",'aria-label="Call '+esc(r.name)+'" title="Call contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+(r.hasContact?button("","work-open-conversation","message","icon-only",'title="Open conversation" aria-label="Open conversation" data-name="'+esc(r.name)+'"'):"")+button("Done","followup-done","check","small followup-done",attrs+' title="Mark done"')+button("","followup-options","more","icon-only",'title="More actions" aria-label="More actions" aria-expanded="false" aria-controls="'+esc(menuId)+'"')+menu+'</div></article>'
+ return '<article class="followup-row"><div class="followup-person">'+avatar(r.name)+'<div><strong>'+esc(r.name)+'</strong>'+taskAttribution(record(r.kind,r.id)||{},r.kind==="tasks"?(record(r.kind,r.id)||{}):r.assignee)+'</div></div><div class="followup-work"><button type="button" class="followup-detail-link" data-action="detail" '+attrs+' title="View record">'+esc(r.label)+'</button><small>'+esc(r.status||"Open")+(r.relatedLeadId?' · includes lead reminder':'')+'</small></div><div class="followup-date"><span class="followup-due '+bucket+'">'+label+'</span>'+(r.date?'<small>'+esc(fmtDate(r.date))+'</small>':"")+'</div><div class="followup-actions">'+(r.phone?button("","dial-from","phone","icon-only followup-call",'aria-label="Call '+esc(r.name)+'" title="Call contact" data-name="'+esc(r.name)+'" data-phone="'+esc(r.phone)+'"'):"")+(r.hasContact?button("","work-open-conversation","message","icon-only",'title="Open conversation" aria-label="Open conversation" data-name="'+esc(r.name)+'"'):"")+button("Done","followup-done","check","small followup-done",attrs+' title="Mark done"')+button("","followup-options","more","icon-only",'title="More actions" aria-label="More actions" aria-expanded="false" aria-controls="'+esc(menuId)+'"')+menu+'</div></article>'
 }
 function showFollowupOptions(trigger){
  const menu=document.getElementById(trigger.getAttribute("aria-controls"));if(!menu)return;
@@ -2244,7 +2247,7 @@ function showFollowupOptions(trigger){
 function completedTaskRows(items){
  return '<div class="work-task-list completed-task-list">'+items.map(t=>{
   const when=taskCompletionTime(t),date=when?fmtDate(directorySydneyClock(when).day):"";
-  return '<button type="button" class="work-task-row completed-task-row" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'"><span class="completed-task-check">'+ic("check")+'</span><span class="completed-task-main"><strong>'+esc(t.title||"Task")+'</strong><small>'+esc([t.contact,date].filter(Boolean).join(" · "))+'</small></span><span class="completed-task-badge">Completed</span>'+ic("chevron")+'</button>'
+  return '<button type="button" class="work-task-row completed-task-row" data-action="detail" data-kind="tasks" data-id="'+esc(t.id)+'"><span class="completed-task-check">'+ic("check")+'</span><span class="completed-task-main"><strong>'+esc(t.title||"Task")+'</strong><small>'+esc([t.contact,date].filter(Boolean).join(" · "))+'</small>'+taskAttribution(t)+'</span><span class="completed-task-badge">Completed</span>'+ic("chevron")+'</button>'
  }).join("")+'</div>'
 }
 function followupManager(entries,scope){
@@ -2260,8 +2263,9 @@ function myWorkPage(){
  const scope=taskWorkspaceScope(),tasks=d("tasks").filter(t=>scope==="all"||assignedToMe(t)),leads=d("leads").filter(assignedToMe),entries=followupEntries(scope),completed=tasks.filter(doneTask).sort((a,b)=>String(b.updated||b.created||"").localeCompare(String(a.updated||a.created||"")));
  return pageHeader("Tasks","Manage assignments, lead follow-ups and callbacks.",button("Refresh","refresh-work","refresh")+button("New task","new","plus","primary",'data-kind="tasks"'))+
  workOverview(entries,completed)+
- '<div class="my-work-panels">'+followupManager(entries,scope)+
- '<div class="my-work-bottom"><section class="card work-card my-work-panel" id="task-history" tabindex="-1"><div class="card-header"><div><h2>Completed tasks <span class="my-work-lead-count">'+completed.length+'</span></h2><p>'+(scope==="all"?"Team history":"My history")+'</p></div></div><div class="card-body my-work-scroll" data-scroll-key="completed-'+esc(scope)+'">'+(completed.length?completedTaskRows(completed):empty("No completed tasks yet","Completed work will appear here."))+'</div></section><section class="card my-work-panel my-work-leads"><div class="card-header"><h2>My leads <span class="my-work-lead-count">'+leads.length+'</span></h2>'+link("View leads","nav",'data-page="leads"')+'</div>'+myWorkLeadTabs(leads)+'<div class="card-body my-work-scroll" data-scroll-key="leads">'+myWorkLeadList(leads)+'</div></section></div></div>'
+ '<div class="my-work-panels task-layout-reordered">'+followupManager(entries,scope)+
+ '<section class="card my-work-panel my-work-leads"><div class="card-header"><h2>My leads <span class="my-work-lead-count">'+leads.length+'</span></h2>'+link("View leads","nav",'data-page="leads"')+'</div>'+myWorkLeadTabs(leads)+'<div class="card-body my-work-scroll" data-scroll-key="leads">'+myWorkLeadList(leads)+'</div></section>'+
+ '<section class="card work-card my-work-panel" id="task-history" tabindex="-1"><div class="card-header"><div><h2>Completed tasks <span class="my-work-lead-count">'+completed.length+'</span></h2><p>'+(scope==="all"?"Team history":"My history")+'</p></div></div><div class="card-body my-work-scroll" data-scroll-key="completed-'+esc(scope)+'">'+(completed.length?completedTaskRows(completed):empty("No completed tasks yet","Completed work will appear here."))+'</div></section></div>'
 }
 async function saveWorkAction(item,row,mode,newDate,trigger){
  if(busy)return;
@@ -2882,7 +2886,7 @@ async function restorePhoneConnection(manual=false){
   try{
    // Fetch only during authenticated startup, using the current Firebase ID token.
    // The server verifies the account and returns credentials solely to that UID.
-   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.88");
+   if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.89");
    const result=await (await firebaseModule).request("phone-credentials","GET");
    if(!current())return false;
    // Only a successful authenticated server response permits local credential access.
