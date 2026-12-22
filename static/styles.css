@@ -1852,3 +1852,31 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
  .shell.sidebar-collapsed>.sidebar .sidebar-footer .icon-btn{width:34px;height:34px}
 }
 @media(max-width:720px){.shell .sidebar-toggle{display:none!important}}
+
+/* Initial chat skeleton and smooth reveal: background polling never replaces cached messages with placeholders. */
+.team-chat-body:has(.team-chat-skeleton){display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;overflow:hidden;padding:22px clamp(12px,3vw,36px)}
+.team-chat-skeleton{display:flex;flex-direction:column;gap:14px;justify-content:flex-end;width:100%;min-height:0;overflow:hidden;padding:2px 0 6px}
+.team-skeleton-row{display:flex;flex:none;justify-content:flex-start}
+.team-skeleton-row.outgoing{justify-content:flex-end}
+.team-skeleton-bubble{display:flex;flex-direction:column;gap:8px;width:min(48%,300px);padding:13px 15px;border-radius:4px 15px 15px 15px;background:#ece9e3;overflow:hidden}
+.team-skeleton-row.outgoing .team-skeleton-bubble{border-radius:15px 4px 15px 15px;background:#e9e1d2}
+.team-skeleton-row.short .team-skeleton-bubble{width:min(34%,205px)}
+.team-skeleton-row.long .team-skeleton-bubble{width:min(58%,355px)}
+.team-skeleton-bubble i{display:block;height:9px;width:100%;border-radius:5px;background:linear-gradient(100deg,#b5ada322 20%,#ffffff85 48%,#b5ada322 76%);background-size:230% 100%;animation:prevailChatSkeleton 1.45s ease-in-out infinite}
+.team-skeleton-bubble i:first-child{width:36%;height:7px}
+.team-skeleton-bubble i:last-child{width:62%}
+.team-skeleton-row.short .team-skeleton-bubble i:last-child{display:none}
+.team-skeleton-row:nth-child(2n) i{animation-delay:.12s}
+@keyframes prevailChatSkeleton{0%{background-position:110% 0}100%{background-position:-120% 0}}
+@media(max-width:720px){.team-chat-body:has(.team-chat-skeleton){padding:14px}.team-skeleton-row.short .team-skeleton-bubble{width:44%}.team-skeleton-row.medium .team-skeleton-bubble{width:60%}.team-skeleton-row.long .team-skeleton-bubble{width:70%}}
+/* Animate the actual grid track so the conversation workspace smoothly resizes instead of jumping. */
+@media(min-width:721px){
+ .shell.sidebar-animating{transition:grid-template-columns 270ms cubic-bezier(.22,.76,.26,1)}
+ .shell.sidebar-animating>.sidebar,.shell.sidebar-animating>.sidebar .nav button{transition:padding 270ms cubic-bezier(.22,.76,.26,1),gap 270ms cubic-bezier(.22,.76,.26,1)}
+ .shell>.sidebar .nav button>span:not(.icon):not(.nav-unread-dot){display:block;max-width:180px;min-width:0;opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:max-width 240ms ease,opacity 150ms ease}
+ .shell.sidebar-collapsed>.sidebar .nav button>span:not(.icon):not(.nav-unread-dot){display:block;max-width:0;opacity:0;flex:0 0 0}
+ .shell.sidebar-animating>.sidebar .workspace-brand>div{overflow:hidden;white-space:nowrap}
+ .shell.sidebar-animating:not(.sidebar-collapsed)>.sidebar .workspace-brand>div,.shell.sidebar-animating:not(.sidebar-collapsed)>.sidebar .sidebar-footer .user-info{animation:prevailSidebarLabelIn 200ms 60ms both}
+ @keyframes prevailSidebarLabelIn{from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:translateX(0)}}
+}
+@media(prefers-reduced-motion:reduce){.team-skeleton-bubble i{animation:none}.shell.sidebar-animating,.shell.sidebar-animating>.sidebar,.shell.sidebar-animating>.sidebar .nav button,.shell>.sidebar .nav button>span:not(.icon):not(.nav-unread-dot){transition:none!important}.shell.sidebar-animating>.sidebar .workspace-brand>div,.shell.sidebar-animating>.sidebar .sidebar-footer .user-info{animation:none!important}}
