@@ -160,9 +160,11 @@ function nameAvatar(value,cls="avatar"){
 }
 const avatar=v=>nameAvatar(v);
 let firebaseModule;
+function workspaceCooldownUntil(){let until=0;try{until=Number(sessionStorage.getItem("prevail-firebase-rest-v1-cooldown-firestore"))||0}catch{}try{until=Math.max(until,Number(localStorage.getItem("prevail-firebase-rest-v1-cooldown-firestore"))||0)}catch{}return until}
+function workspaceWaitMessage(){return "Connection paused. Reconnecting automatically in "+Math.max(1,Math.ceil((workspaceCooldownUntil()-Date.now())/1000))+" seconds."}
 async function api(url,method="GET",data=null){
  try{
-  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.71");
+  if(!firebaseModule)firebaseModule=import(ASSET_ROOT+"firebase-store.js?v=5.6.84");
   const mod=await firebaseModule;return await mod.request(url,method,data)
  }catch(e){if(e.status===401&&state){state=null;renderLogin()}throw e}
 }
@@ -2294,26 +2296,26 @@ function deskQueueContent(all=false){
  return '<div class="work-tabs desk-queue-tabs">'+[["open","Open",open.length],["completed","Completed",complete.length],["all","All",rows.length]].map(([key,label,count])=>'<button type="button" data-action="desk-queue" data-queue="'+key+'" class="'+(key===deskQueue?"active":"")+'">'+label+' <span>'+count+'</span></button>').join("")+'</div>'+handoffTaskRows(all?sortTasks(shown):sortTasks(shown).slice(0,10))
 }
 let teamTaskType="New lead",teamReplyTarget=null;
-let teamChatIdentity="",teamChatMessages=[],teamChatReady=false,teamChatLoading=false,teamChatSending=false,teamChatError="",teamChatPending=null,teamChatSignature="",teamAIChatUid="",teamPeerPresence=null,teamPresenceReady=false,teamPulseBusy=false,teamTypingAt=0,teamPulseTimer=null,teamLastPulse=0;
+let teamChatIdentity="",teamChatMessages=[],teamChatReady=false,teamChatLoading=false,teamChatSending=false,teamChatError="",teamChatPending=null,teamChatSignature="",teamAIChatUid="",teamPeerPresence=null,teamPresenceReady=false,teamPulseBusy=false,teamTypingAt=0,teamPulseTimer=null,teamLastPulse=0,teamChatLastFetch=0;
 const teamChatEmails=["cliffjandee@prevailfamilylaw.com.au","melissa@prevailfamilylaw.com.au"];
 function teamChatPeer(){return String(state?.user?.email||"").toLowerCase()===teamChatEmails[0]?"Melissa Gok":"Cliff Jandee Medrano"}
 function teamChatAllowed(){return teamChatEmails.includes(String(state?.user?.email||"").toLowerCase())}
-function resetTeamChat(){teamReplyTarget=null;teamChatIdentity="";teamChatMessages=[];teamChatReady=false;teamChatLoading=false;teamChatSending=false;teamChatError="";teamChatPending=null;teamChatSignature="";teamAIChatUid="";teamPeerPresence=null;teamPresenceReady=false;teamPulseBusy=false;teamTypingAt=0;teamLastPulse=0;clearTimeout(teamPulseTimer)}
+function resetTeamChat(){teamReplyTarget=null;teamChatIdentity="";teamChatMessages=[];teamChatReady=false;teamChatLoading=false;teamChatSending=false;teamChatError="";teamChatPending=null;teamChatSignature="";teamAIChatUid="";teamPeerPresence=null;teamPresenceReady=false;teamPulseBusy=false;teamTypingAt=0;teamLastPulse=0;teamChatLastFetch=0;clearTimeout(teamPulseTimer)}
 function teamMessageTime(value){if(!value)return "";const d=new Date(value);return Number.isFinite(+d)?new Intl.DateTimeFormat("en-AU",{timeZone:"Australia/Sydney",dateStyle:"medium",timeStyle:"short"}).format(d):""}
 function teamChatFeedback(err){return err?.code==="PERMISSION_DENIED"?"Private chat is waiting for its Firebase access rules to be published.":err?.code==="RELAY_REQUEST_REJECTED"?"Chat connection is waiting for the website update.":err?.message||"Unable to connect to private chat. Please retry."}
 function teamReceipt(m){const t=Date.parse(m.created),p=teamPeerPresence;if(m.pending)return {label:"Sending",icon:"clock",cls:"pending"};if(p&&Number.isFinite(t)&&Date.parse(p.seenThrough)>=t)return {label:"Seen",icon:"double",cls:"seen"};if(p&&Number.isFinite(t)&&Date.parse(p.deliveredThrough)>=t)return {label:"Delivered",icon:"double",cls:"delivered"};return {label:"Sent",icon:"check",cls:"sent"}}
 function teamReceiptHtml(m){const q=teamReceipt(m);return '<span class="team-receipt '+q.cls+'" title="'+q.label+'" aria-label="'+q.label+'">'+(q.icon==="double"?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 12 4 4 9-9M10 16l11-11"/></svg>':ic(q.icon))+'</span>'}
-function teamPresenceStatus(){const age=Date.now()-Date.parse(teamPeerPresence?.updated||"");return !teamPresenceReady?"unknown":age>=0&&age<20000?"active":"offline"}
+function teamPresenceStatus(){const age=Date.now()-Date.parse(teamPeerPresence?.updated||"");return !teamPresenceReady?"unknown":age>=0&&age<45000?"active":"offline"}
 async function pulseTeamChat(){
- if(!state||page!=="automation-chat"||!teamChatAllowed()||!teamChatReady||teamPulseBusy||document.visibilityState!=="visible")return;
+ if(!state||page!=="automation-chat"||!teamChatAllowed()||!teamChatReady||teamPulseBusy||document.visibilityState!=="visible"||workspaceCooldownUntil()>Date.now()||Date.now()-teamLastPulse<10000)return;
  const uid=state.user.id,body=$("#team-chat-messages"),dialog=$("#team-task-dialog"),atBottom=body&&body.scrollHeight-body.scrollTop-body.clientHeight<120;
  const latest=teamChatMessages.filter(m=>m.senderUid!==uid).map(m=>m.created).filter(v=>Number.isFinite(Date.parse(v))).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)||"";
  teamPulseBusy=true;teamLastPulse=Date.now();
- try{const out=await api("team-presence","POST",{typing:Date.now()-teamTypingAt<6500,deliveredThrough:latest,seenThrough:document.hasFocus()&&atBottom&&!dialog?.open?latest:""});if(state?.user.id===uid&&teamChatIdentity===uid){teamPeerPresence=out.peer;teamPresenceReady=true}}
+ try{const out=await api("team-presence","POST",{typing:Date.now()-teamTypingAt<15000,deliveredThrough:latest,seenThrough:document.hasFocus()&&atBottom&&!dialog?.open?latest:""});if(state?.user.id===uid&&teamChatIdentity===uid){teamPeerPresence=out.peer;teamPresenceReady=true}}
  catch{if(state?.user.id===uid&&teamChatIdentity===uid){teamPresenceReady=false;teamPeerPresence=null}}
  finally{if(teamChatIdentity===uid){teamPulseBusy=false;syncTeamChat()}}
 }
-function scheduleTeamPulse(){clearTimeout(teamPulseTimer);teamPulseTimer=setTimeout(()=>void pulseTeamChat(),Math.max(250,1500-(Date.now()-teamLastPulse)))}
+function scheduleTeamPulse(){clearTimeout(teamPulseTimer);teamPulseTimer=setTimeout(()=>void pulseTeamChat(),Math.max(250,10000-(Date.now()-teamLastPulse)))}
 function teamLeadReplyInfo(m){
  if(!m)return null;
  if(/^lead-update-[A-Za-z0-9_-]+$/.test(String(m.id||""))){
@@ -2360,10 +2362,10 @@ function teamChatSkeleton(){
 }
 function syncTeamChat(){
  const body=$("#team-chat-messages"),input=$("#team-message-input"),send=$("#team-message-send"),status=$("#team-message-status");if(!body||!input||!send||!status||!state)return;
- const allowed=teamChatAllowed(),presence=teamPresenceStatus(),typing=presence==="active"&&teamPeerPresence?.typing===true&&Date.now()-Date.parse(teamPeerPresence.updated)<8000;
+ const allowed=teamChatAllowed(),presence=teamPresenceStatus(),typing=presence==="active"&&teamPeerPresence?.typing===true&&Date.now()-Date.parse(teamPeerPresence.updated)<18000;
  const peerStatus=$("#team-peer-status");if(peerStatus){peerStatus.className="team-peer-status "+presence;peerStatus.textContent=typing?"Typing…":presence==="active"?"Active now":presence==="offline"?"Away":"Status unavailable";}
  const messages=teamChatSending&&teamChatPending&&!teamChatMessages.some(m=>m.id===teamChatPending.id)?[...teamChatMessages,{...teamChatPending,senderUid:state.user.id,created:new Date().toISOString(),pending:true}]:teamChatMessages;
- const signature=JSON.stringify([allowed,teamChatReady,teamChatError,messages.map(m=>[m.id,m.text,m.pending?true:m.created,m.senderUid]),teamChatLoading&&!teamChatReady,teamAIChatUid,typing,teamPeerPresence?.deliveredThrough,teamPeerPresence?.seenThrough]);
+ const signature=JSON.stringify([allowed,teamChatReady,workspaceCooldownUntil()>Date.now()?"paused":teamChatError,messages.map(m=>[m.id,m.text,m.pending?true:m.created,m.senderUid]),teamChatLoading&&!teamChatReady,teamAIChatUid,typing,teamPeerPresence?.deliveredThrough,teamPeerPresence?.seenThrough]);
  if(body.dataset.signature!==signature){
   const wasSkeleton=!!body.querySelector(".team-chat-skeleton");const previous=new Set(Array.from(body.querySelectorAll("[data-team-message-id]")).map(el=>el.dataset.teamMessageId));const initialized=!!body.dataset.signature; const initialLoading=allowed&&!teamChatReady&&!messages.length&&(teamChatLoading||!teamChatError);body.setAttribute("aria-busy",String(initialLoading));
   const near=body.scrollHeight-body.scrollTop-body.clientHeight<100||!body.dataset.signature;
@@ -2371,25 +2373,28 @@ function syncTeamChat(){
   if(!allowed){body.innerHTML='<div class="team-chat-empty"><span class="team-chat-empty-icon">'+ic("shield")+'</span><h3>Private conversation</h3><p>This chat is available only to Cliff and Melissa.</p></div>';body.classList.remove("has-messages")}
   else if(initialLoading){body.classList.remove("has-messages");if(!wasSkeleton)body.innerHTML=teamChatSkeleton()}
   else if(messages.length){body.classList.add("has-messages");body.innerHTML=messages.map(m=>{const report=parseDailyActivityReport(m);if(report){const mine=m.senderUid===state.user.id;return '<div data-team-message-id="'+esc(m.id)+'" class="team-message-row daily-report-row '+(mine?"is-mine":"")+(initialized&&!wasSkeleton&&!previous.has(String(m.id))?" team-message-enter":"")+'">'+dailyActivityReportCard(report,m,mine)+'</div>'}const automated=/^Automation: (?:New lead created for |Lead created for |Bulk lead import:)/.test(m.text||"");const mine=!automated&&m.senderUid===state.user.id,name=automated?"AI Prevail Family Law":mine?(state.user.name||"You"):teamChatPeer(),ref=teamLeadReplyInfo(m),reply=ref?.text!==undefined,canReply=ref&&!mine&&!m.pending;return '<div data-team-message-id="'+esc(m.id)+'" class="team-message-row '+(mine?"is-mine":"")+(initialized&&!wasSkeleton&&!previous.has(String(m.id))?" team-message-enter":"")+'"><div class="team-message-bubble">'+'<strong class="team-sender">'+esc(name)+'</strong>'+'<div class="team-message-text">'+(reply?'<span class="team-reply-quote">'+ic("message")+' <strong>Re: '+esc(ref.name)+'</strong></span>':"")+esc(reply?ref.text:automated?m.text.replace(/^Automation: /,""):m.text)+'</div><div class="team-message-meta"><time>'+esc(m.pending?"":teamMessageTime(m.created))+'</time>'+(mine?teamReceiptHtml(m):"")+(canReply?'<button type="button" class="team-lead-reply" data-team-reply="'+esc(m.id)+'" title="Reply to lead update">'+ic("message")+' Reply</button>':"")+'</div></div></div>'}).join("");if(near)body.scrollTop=body.scrollHeight}
-  else{body.classList.remove("has-messages");body.innerHTML='<div class="team-chat-empty"><span class="team-chat-empty-icon">'+ic("message")+'</span><h3>'+(teamChatReady?"Start a conversation":teamChatError?"Unable to connect":"Connecting to chat…")+'</h3><p>'+esc(teamChatReady?"Send a private message to "+teamChatPeer()+".":teamChatError||"Loading your private messages.")+'</p></div>'}
+  else{body.classList.remove("has-messages");body.innerHTML='<div class="team-chat-empty"><span class="team-chat-empty-icon">'+ic("message")+'</span><h3>'+(teamChatReady?"Start a conversation":teamChatError?(workspaceCooldownUntil()>Date.now()?"Reconnecting…":"Unable to connect"):"Connecting to chat…")+'</h3><p>'+esc(teamChatReady?"Send a private message to "+teamChatPeer()+".":teamChatError||"Loading your private messages.")+'</p></div>'}
   if(allowed&&teamAIChatUid===state.user.id){if(!messages.length)body.replaceChildren();body.classList.add("has-messages");body.insertAdjacentHTML("beforeend",'<div class="team-message-row team-message-enter" role="status" aria-live="polite"><div class="team-message-bubble team-ai-typing"><strong>AI Prevail Family Law</strong><span class="team-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="team-typing-label">Processing your task…</span></div></div>');body.scrollTop=body.scrollHeight}else if(near)body.scrollTop=body.scrollHeight;
   if(allowed&&typing){if(!messages.length&&teamAIChatUid!==state.user.id)body.replaceChildren();body.classList.add("has-messages");body.insertAdjacentHTML("beforeend",'<div class="team-message-row"><div class="team-message-bubble team-ai-typing"><strong>'+esc(teamChatPeer())+'</strong><span class="team-typing-dots" aria-label="Typing"><i></i><i></i><i></i></span></div></div>');if(near)body.scrollTop=body.scrollHeight}
   if(wasSkeleton&&teamChatReady&&window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches!==true){const headerAndComposer=Array.from(body.closest(".team-chat")?.querySelectorAll(".team-chat-head > :not(.team-header-skeleton), .team-chat-composer-row")||[]);headerAndComposer.forEach(el=>el.animate?.([{opacity:.2},{opacity:1}],{duration:220,easing:"ease-out"}));const entries=Array.from(body.querySelectorAll(".team-message-row, .team-chat-empty")).slice(-8);entries.forEach((el,i)=>el.animate?.([{opacity:.15,transform:"translateY(6px)"},{opacity:1,transform:"none"}],{duration:240,delay:Math.min(i,4)*18,easing:"cubic-bezier(.2,.75,.25,1)",fill:"backwards"}))}
  }
- input.disabled=!allowed||!teamChatReady;send.disabled=!allowed||!teamChatReady||teamChatSending||!input.value.trim();
+ input.disabled=!allowed||!teamChatReady;send.disabled=!allowed||!teamChatReady||teamChatSending||workspaceCooldownUntil()>Date.now()||!input.value.trim();
  status.textContent=teamChatError||"";status.hidden=!status.textContent;
  syncTeamReply();
- const retry=$("#team-chat-retry");if(retry)retry.hidden=!allowed||!teamChatError||teamChatLoading;
+ const retry=$("#team-chat-retry");if(retry){retry.hidden=!allowed||!teamChatError||teamChatLoading;retry.disabled=workspaceCooldownUntil()>Date.now()}
 }
-async function refreshTeamMessages(){
+async function refreshTeamMessages(force=false){
  if(!state||page!=="automation-chat"||!teamChatAllowed()||teamChatLoading||teamChatSending)return;
- const uid=state.user.id;teamChatLoading=true;syncTeamChat();
+ if(workspaceCooldownUntil()>Date.now()){teamChatError=workspaceWaitMessage();syncTeamChat();return}
+ if(!force&&Date.now()-teamChatLastFetch<15000)return;
+ const uid=state.user.id;teamChatLastFetch=Date.now();teamChatLoading=true;syncTeamChat();
  try{const result=await api("team-messages");if(state?.user.id!==uid||teamChatIdentity!==uid)return;teamChatMessages=Array.isArray(result.messages)?result.messages:[];teamChatReady=true;teamChatError=""}
- catch(err){if(state?.user.id!==uid||teamChatIdentity!==uid)return;teamChatError=teamChatFeedback(err);if(err.code==="PERMISSION_DENIED")teamChatReady=false}
+ catch(err){if(state?.user.id!==uid||teamChatIdentity!==uid)return;teamChatError=workspaceCooldownUntil()>Date.now()?workspaceWaitMessage():teamChatFeedback(err);if(err.code==="PERMISSION_DENIED"){teamChatReady=false;teamChatMessages=[];teamPeerPresence=null;teamPresenceReady=false}}
  finally{if(teamChatIdentity===uid){teamChatLoading=false;syncTeamChat();void pulseTeamChat()}}
 }
 async function submitTeamMessage(){
  const input=$("#team-message-input");if(!input||!teamChatReady||teamChatSending||!state||!teamChatAllowed())return;
+ if(workspaceCooldownUntil()>Date.now()){teamChatError=workspaceWaitMessage();syncTeamChat();return}
  const text=input.value.trim();if(!text)return;
  if(Array.from(text).length>(teamReplyTarget?3400:4000)){teamChatError="Message is too long for this reply.";syncTeamChat();return}
  const uid=state.user.id,replyTo=teamReplyTarget?.id||"";if(!teamChatPending||teamChatPending.text!==text||(teamChatPending.replyTo||"")!==replyTo)teamChatPending={id:crypto.randomUUID().replace(/-/g,""),text,...(replyTo?{replyTo}:{})};
@@ -2455,8 +2460,8 @@ function bindTeamChat(){
  if(teamChatIdentity!==state.user.id){resetTeamChat();teamChatIdentity=state.user.id}
  const input=$("#team-message-input"),send=$("#team-message-send"),retry=$("#team-chat-retry");
  if(input&&send){input.addEventListener("input",()=>{teamTypingAt=input.value.trim()?Date.now():0;syncTeamChat();scheduleTeamPulse()});input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();void submitTeamMessage()}});send.onclick=()=>void submitTeamMessage()}
- if(retry)retry.onclick=()=>void refreshTeamMessages();$("#team-chat-messages")?.addEventListener("click",e=>{const btn=e.target.closest?.("[data-team-reply]");if(btn)chooseTeamReply(btn.dataset.teamReply)});$("#team-chat-messages")?.addEventListener("scroll",()=>{if(!teamPulseBusy)scheduleTeamPulse()},{passive:true});
- syncTeamChat();void refreshTeamMessages();
+ if(retry)retry.onclick=()=>void refreshTeamMessages(true);$("#team-chat-messages")?.addEventListener("click",e=>{const btn=e.target.closest?.("[data-team-reply]");if(btn)chooseTeamReply(btn.dataset.teamReply)});$("#team-chat-messages")?.addEventListener("scroll",()=>{if(!teamPulseBusy)scheduleTeamPulse()},{passive:true});
+ syncTeamChat();void refreshTeamMessages(true);
  const consent=$("#team-ai-consent"),taskSubmit=$("#team-task-submit");if(consent)consent.onchange=syncAITask;if(taskSubmit)taskSubmit.onclick=()=>void submitAILead();
  const toggle=$("#team-auto"),dialog=$("#team-task-dialog"),options=$("#team-task-options"),fields=$("#team-task-fields");
  if(!toggle||!dialog||!options||!fields)return;
@@ -2509,7 +2514,7 @@ function bindDesk(){
  loadDirectory()
 }
 async function refreshWork(manual=false){
- if(!state||workRefreshing||busy||overlay.innerHTML||(!manual&&($("#desk-form")?.dataset.dirty==="true"||Date.now()-lastWorkRefresh<30000)))return;
+ if(!state||workRefreshing||busy||overlay.innerHTML||(!manual&&workspaceCooldownUntil()>Date.now())||(!manual&&($("#desk-form")?.dataset.dirty==="true"||Date.now()-lastWorkRefresh<30000)))return;
  if(manual&&!discardDesk())return;workRefreshing=true;lastWorkRefresh=Date.now();
  const requestedPage=page,uid=state.user.id,form=$("#desk-form");
  if(manual&&form)form.dataset.dirty="false";
@@ -2591,7 +2596,7 @@ function dailyReportTarget(now=Date.now()){
  return day.toISOString().slice(0,10);
 }
 async function maybeSendDailyReport(){
- if(!state?.user?.id||String(state.user.email||"").toLowerCase()!==teamChatEmails[0]||dailyReportBusy||busy||browserOutcomeSaving||phoneSnapshot().active||Date.now()<dailyReportRetryAt)return;
+ if(workspaceCooldownUntil()>Date.now()||!state?.user?.id||String(state.user.email||"").toLowerCase()!==teamChatEmails[0]||dailyReportBusy||busy||browserOutcomeSaving||phoneSnapshot().active||Date.now()<dailyReportRetryAt)return;
  const uid=state.user.id,day=dailyReportTarget(),key="prevail-daily-report-"+uid;
  if(dailyReportKey===uid+"|"+day)return;
  try{if(localStorage.getItem(key)===day){dailyReportKey=uid+"|"+day;return}}catch{}
@@ -2693,7 +2698,22 @@ function bindSettings(){
  const pw=$("#password-form");if(pw)pw.addEventListener("submit",async e=>{e.preventDefault();try{await api("password","POST",formObject(pw));pw.reset();toast("Password changed")}catch(e){toast(e.message,true)}});
 }
 let loginBusy=false,loginCooldownTimer=null;
-function loginAlert(error){const el=$("#login-error");if(!el)return;el.textContent=typeof error==="string"?error:error?.message||"";el.classList[el.textContent?"add":"remove"]("show");clearTimeout(loginCooldownTimer);const until=Number(error?.retryAt)||0;const controls=[$("#login-form button[type=submit]"),$("#retry-workspace button")].filter(Boolean);if(until>Date.now()){for(const b of controls)b.disabled=true;loginCooldownTimer=setTimeout(()=>{if(!loginBusy)for(const b of controls)b.disabled=false},Math.max(0,until-Date.now()))}else if(!loginBusy)for(const b of controls)b.disabled=false}
+function loginAlert(error){
+ const el=$("#login-error");if(!el)return;
+ el.textContent=typeof error==="string"?error:error?.message||"";el.classList[el.textContent?"add":"remove"]("show");
+ clearTimeout(loginCooldownTimer);
+ const retry=$("#retry-workspace button"),authenticated=!!$("#login-form")?.hidden,controls=[$("#login-form button[type=submit]"),retry].filter(Boolean);
+ const until=Math.max(Number(error?.retryAt)||0,authenticated&&error?workspaceCooldownUntil():0);
+ if(until<=Date.now()){if(!loginBusy)for(const b of controls)b.disabled=false;return}
+ const tick=()=>{
+  if(!el.isConnected)return;
+  const remaining=Math.ceil((Math.max(until,authenticated?workspaceCooldownUntil():0)-Date.now())/1000);
+  if(remaining>0){for(const b of controls)b.disabled=true;el.textContent=authenticated?"Workspace connection paused. Reconnecting automatically in "+remaining+" seconds.":"Too many requests. Try again in "+remaining+" seconds.";if(authenticated&&retry)retry.textContent="Reconnecting in "+remaining+"s";loginCooldownTimer=setTimeout(tick,1000);return}
+  if(loginBusy||authenticated&&document.hidden){loginCooldownTimer=setTimeout(tick,1000);return}
+  for(const b of controls)b.disabled=false;
+  if(authenticated&&retry){retry.textContent="Reload authenticated workspace";retry.click()}else el.textContent="You can try signing in again.";
+ };tick()
+}
 function renderLogin(demoFlag=false,setup="",hasSession=false,error=null){
  ownerDataError="";noteImageDrafts.clear();noteImageWorking.clear();
  clearTimeout(loginCooldownTimer);
@@ -2772,7 +2792,7 @@ function markNotificationRead(key){notificationRead.add(key);saveNotificationRea
 function markConversationNotificationsRead(name){let changed=false;for(const item of notificationItems())if(item.group==="conversation"&&item.name===name&&!notificationRead.has(item.key)){notificationRead.add(item.key);changed=true}if(changed){saveNotificationReads();updateNotificationUI()}}
 function markAllNotificationsRead(){for(const item of notificationItems())notificationRead.add(item.key);saveNotificationReads();updateNotificationUI()}
 async function pollNotifications(force=false){
- if(!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<5000))return;
+ if(workspaceCooldownUntil()>Date.now()||teamChatLoading||!state?.user?.id||(solicitorPortal&&!["conversations","tasks","my-work","solicitor-tasks","solicitor-leads","solicitor-overview"].includes(page))||notificationFetching||document.visibilityState==="hidden"||(!force&&Date.now()-notificationLastPoll<25000))return;
  const uid=state.user.id,epoch=notificationEpoch;notificationFetching=true;notificationLastPoll=Date.now();
  try{const result=await api("notification-feed");if(state?.user?.id!==uid||epoch!==notificationEpoch)return;for(const r of result.records||[]){if(r.kind==="contacts")notificationContacts.set(String(r.id),r);else if(r.kind==="leads")notificationLeads.set(String(r.id),r);else if(r.kind==="conversations"&&isIncomingNotification(r))notificationConversations.set(String(r.id),r)}notificationError=false;
  const changed=[...notificationContacts.values(),...notificationLeads.values(),...(result.records||[]).filter(r=>r.kind==="tasks")].filter(r=>{const prior=record(r.kind,r.id);return !prior||r.updated&&r.updated!==prior.updated});
@@ -3464,7 +3484,7 @@ window.setInterval?.(refreshDirectoryActivityLabels,30000);
 window.setInterval?.(()=>void maybeSendDailyReport(),60000);
 window.addEventListener("focus",()=>void maybeSendDailyReport());
 window.setInterval?.(()=>{if(state&&["dashboard","my-work"].includes(page)&&document.visibilityState==="visible"&&!notificationOpen)void refreshWork()},60000);
-window.setInterval?.(()=>void pollNotifications(),5000);
+window.setInterval?.(()=>void pollNotifications(),25000);
 window.setInterval?.(()=>{if(document.visibilityState==="visible"&&page==="automation-chat")void refreshTeamMessages()},5000);
 window.addEventListener("focus",()=>void pollNotifications());
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void pollNotifications()});

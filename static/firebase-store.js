@@ -3,7 +3,7 @@
 import {SCHEMA,CFG} from "./schema.js?v=5.6.71";
 import {clean,validateRecord,cleanSettings} from "./validation.js?v=5.6.71";
 import {activeBooking,updateDay,readableProfile,roleFor} from "./booking.js";
-import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.64";
+import {signIn,logout,authUser,requestReset,getDoc,listDocs,newId,put,del,commit,retryConcurrent,hasSession,savedPhoneCredentials,extractLeadImage,summarizeCallNotes} from "./firebase-rest.js?v=5.6.84";
 import {normalizePhone,contactIssue,possibleDuplicate,importSummary} from "./ai-lead-import.js";
 import {dailyReportDay,dailyActivityText,leadUpdateRef,parseLeadReply} from "./workflow.js";
 const fail=message=>{throw Error(message)};
@@ -441,9 +441,16 @@ async function followupAction(input,u){
 }
 const teamChatEmails=new Set(["cliffjandee@prevailfamilylaw.com.au","melissa@prevailfamilylaw.com.au"]);
 function teamChatAccess(u){if(!teamChatEmails.has(String(u.email||"").toLowerCase()))fail("This private chat is available only to Cliff and Melissa.")}
+// Private messages are immutable. Read only the newest window on polling; refill
+// the full 100-item history if the recent window has no overlap with our cache.
+let teamMessageCache=null;
 async function teamMessages(u){
  teamChatAccess(u);
- const rows=await listDocs("teamMessages",{maximum:100,orderBy:"created desc",stage:"private team chat"});
+ const prior=teamMessageCache?.uid===u.id?teamMessageCache.rows:null;
+ let rows=await listDocs("teamMessages",{maximum:prior?12:100,orderBy:"created desc",stage:"private team chat"});
+ if(prior&&rows.length===12){const ids=new Set(rows.map(r=>r.id));if(!prior.some(r=>ids.has(r.id)))rows=await listDocs("teamMessages",{maximum:100,orderBy:"created desc",stage:"private team chat"});else rows=[...rows,...prior.filter(r=>!ids.has(r.id))].slice(0,100)}
+ // Cache is in memory only and scoped to the authenticated identity.
+ teamMessageCache={uid:u.id,rows};
  return {messages:rows.map(r=>({id:r.id,senderUid:r.data.senderUid,senderEmail:r.data.senderEmail,text:r.data.text,created:r.data.created})).reverse()}
 }
 const receiptTime=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(v)&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():"";
@@ -611,8 +618,8 @@ async function saveAILead(l,p,u,snapshot=null,bulk=false){
 export async function request(path,method="GET",p=null){
  try{
   if(path==="public-config")return {ready:true,demo:false,authProvider:"firebase",hasSession:hasSession()};
-  if(path==="login"&&method==="POST"){cachedUser=null;dataCache=null;await signIn(p.email,p.password);return {ok:true}}
-  if(path==="logout"&&method==="POST"){logout();cachedUser=null;dataCache=null;return {ok:true}}
+  if(path==="login"&&method==="POST"){cachedUser=null;dataCache=null;teamMessageCache=null;await signIn(p.email,p.password);return {ok:true}}
+  if(path==="logout"&&method==="POST"){logout();cachedUser=null;dataCache=null;teamMessageCache=null;return {ok:true}}
   if(path==="state")return await state();
   if(path==="phone-credentials"&&method==="GET")return await savedPhoneCredentials();
   if(path==="owner-state")return await ownerState();

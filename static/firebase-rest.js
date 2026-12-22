@@ -14,9 +14,9 @@ let session=null,loaded=false,refreshing=null,signingIn=false;
 const cooldowns=new Map();
 const rateCodes=new Set(["TOO_MANY_ATTEMPTS_TRY_LATER","QUOTA_EXCEEDED","RESOURCE_EXHAUSTED","TOO_MANY_REQUESTS"]);
 function cooldownKey(url){return url.startsWith(AUTH_URL)||url.startsWith(TOKEN_URL)?"auth":url.startsWith(FS_URL)?"firestore":""}
-function cooldownUntil(scope){let persisted=0;try{persisted=Number(sessionStorage.getItem(storageKey+"-cooldown-"+scope))||0}catch{}return Math.max(cooldowns.get(scope)||0,persisted)}
+function cooldownUntil(scope){let persisted=0,shared=0;try{persisted=Number(sessionStorage.getItem(storageKey+"-cooldown-"+scope))||0}catch{}if(scope==="firestore")try{shared=Number(localStorage.getItem(storageKey+"-cooldown-"+scope))||0}catch{}return Math.max(cooldowns.get(scope)||0,persisted,shared)}
 function rateError(scope,stage,retryAt){const seconds=Math.max(1,Math.ceil((retryAt-Date.now())/1000));return new RestError((scope==="auth"?"Firebase authentication":"Firebase workspace")+" is temporarily rate-limited. Wait "+seconds+" seconds before retrying.",{code:"RATE_LIMITED",status:429,stage,retryAt})}
-function blockRate(scope,stage,value){const seconds=Number(value);const date=Date.parse(value||"");const delay=value&&Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():0;const retryAt=Math.max(cooldownUntil(scope),Date.now()+Math.max(60000,delay));cooldowns.set(scope,retryAt);try{sessionStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}return rateError(scope,stage,retryAt)}
+function blockRate(scope,stage,value){const seconds=Number(value);const date=Date.parse(value||"");const delay=value&&Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():0;const retryAt=Math.max(cooldownUntil(scope),Date.now()+Math.max(60000,delay));cooldowns.set(scope,retryAt);try{sessionStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}if(scope==="firestore")try{localStorage.setItem(storageKey+"-cooldown-"+scope,String(retryAt))}catch{}return rateError(scope,stage,retryAt)}
 export class RestError extends Error{
  constructor(message,{code="",status=0,stage="",retryAt=0}={}){super(message);this.code=code;this.status=status;this.stage=stage;this.retryAt=retryAt}
 }
