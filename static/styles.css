@@ -2208,3 +2208,6 @@ body:has(#overlay .directory-dock:not(.is-closing)) .view-contacts .quick-tabs{f
 .calendar-month-overflow .calendar-more{display:flex;align-items:center;justify-content:space-between;margin-top:1px}
 .calendar-month-overflow .calendar-more .icon{width:11px;height:11px}
 @media(max-width:720px){.calendar-month-overflow{max-height:65vh;min-height:300px}.calendar-month-overflow .date-grid{min-width:770px}}
+
+/* External HighLevel web dialer handoff */
+.dial-controls .dial-highlevel-button{display:flex;width:100%;align-items:center;justify-content:center;gap:7px;border:1px solid #cbd9ec;background:#f1f6fc;color:#315b8d;margin-top:8px;font-size:11px;padding:8px 5px;min-height:30px}.dial-highlevel-button .icon{width:13px;height:13px}.dial-highlevel-button:hover{background:#e5eefb;border-color:#91b2d5}.dial-highlevel-hint{display:block;text-align:center;font-size:10px;color:#687785;margin:3px 0 5px}#highlevel-integration .btn-group{flex-wrap:wrap}
