@@ -3043,10 +3043,23 @@ async function restorePhoneConnection(manual=false){
 }
 function phonePhaseLabel(phase){return ({registered:"Connected",connecting:"Connecting…",reconnecting:"Reconnecting…",error:"Connection failed",disconnected:"Not connected"})[phase]||"Not connected"}
 function dialCaption(phase){return phase==="registered"?"Call in browser":phase==="reconnecting"?"Crazytel reconnecting automatically…":phase==="connecting"?"Connecting to Crazytel…":"Connect Crazytel first"}
+let dialToneContext;
+function keypadTone(key){
+ const rows=["123","456","789","*0#"],row=rows.findIndex(r=>r.includes(key));
+ if(row<0||key.length!==1)return;
+ try{
+ const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+ const ctx=dialToneContext||(dialToneContext=new C());
+ if(ctx.state==="suspended")void ctx.resume().catch(()=>{});
+ const t=ctx.currentTime,g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.075,t+.008);g.gain.exponentialRampToValueAtTime(.001,t+.095);g.connect(ctx.destination);
+ for(const f of [[697,770,852,941][row],[1209,1336,1477][rows[row].indexOf(key)]]){const o=ctx.createOscillator();o.frequency.value=f;o.connect(g);o.start(t);o.stop(t+.1);o.onended=()=>o.disconnect()}
+ }catch{}
+}
+document.addEventListener("keydown",e=>{if(e.target.matches?.(".dial-number-input")&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&/^[0-9*#]$/.test(e.key))keypadTone(e.key)},true);
 function callClock(seconds){const n=Math.max(0,Math.floor(Number(seconds)||0));return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
 function phoneToolbarState(snap){
  const c=snap?.call;if(!snap?.active||!c||c.state==="ended")return {active:false,label:"",clock:"",timed:false,kind:"idle"};
- const timed=c.state==="active"||c.state==="ending"&&c.answeredAt!=null;
+ const timed=c.answeredAt!=null&&(c.state==="active"||c.state==="ending");
  const label=c.state==="incoming"?"Incoming":c.state==="ringing"?"Ringing":c.state==="ending"?"Ending":c.state==="active"?"On call":c.direction==="Inbound"?"Answering":"Calling";
  return {active:true,label,clock:timed?callClock(c.duration):"",timed,kind:c.state==="active"?"active":c.state==="incoming"?"incoming":"pending"}
 }
@@ -3054,7 +3067,7 @@ function updatePhoneTimers(){
  void updatePhoneAudioStats();
  const snap=phoneSnapshot(),display=phoneToolbarState(snap),clock=callClock(snap.call?.duration);
  if(activeBrowserDraft&&snap.active&&activeBrowserDraft.key===browserLiveKey(snap.call))activeBrowserDraft.call={...snap.call};
- $$("#browser-call-timer").forEach(el=>{el.textContent=clock});
+ $("#browser-call-timer").forEach(el=>{el.textContent=snap.call?.answeredAt!=null||snap.call?.state==="ended"?clock:"--:--"});
  $$("[data-phone-call-clock]").forEach(el=>{el.textContent=display.clock});
  $$("[data-live-draft-clock]").forEach(el=>{el.textContent=clock});
 }
@@ -3186,7 +3199,7 @@ function phoneStatusBlock(){
  if(!connected&&["disconnected","error"].includes(snap.phase)&&phoneAutoNotice())status+='<div class="dial-auto-notice" role="status">'+esc(phoneAutoNotice())+'</div>';
  if(c){
   const title=c.state==="incoming"?"Incoming call":c.state==="active"?"Call connected":c.state==="ringing"?"Ringing…":c.state==="ending"?"Ending call…":c.state==="ended"?"Call ended":"Calling…";
-  status+='<div class="browser-call-card"><div class="browser-call-head"><div><strong>'+esc(title)+'</strong><small>'+esc(c.contact||c.number||(c.direction==="Inbound"?"Incoming caller":"Unknown number"))+'</small></div><span class="browser-call-clock" id="browser-call-timer">'+esc(callClock(c.duration))+'</span></div>'+
+  status+='<div class="browser-call-card"><div class="browser-call-head"><div><strong>'+esc(title)+'</strong><small>'+esc(c.contact||c.number||(c.direction==="Inbound"?"Incoming caller":"Unknown number"))+'</small></div><span class="browser-call-clock" id="browser-call-timer">'+esc(c.answeredAt!=null||c.state==="ended"?callClock(c.duration):"--:--")+'</span></div>'+
    (c.state==="incoming"?'<div class="browser-call-actions">'+button("Answer","phone-answer","phone","phone-answer-btn")+button("Decline","phone-hangup","close","danger")+'</div>':
    snap.active?'<div class="browser-call-actions">'+(c.state==="active"?button(c.muted?"Unmute":"Mute","phone-mute","phone","small"):"")+button("Hang up","phone-hangup","phone","danger")+'</div>':
    '<div class="browser-call-end"><small>'+esc(c.reason||"Review the outcome before saving.")+'</small>'+button("Log outcome","browser-log","clipboard","primary small")+button("Dismiss","browser-clear","","small")+'</div>')+'</div>';
@@ -3323,7 +3336,12 @@ function deferBrowserOutcome(el){
  closeFloatingDialer(true);
  if(selectedThread)refreshConversationDraftPreview(true);
 }
+let dialGestureInside=false;
+document.addEventListener("pointerdown",e=>{dialGestureInside=!!e.target.closest?.("#dial-panel")},true);
+document.addEventListener("pointercancel",()=>{dialGestureInside=false},true);
 function handleDialerOutsideClick(e){
+ const inside=dialGestureInside;dialGestureInside=false;
+ if(inside&&e.detail!==0)return;
  if(!dialPanelOpen||dialMinimized||!state||overlay?.innerHTML)return;
  const target=e.target;
  if(!target?.closest||target.closest('#dial-panel, #overlay, [data-action="global-dialer-toggle"], [data-action="thread-dialer-toggle"], [data-action="dialer"], [data-action="dial-from"], [data-action="dial-call"], [data-action="phone-setup"]'))return;
@@ -3663,7 +3681,7 @@ document.addEventListener("click",async e=>{
  case "dial-minimize":dialMinimized=!dialMinimized;syncDialer();break;
  case "dial-close":closeFloatingDialer();break;
  case "dial-contact-select":selectDialContact(el);break;
- case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
+ case "dial-key":{let n=dialInput(el);if(!n)break;const key=el.dataset.key;keypadTone(key);n.value=key==="⌫"?n.value.slice(0,-1):key==="+"?(n.value.startsWith("+")?n.value:"+"+n.value):n.value+key;dialValue=n.value;dialLaunched=false;syncDialInputs(n);break}
  case "phone-setup":phoneSetup();break;
  case "caller-id-check":showCallerIdCheck();break;
  case "phone-forget":await forgetPhoneDevice();break;
@@ -3675,7 +3693,7 @@ document.addEventListener("click",async e=>{
  case "phone-answer":if(phoneAudioBusy){toast("Finish the microphone test first.",true);break}await phoneController?.answer();break;
  case "phone-hangup":await phoneController?.hangup();break;
  case "phone-mute":phoneController?.toggleMute();break;
- case "phone-dtmf":if(phoneController&&phoneSnapshot().call?.state==="active"){try{await phoneController.sendDTMF(el.dataset.key)}catch(err){toast(err.message||"Unable to send phone menu digit.",true)}}break;
+ case "phone-dtmf":if(phoneController&&phoneSnapshot().call?.state==="active"){try{keypadTone(el.dataset.key);await phoneController.sendDTMF(el.dataset.key)}catch(err){toast(err.message||"Unable to send phone menu digit.",true)}}break;
  case "phone-draft-open":openBrowserDraft(el.dataset.key);break;
  case "browser-clear":closeFloatingDialer();break;
  case "phone-outcome-later":e.preventDefault();deferBrowserOutcome(el);break;
