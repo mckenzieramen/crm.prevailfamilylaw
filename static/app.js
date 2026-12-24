@@ -3331,7 +3331,17 @@ function deferBrowserOutcome(el){
  closeFloatingDialer(true);
  if(selectedThread)refreshConversationDraftPreview(true);
 }
+// A selection or drag starting inside the dialer is not an outside click.
+let dialPointerStartedInside=false;
+document.addEventListener("pointerdown",e=>{
+ if(e.isPrimary===false)return;
+ dialPointerStartedInside=!!e.target?.closest?.("#dial-panel");
+},true);
+document.addEventListener("pointercancel",()=>{dialPointerStartedInside=false},true);
 function handleDialerOutsideClick(e){
+ const startedInside=dialPointerStartedInside;
+ dialPointerStartedInside=false;
+ if(startedInside&&e.detail!==0)return;
  if(!dialPanelOpen||dialMinimized||!state||overlay?.innerHTML)return;
  const target=e.target;
  if(!target?.closest||target.closest('#dial-panel, #overlay, [data-action="global-dialer-toggle"], [data-action="thread-dialer-toggle"], [data-action="dialer"], [data-action="dial-from"], [data-action="dial-call"], [data-action="phone-setup"]'))return;
